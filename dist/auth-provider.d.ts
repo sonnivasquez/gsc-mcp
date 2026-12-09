@@ -7,7 +7,6 @@ export interface AuthProvider {
     getAccessToken(): Promise<string>;
 }
 export declare class OAuthTokenProvider implements AuthProvider {
-    private refreshInFlight;
     describe(): AuthDescription;
     getAccessToken(): Promise<string>;
 }
@@ -22,6 +21,7 @@ export interface AuthStatus {
     session: "none" | "cached" | "key_file";
     detail: string;
 }
+export declare function cachedOAuthHint(): string;
 export declare function authStatusOffline(): AuthStatus;
 export declare const SITES_LIST_URL = "https://www.googleapis.com/webmasters/v3/sites";
 export interface SitesListEntry {

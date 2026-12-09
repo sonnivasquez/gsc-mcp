@@ -1,3 +1,4 @@
+import { getOAuthConfig, scopesForTier } from "../dist/oauth.js";
 import { CLI_TEST_TIMEOUT_MS } from "./helpers/subprocess.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -12,7 +13,7 @@ const entry = resolve(root, "dist/index.js");
 
 const dataDir = mkdtempSync(join(tmpdir(), "gsc-auth-"));
 
-const tokenFile = () => join(dataDir, "oauth-token.json");
+const tokenFile = () => oauth.cachedTokenPath();
 
 async function withEnv(vars, fn) {
   const saved = {};
@@ -254,12 +255,12 @@ test("online status maps trusted codes and malformed 2xx to stable detail", asyn
 test("logout removes the cached session and revoke needs --yes", async () => {
   await withEnv({ GSC_AUTH_MODE: "oauth", GSC_DATA_DIR: dataDir }, async () => {
     assert.equal(provider.authLogout(), "No cached OAuth session to remove.");
-    writeFileSync(tokenFile(), JSON.stringify({ access_token: "a", refresh_token: "r" }));
+    writeFileSync(tokenFile(), JSON.stringify({ gsc_client_id: getOAuthConfig().clientId, scope: scopesForTier("readonly")[0], access_token: "a", refresh_token: "r" }));
     assert.match(provider.authLogout(), /removed/);
     assert.ok(!existsSync(tokenFile()));
     await assert.rejects(provider.authRevoke(false), /--yes/);
     assert.equal(await provider.authRevoke(true), "No cached OAuth session; nothing to revoke.");
-    writeFileSync(tokenFile(), JSON.stringify({ access_token: "tok123", refresh_token: "r" }));
+    writeFileSync(tokenFile(), JSON.stringify({ gsc_client_id: getOAuthConfig().clientId, scope: scopesForTier("readonly")[0], access_token: "tok123", refresh_token: "r" }));
     const calls = [];
     const msg = await provider.authRevoke(true, async (url, init) => {
       calls.push({ url, init });
@@ -287,7 +288,7 @@ test("cli auth status/logout/revoke behave without secrets", { timeout: CLI_TEST
   assert.equal(revoke.status, 1);
   assert.match(revoke.stderr, /--yes/);
 
-  writeFileSync(join(dir, "oauth-token.json"), JSON.stringify({ access_token: "a" }));
+  writeFileSync(join(dir, "oauth-token.json"), JSON.stringify({ gsc_client_id: getOAuthConfig().clientId, scope: scopesForTier("readonly")[0], refresh_token: "fixture-refresh", access_token: "a" }));
   const logout = spawnSync(process.execPath, [entry, "auth", "logout"], { encoding: "utf8", env });
   assert.equal(logout.status, 0);
   assert.ok(!existsSync(join(dir, "oauth-token.json")));
@@ -337,7 +338,7 @@ test("offline status in default mode hints at a cached OAuth token", async () =>
     assert.equal(bare.session, "none");
     assert.equal(bare.detail, "GSC_KEY_FILE is not set or missing");
   });
-  writeFileSync(join(dir, "oauth-token.json"), JSON.stringify({ marker: "hint-fixture" }));
+  writeFileSync(join(dir, "oauth-token.json"), JSON.stringify({ gsc_client_id: getOAuthConfig().clientId, scope: scopesForTier("readonly")[0], refresh_token: "fixture-refresh", marker: "hint-fixture" }));
   await withEnv({ GSC_AUTH_MODE: undefined, GSC_KEY_FILE: undefined, GSC_DATA_DIR: dir }, () => {
     const hinted = provider.authStatusOffline();
     assert.equal(hinted.mode, "service_account");

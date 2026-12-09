@@ -117,6 +117,11 @@ function errorDetail(body: unknown): string {
 // needs typed errors, so the adapter translates at its boundary.
 function authFailure(err: unknown): never {
   const message = err instanceof Error ? err.message : String(err);
+  if (message.startsWith("AUTH_SESSION_MISMATCH:")) {
+    throw new GscError("AUTH_SESSION_MISMATCH", "No session matches this OAuth client and access mode.", {
+      suggestedAction: "Check the OAuth client and GSC_ACCESS_MODE, then run `gsc auth login` for this configuration.",
+    });
+  }
   const expired = message.startsWith("REAUTH_REQUIRED");
   throw new GscError(expired ? "AUTH_EXPIRED" : "AUTH_REQUIRED", message, {
     suggestedAction: "run `gsc auth login` in a terminal",

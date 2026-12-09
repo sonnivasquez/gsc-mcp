@@ -3,13 +3,14 @@ import { getAuthMode } from "./auth.js";
 import { dataDir, getActiveInstanceGeneration } from "./profiles.js";
 import {
   authenticateWithOAuth,
-  cachedTokenPath,
-  cachedTokenSuitable,
-  credentialsOnly,
+  clearCachedToken,
   getOAuthConfig,
   getScopeTier,
+  readSession,
   scopesForTier,
-  tokenDir,
+  sessionCredentials,
+  sessionKey,
+  SESSION_MISMATCH,
 } from "./oauth.js";
 
 export interface AuthDescription {
@@ -24,78 +25,15 @@ export interface AuthProvider {
   getAccessToken(): Promise<string>;
 }
 
-interface CachedToken {
-  access_token?: string;
-  refresh_token?: string;
-  expiry_date?: number;
-  scope?: string;
-  gsc_client_id?: string;
-}
-
-function readCachedToken(): CachedToken | null {
-  try {
-    return JSON.parse(fs.readFileSync(cachedTokenPath(), "utf8")) as CachedToken;
-  } catch {
-    return null;
-  }
-}
-
-const REFRESH_MARGIN_MS = 60_000;
-
 export class OAuthTokenProvider implements AuthProvider {
-  private refreshInFlight: Promise<string> | null = null;
-
   describe(): AuthDescription {
     return { mode: "oauth", scopeTier: getScopeTier() };
   }
 
   async getAccessToken(): Promise<string> {
-    const cached = readCachedToken();
-    if (cached === null || !cached.refresh_token) {
-      throw new Error("AUTH_REQUIRED: no OAuth session cached. Run `gsc auth login` in a terminal.");
-    }
     const { clientId, clientSecret } = getOAuthConfig();
-    if (!cachedTokenSuitable(cached, clientId)) {
-      throw new Error("REAUTH_REQUIRED: cached OAuth session does not match this client and access tier. Run `gsc auth login` in a terminal.");
-    }
-    if (cached.access_token && cached.expiry_date && cached.expiry_date - REFRESH_MARGIN_MS > Date.now()) {
-      return cached.access_token;
-    }
-    if (this.refreshInFlight) return this.refreshInFlight;
-    const directory = tokenDir();
-    const file = cachedTokenPath();
-    const pending = (async (): Promise<string> => {
-      try {
-        // Install refreshInFlight before any module-loading await can yield.
-        const { google } = await import("googleapis");
-        const client = new google.auth.OAuth2(clientId, clientSecret);
-        client.setCredentials(credentialsOnly(cached));
-        const { credentials } = await client.refreshAccessToken();
-        if (!credentials.access_token) throw new Error("refresh returned no access token");
-        const merged = { ...cached, ...credentials, gsc_client_id: clientId };
-        fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
-        try {
-          fs.chmodSync(directory, 0o700);
-        } catch {
-          // best effort on non-POSIX filesystems
-        }
-        fs.writeFileSync(file, JSON.stringify(merged, null, 2), { encoding: "utf8", mode: 0o600 });
-        try {
-          fs.chmodSync(file, 0o600);
-        } catch {
-          // best effort on non-POSIX filesystems
-        }
-        return credentials.access_token;
-      } catch {
-        throw new Error("REAUTH_REQUIRED: the OAuth session cannot be renewed. Run `gsc auth login` in a terminal.");
-      }
-    })();
-    this.refreshInFlight = pending;
-    try {
-      return await pending;
-    } finally {
-      if (this.refreshInFlight === pending) this.refreshInFlight = null;
-    }
+    const cached = await sessionCredentials(sessionKey(clientId), clientSecret);
+    return cached.access_token!;
   }
 }
 
@@ -145,6 +83,14 @@ export interface AuthStatus {
   detail: string;
 }
 
+export function cachedOAuthHint(): string {
+  try {
+    const session = readSession();
+    if (session.token) return `; OAuth token cached at ${session.file}, set GSC_AUTH_MODE=oauth to use it`;
+  } catch { /* Service accounts do not require OAuth client configuration. */ }
+  return "";
+}
+
 export function authStatusOffline(): AuthStatus {
   const mode = getAuthMode();
   if (mode === "service_account") {
@@ -157,10 +103,7 @@ export function authStatusOffline(): AuthStatus {
     // service_account: without this hint, `auth status` reports "none" while
     // a valid OAuth session sits cached. Only hint when no key file was
     // chosen (an explicit-but-missing path is a deliberate mode choice).
-    const oauthHint =
-      keyFile === "" && fs.existsSync(cachedTokenPath())
-        ? `; OAuth token cached at ${cachedTokenPath()}, set GSC_AUTH_MODE=oauth to use it`
-        : "";
+    const oauthHint = keyFile === "" ? cachedOAuthHint() : "";
     return {
       mode,
       scopeTier: getScopeTier(),
@@ -168,12 +111,13 @@ export function authStatusOffline(): AuthStatus {
       detail: `GSC_KEY_FILE is not set or missing${oauthHint}`,
     };
   }
-  const cached = readCachedToken() !== null;
+  const session = readSession();
   return {
     mode,
     scopeTier: getScopeTier(),
-    session: cached ? "cached" : "none",
-    detail: cached ? `token cached at ${cachedTokenPath()}` : "no cached session; run `gsc auth login`",
+    session: session.token ? "cached" : "none",
+    detail: session.token ? `token cached at ${session.file}`
+      : session.state === "mismatch" ? SESSION_MISMATCH : "no cached session; run `gsc auth login`",
   };
 }
 
@@ -287,6 +231,7 @@ export async function fetchSitesList(
  */
 function classifyAuthStatusError(err: unknown): string {
   const message = err instanceof Error ? err.message : String(err);
+  if (message.startsWith("AUTH_SESSION_MISMATCH:")) return SESSION_MISMATCH;
   const code = message.match(/^(AUTH_REQUIRED|REAUTH_REQUIRED|UPSTREAM_SCHEMA_CHANGED)\b/)?.[1];
   if (code === "AUTH_REQUIRED") {
     return "No usable Google session (AUTH_REQUIRED). Run `gsc auth login` or check the service-account setup.";
@@ -328,28 +273,33 @@ export async function authStatusOnline(
 }
 
 export async function authLogin(): Promise<string> {
-  await authenticateWithOAuth();
-  return `OAuth session cached at ${cachedTokenPath()}.`;
+  await authenticateWithOAuth({ interactive: true });
+  return `OAuth session cached at ${readSession().file}.`;
 }
 
 export function authLogout(): string {
-  const file = cachedTokenPath();
-  if (!fs.existsSync(file)) return "No cached OAuth session to remove.";
-  fs.unlinkSync(file);
-  return `Cached OAuth session removed from ${file}. Service-account mode is unaffected.`;
+  const key = sessionKey();
+  const session = readSession(key);
+  if (session.state === "mismatch") return "No matching OAuth session to remove. Other sessions were left unchanged.";
+  if (!clearCachedToken(key)) return "No cached OAuth session to remove.";
+  return `Cached OAuth session removed from ${session.file}. Service-account mode is unaffected.`;
 }
 
 export async function authRevoke(confirmed: boolean, fetchImpl: typeof fetch = fetch): Promise<string> {
   if (!confirmed) {
     throw new Error("Refusing without confirmation: re-run with --yes. Revocation also affects other sessions of the same app.");
   }
-  const cached = readCachedToken();
-  const file = cachedTokenPath();
-  if (cached?.access_token) {
-    await fetchImpl(`https://oauth2.googleapis.com/revoke?token=${cached.access_token}`, { method: "POST" });
+  const key = sessionKey();
+  const session = readSession(key);
+  if (session.state === "mismatch") throw new Error(SESSION_MISMATCH);
+  if (!session.token) return "No cached OAuth session; nothing to revoke.";
+  const token = session.token.access_token || session.token.refresh_token!;
+  try {
+    const response = await fetchImpl(`https://oauth2.googleapis.com/revoke?token=${encodeURIComponent(token)}`, { method: "POST" });
+    if (!response.ok) throw new Error();
+  } catch {
+    throw new Error("Google revocation failed. The local session was preserved.");
   }
-  const hadFile = fs.existsSync(file);
-  if (hadFile) fs.unlinkSync(file);
-  if (!cached && !hadFile) return "No cached OAuth session; nothing to revoke.";
-  return "Session revoked at Google (when a token existed) and removed locally.";
+  if (readSession(key).token?.refresh_token === session.token.refresh_token) clearCachedToken(key);
+  return "Session revoked at Google and removed locally. Other grants for this app may also be affected.";
 }

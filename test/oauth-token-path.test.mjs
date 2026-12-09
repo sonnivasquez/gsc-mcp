@@ -4,7 +4,7 @@ import test from "node:test";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 const oauth = await import("../dist/oauth.js");
 const provider = await import("../dist/auth-provider.js");
@@ -53,7 +53,8 @@ test("default path stays HOME/.gsc-mcp when GSC_DATA_DIR is unset", { timeout: C
   assert.equal(r.status, 0, `default-path probe failed: ${r.stderr}`);
   const out = JSON.parse(r.stdout);
   assert.equal(out.dir, join(home, ".gsc-mcp"));
-  assert.equal(out.cached, join(home, ".gsc-mcp", "oauth-token.json"));
+  assert.equal(dirname(out.cached), out.dir);
+  assert.match(out.cached, /oauth-token\.[a-f0-9]{64}\.readonly\.json$/);
   assert.equal(out.alias, out.cached);
 });
 
@@ -62,7 +63,7 @@ test("GSC_DATA_DIR overrides HOME for every token helper", async () => {
   const scoped = mkdtempSync(join(tmpdir(), "gsc-data-scoped-"));
   await withEnv({ ...homeEnvironment(home), GSC_DATA_DIR: scoped }, () => {
     assert.equal(oauth.tokenDir(), scoped);
-    assert.equal(oauth.cachedTokenPath(), join(scoped, "oauth-token.json"));
+    assert.equal(dirname(oauth.cachedTokenPath()), scoped);
     assert.equal(oauth.tokenPath(), oauth.cachedTokenPath());
     assert.ok(!oauth.cachedTokenPath().startsWith(join(home, ".gsc-mcp")));
   });
@@ -77,10 +78,10 @@ test("round-trip save/load uses the active scoped file with private permissions"
       refresh_token: "roundtrip-refresh",
       expiry_date: Date.now() + 3600_000,
       scope: oauth.scopesForTier("readonly")[0],
-      gsc_client_id: "roundtrip-client",
+      gsc_client_id: oauth.getOAuthConfig().clientId,
     };
     oauth.saveCachedToken(token);
-    const file = join(scoped, "oauth-token.json");
+    const file = oauth.cachedTokenPath();
     assert.ok(existsSync(file));
     assert.deepEqual(oauth.loadCachedToken(), token);
     if (process.platform !== "win32") {
@@ -107,10 +108,10 @@ test("scoped save/clear leaves a legacy HOME sentinel untouched and never migrat
       refresh_token: "scoped-refresh",
       expiry_date: Date.now() + 3600_000,
       scope: oauth.scopesForTier("readonly")[0],
-      gsc_client_id: "scoped-client",
+      gsc_client_id: oauth.getOAuthConfig().clientId,
     };
     oauth.saveCachedToken(scopedToken);
-    const scopedFile = join(scoped, "oauth-token.json");
+    const scopedFile = oauth.cachedTokenPath();
     assert.ok(existsSync(scopedFile));
     assert.equal(readFileSync(legacyFile, "utf8"), legacyRaw);
     assert.deepEqual(oauth.loadCachedToken(), scopedToken);
@@ -184,7 +185,7 @@ test("provider refresh writer keeps private directory and file permissions", asy
         assert.equal(access, "renewed-access");
         if (process.platform !== "win32") {
           assert.equal(modeOf(scoped), 0o700);
-          assert.equal(modeOf(join(scoped, "oauth-token.json")), 0o600);
+          assert.equal(modeOf(oauth.cachedTokenPath()), 0o600);
         }
       } finally {
         google.auth.OAuth2.prototype.refreshAccessToken = original;

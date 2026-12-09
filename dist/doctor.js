@@ -128,12 +128,7 @@ function runDoctor() {
     if (mode === "service_account") {
         const keyFile = process.env.GSC_KEY_FILE ?? "";
         const present = keyFile !== "" && fs.existsSync(keyFile);
-        // Same default-mode blindness as `auth status`: the OAuth token check
-        // below only runs in oauth mode, so point at a cached token instead of
-        // reporting a bare missing key file. Existence only, never contents.
-        const oauthHint = keyFile === "" && fs.existsSync((0, oauth_js_1.cachedTokenPath)())
-            ? `; OAuth token cached at ${(0, oauth_js_1.cachedTokenPath)()}, set GSC_AUTH_MODE=oauth to use it`
-            : "";
+        const oauthHint = keyFile === "" ? (0, auth_provider_js_1.cachedOAuthHint)() : "";
         checks.push({
             id: "service_key",
             ok: present,
@@ -141,16 +136,17 @@ function runDoctor() {
         });
     }
     else {
-        // Active scoped token only: existence check reports the path without
-        // reading token contents and never falls back to another location.
-        // Default (GSC_DATA_DIR unset) remains ~/.gsc-mcp.
-        const tokenPath = (0, oauth_js_1.cachedTokenPath)();
-        const cached = fs.existsSync(tokenPath);
-        checks.push({
-            id: "oauth_token",
-            ok: cached,
-            detail: cached ? `cached at ${tokenPath}` : `no cached token at ${tokenPath}; run setup`,
-        });
+        try {
+            const session = (0, oauth_js_1.readSession)();
+            checks.push({
+                id: "oauth_token", ok: Boolean(session.token),
+                detail: session.token ? `cached at ${session.file}` : session.state === "mismatch" ? oauth_js_1.SESSION_MISMATCH
+                    : `no cached token at ${session.file}; run setup`,
+            });
+        }
+        catch {
+            checks.push({ id: "oauth_token", ok: false, detail: "Check the OAuth client configuration and access mode." });
+        }
     }
     const failed = checks.filter((c) => !c.ok).length;
     return { ok: checks.length - failed, failed, checks };
@@ -189,6 +185,8 @@ async function resolveVersionCheck(opts) {
  */
 function classifyOnlineCheckError(err) {
     const message = err instanceof Error ? err.message : String(err);
+    if (message.startsWith("AUTH_SESSION_MISMATCH:"))
+        return oauth_js_1.SESSION_MISMATCH;
     const code = message.match(/^(AUTH_REQUIRED|REAUTH_REQUIRED|UPSTREAM_SCHEMA_CHANGED)\b/)?.[1];
     if (code === "AUTH_REQUIRED")
         return "No Google session cached (AUTH_REQUIRED). Run `gsc auth login`.";

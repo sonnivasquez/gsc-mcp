@@ -224,6 +224,8 @@ Choosing all properties also includes future properties and requires an explicit
 
 GSC MCP has no hosted MCP backend or product telemetry. OAuth tokens stay in your local data directory, `~/.gsc-mcp/` by default, or `GSC_DATA_DIR`. Quick Connect shares an OAuth application and its Google API quotas; it does not share your tokens or property access with the maintainer.
 
+Each OAuth client ID and access mode (`readonly` or `full`) has its own session in that directory. GSC MCP can reuse an older `oauth-token.json` when its client and permissions match. If you see `AUTH_SESSION_MISMATCH`, check the OAuth client and `GSC_ACCESS_MODE`, then run `gsc auth login` with those same settings. Use a separate `GSC_DATA_DIR` for each Google account if they share a client ID and mode.
+
 Website audits fetch selected pages, robots.txt and sitemaps directly from authorized properties. The image audit also fetches referenced images, including images served by external public hosts.
 
 Tool responses go to your MCP client and may be sent to its AI provider. Local execution does not mean your Search Console data stays entirely on your machine. Review your client's retention and training settings and the [privacy policy](PRIVACY.md).

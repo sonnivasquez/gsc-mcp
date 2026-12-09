@@ -19,6 +19,15 @@ explícitamente. Pulsa Enter para quedarte con la primera propiedad.
 Las apps gráficas no heredan tu `PATH`. Usa `config print` (rutas absolutas)
 y reinicia el cliente tras cambiar su config.
 
+## `AUTH_SESSION_MISMATCH`
+
+Hay una sesión de otro cliente OAuth o con permisos distintos. Comprueba el
+cliente, `GSC_ACCESS_MODE` y `GSC_DATA_DIR` de la instancia que falla.
+Ejecuta `gsc auth status` con esos mismos valores y, si necesitas una sesión
+nueva, usa `gsc auth login`. Puedes conservar la sesión de la otra instancia.
+Por ejemplo, si ya usas `full` y añades una instancia `readonly`, inicia
+sesión una vez en modo `readonly`. No hace falta revocar el acceso anterior.
+
 ## `AUTH_REQUIRED` / `REAUTH_REQUIRED`
 
 Ejecuta en terminal: `gsc-mcp auth login`. El servidor MCP nunca abre

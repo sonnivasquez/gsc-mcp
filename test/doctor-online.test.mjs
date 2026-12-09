@@ -1,3 +1,4 @@
+import { getOAuthConfig, scopesForTier, cachedTokenPath } from "../dist/oauth.js";
 import { CLI_TEST_TIMEOUT_MS, homeEnvironment } from "./helpers/subprocess.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -314,8 +315,8 @@ test("offline doctor reports the active scoped token, never the default fixture"
   const scopedFull = mkdtempSync(join(tmpdir(), "gsc-doctor-scoped-full-"));
   const scopedEmpty = mkdtempSync(join(tmpdir(), "gsc-doctor-scoped-empty-"));
   mkdirSync(join(home, ".gsc-mcp"), { recursive: true });
-  writeFileSync(join(home, ".gsc-mcp", "oauth-token.json"), JSON.stringify({ marker: "default-fixture" }));
-  writeFileSync(join(scopedFull, "oauth-token.json"), JSON.stringify({ marker: "scoped-fixture" }));
+  writeFileSync(join(home, ".gsc-mcp", "oauth-token.json"), JSON.stringify({ gsc_client_id: getOAuthConfig().clientId, scope: scopesForTier("readonly")[0], refresh_token: "fixture-refresh", marker: "default-fixture" }));
+  writeFileSync(join(scopedFull, "oauth-token.json"), JSON.stringify({ gsc_client_id: getOAuthConfig().clientId, scope: scopesForTier("readonly")[0], refresh_token: "fixture-refresh", marker: "scoped-fixture" }));
 
   await withEnv({ ...homeEnvironment(home), GSC_DATA_DIR: scopedFull, GSC_AUTH_MODE: "oauth" }, async () => {
     const report = doctor.runDoctor();
@@ -330,7 +331,7 @@ test("offline doctor reports the active scoped token, never the default fixture"
     const report = doctor.runDoctor();
     const check = report.checks.find((c) => c.id === "oauth_token");
     assert.equal(check.ok, false);
-    assert.equal(check.detail, `no cached token at ${join(scopedEmpty, "oauth-token.json")}; run setup`);
+    assert.equal(check.detail, `no cached token at ${cachedTokenPath()}; run setup`);
     assert.ok(!JSON.stringify(report).includes("default-fixture"));
   });
 
@@ -357,7 +358,7 @@ test("offline doctor service_key hints at a cached OAuth token in default mode",
     assert.equal(bare.ok, false);
     assert.equal(bare.detail, "GSC_KEY_FILE is not set");
   });
-  writeFileSync(join(dir, "oauth-token.json"), JSON.stringify({ marker: "hint-fixture" }));
+  writeFileSync(join(dir, "oauth-token.json"), JSON.stringify({ gsc_client_id: getOAuthConfig().clientId, scope: scopesForTier("readonly")[0], refresh_token: "fixture-refresh", marker: "hint-fixture" }));
   await withEnv({ GSC_AUTH_MODE: undefined, GSC_KEY_FILE: undefined, GSC_DATA_DIR: dir }, async () => {
     const report = doctor.runDoctor();
     const hinted = report.checks.find((c) => c.id === "service_key");

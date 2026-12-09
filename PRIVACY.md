@@ -4,7 +4,7 @@
 
 | Qué | Dónde | Quién lo ve |
 |---|---|---|
-| Sesión OAuth | `~/.gsc-mcp/` o `GSC_DATA_DIR`; se intentan aplicar permisos `0700` al directorio y `0600` al archivo | Tu proceso local; los tokens se envían a Google para autenticar |
+| Sesión OAuth por cliente y modo de acceso | `~/.gsc-mcp/` o `GSC_DATA_DIR`; se intentan aplicar permisos `0700` al directorio y `0600` al archivo | Tu proceso local; los tokens se envían a Google para autenticar |
 | Credenciales aportadas por el usuario | Archivo en la ruta que configures; tú administras sus permisos | Tu proceso local, que las usa para autenticarse con Google |
 | Perfiles (allowlists) | Mismo directorio, sin secretos | Solo tu máquina |
 | Respuestas de tools | Proceso MCP → tu cliente MCP | **Tu cliente y su proveedor de IA** |
@@ -20,8 +20,8 @@ cliente antes de consultar propiedades sensibles.
 
 ## Limpieza
 
-- `auth logout`: borra la sesión OAuth local (no revoca en Google).
-- `auth revoke --yes`: revoca en Google y borra lo local.
+- `auth logout` borra la sesión local del cliente OAuth y modo de acceso activos, incluida la copia anterior en `oauth-token.json` si coincide. Conserva las demás sesiones y los permisos en Google.
+- `auth revoke --yes` solicita la revocación en Google y, si tiene éxito, borra la sesión local correspondiente. [Google puede revocar otros permisos de la misma cuenta en el mismo proyecto](https://developers.google.com/identity/protocols/oauth2/web-server#tokenrevoke).
 - Borrar el directorio de datos activo elimina la sesión y los perfiles guardados allí. Si configuraste `GSC_DATA_DIR`, ese es el directorio a revisar, no necesariamente `~/.gsc-mcp/`.
 - Las exportaciones y los reportes guardados con opt-in son archivos tuyos; no se borran solos. Tampoco se eliminan las credenciales que aportaste desde otras rutas.
 

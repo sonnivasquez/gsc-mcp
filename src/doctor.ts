@@ -3,9 +3,9 @@ import * as fs from "node:fs";
 import { dataDir, envAllowlist, isAllowAllAllowlist } from "./profiles.js";
 import { cachedRegistryLatest, compareSemver } from "./registry-version.js";
 export { REGISTRY_VERSION_CACHE_FILE, REGISTRY_VERSION_CACHE_TTL_MS } from "./registry-version.js";
-import { cachedTokenPath } from "./oauth.js";
+import { readSession, SESSION_MISMATCH } from "./oauth.js";
 import { INVALID_ACCESS_MODE, resolveAccessPolicy } from "./access.js";
-import { fetchSitesList, getAuthProvider } from "./auth-provider.js";
+import { cachedOAuthHint, fetchSitesList, getAuthProvider } from "./auth-provider.js";
 import type { AuthProvider } from "./auth-provider.js";
 import { CLI_VERSION } from "./version.js";
 declare const Bun: { version: string } | undefined;
@@ -107,29 +107,23 @@ export function runDoctor(): { ok: number; failed: number; checks: DoctorCheck[]
   if (mode === "service_account") {
     const keyFile = process.env.GSC_KEY_FILE ?? "";
     const present = keyFile !== "" && fs.existsSync(keyFile);
-    // Same default-mode blindness as `auth status`: the OAuth token check
-    // below only runs in oauth mode, so point at a cached token instead of
-    // reporting a bare missing key file. Existence only, never contents.
-    const oauthHint =
-      keyFile === "" && fs.existsSync(cachedTokenPath())
-        ? `; OAuth token cached at ${cachedTokenPath()}, set GSC_AUTH_MODE=oauth to use it`
-        : "";
+    const oauthHint = keyFile === "" ? cachedOAuthHint() : "";
     checks.push({
       id: "service_key",
       ok: present,
       detail: (keyFile === "" ? "GSC_KEY_FILE is not set" : present ? `present at ${keyFile}` : `missing at ${keyFile}`) + oauthHint,
     });
   } else {
-    // Active scoped token only: existence check reports the path without
-    // reading token contents and never falls back to another location.
-    // Default (GSC_DATA_DIR unset) remains ~/.gsc-mcp.
-    const tokenPath = cachedTokenPath();
-    const cached = fs.existsSync(tokenPath);
-    checks.push({
-      id: "oauth_token",
-      ok: cached,
-      detail: cached ? `cached at ${tokenPath}` : `no cached token at ${tokenPath}; run setup`,
-    });
+    try {
+      const session = readSession();
+      checks.push({
+        id: "oauth_token", ok: Boolean(session.token),
+        detail: session.token ? `cached at ${session.file}` : session.state === "mismatch" ? SESSION_MISMATCH
+          : `no cached token at ${session.file}; run setup`,
+      });
+    } catch {
+      checks.push({ id: "oauth_token", ok: false, detail: "Check the OAuth client configuration and access mode." });
+    }
   }
 
   const failed = checks.filter((c) => !c.ok).length;
@@ -185,6 +179,7 @@ async function resolveVersionCheck(opts: { fetchImpl: typeof fetch; cacheDir: st
  */
 function classifyOnlineCheckError(err: unknown): string {
   const message = err instanceof Error ? err.message : String(err);
+  if (message.startsWith("AUTH_SESSION_MISMATCH:")) return SESSION_MISMATCH;
   const code = message.match(/^(AUTH_REQUIRED|REAUTH_REQUIRED|UPSTREAM_SCHEMA_CHANGED)\b/)?.[1];
   if (code === "AUTH_REQUIRED") return "No Google session cached (AUTH_REQUIRED). Run `gsc auth login`.";
   if (code === "REAUTH_REQUIRED") return "The OAuth session cannot be renewed (REAUTH_REQUIRED). Run `gsc auth login`.";
