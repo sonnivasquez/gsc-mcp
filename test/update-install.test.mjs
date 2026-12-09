@@ -187,6 +187,8 @@ test("automatic updates remember that an npx cache entry is not a global install
       assert.equal(await findGlobalInstallation(entry), "not-global");
       assert.equal(await findAvailableUpdate(), undefined);
       assert.equal(await findAvailableUpdate(), undefined);
+      require(path.join(dist, "registry-version.js")).cachedRegistryLatest = () => ({ ok: true, latest: "9.9.9" });
+      assert.deepEqual(await findAvailableUpdate("mcp"), { version: "9.9.9", installation: "not-global" });
       assert.equal(probes, 1);
     })().catch(error => { console.error(error); process.exitCode = 1; });
   `;

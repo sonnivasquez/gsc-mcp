@@ -62,12 +62,12 @@ export async function runUpdate(argv: string[], deps: UpdateDeps = {}): Promise<
     return 0;
   }
   if (checkOnly) {
-    console.log(`installed ${installed}, registry latest ${latest} — run gsc update`);
+    console.log(`installed ${installed}, registry latest ${latest} — run gsc update for global installs or update the npx version, local package or plugin and reconnect`);
     return 0;
   }
   const installation = await (deps.findInstallation ?? findGlobalInstallation)(packageEntrypointPath());
   if (!installation || installation === "not-global") {
-    console.error("update: could not identify this global installation. Update it with its original package manager.");
+    console.error("update: could not identify this global installation. Update it with its original package manager. For npx or a plugin, check the version in your MCP client and reconnect.");
     return 1;
   }
   console.log(`updating ${installed} -> ${latest} (${installation.manager})`);

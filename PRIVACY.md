@@ -18,6 +18,13 @@ NO significa que las respuestas se queden en tu máquina: tu cliente MCP las
 envía a su proveedor de IA para redactar la respuesta. Lee la política de tu
 cliente antes de consultar propiedades sensibles.
 
+## Avisos de actualización
+
+En instalaciones globales, locales en `node_modules` y npx, una lectura MCP
+puede consultar la última versión pública del paquete en el registro de npm.
+El resultado se guarda durante una hora. La consulta excluye propiedades,
+credenciales de Google y métricas. Usa `GSC_UPDATE_CHECK=0` para desactivarla.
+
 ## Limpieza
 
 - `auth logout` borra la sesión local del cliente OAuth y modo de acceso activos, incluida la copia anterior en `oauth-token.json` si coincide. Conserva las demás sesiones y los permisos en Google.

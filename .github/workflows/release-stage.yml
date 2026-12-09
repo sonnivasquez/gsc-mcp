@@ -25,8 +25,6 @@ jobs:
   candidate:
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    outputs:
-      filename: ${{ steps.identity.outputs.filename }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -35,7 +33,7 @@ jobs:
         with:
           node-version: '24'
           package-manager-cache: false
-      - run: npm install --global npm@12.2.0 --ignore-scripts
+      - run: npm install --global npm@12.2.3 --ignore-scripts
       - name: Require main, unpublished version and successful CI for this exact commit
         env:
           GH_TOKEN: ${{ github.token }}
@@ -45,8 +43,7 @@ jobs:
       - run: npm run build:node
       - name: Build and audit the only release tarball
         run: node scripts/release-candidate.mjs prepare "$RUNNER_TEMP/candidate"
-      - id: identity
-        name: Bind candidate to this workflow run
+      - name: Bind candidate to this workflow run
         run: node scripts/release-github.mjs bind "$RUNNER_TEMP/candidate" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -104,18 +101,19 @@ jobs:
         with:
           node-version: '24'
           package-manager-cache: false
-      - run: npm install --global npm@12.2.0 --ignore-scripts
+      - run: npm install --global npm@12.2.3 --ignore-scripts
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-candidate-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/candidate
-      - name: Verify the exact artifact again without rebuilding
+      - id: verified
+        name: Verify the exact artifact again without rebuilding
         run: node scripts/release-github.mjs bind "$RUNNER_TEMP/candidate" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA"
       - name: Publish the exact audited artifact via OIDC
         env:
-          CANDIDATE_FILE: ${{ needs.candidate.outputs.filename }}
+          CANDIDATE_FILE: ${{ steps.verified.outputs.filename }}
           NPM_CONFIG_PROVENANCE: ${{ github.event.repository.private && 'false' || 'true' }}
-        run: npm publish "$RUNNER_TEMP/candidate/$CANDIDATE_FILE" --ignore-scripts --access public --tag latest --registry=https://registry.npmjs.org/
+        run: node scripts/release-publish.mjs
       - name: Publish complete
         run: |
           {

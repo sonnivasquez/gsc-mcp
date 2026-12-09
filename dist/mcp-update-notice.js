@@ -9,11 +9,11 @@ function text(text) {
     return { type: "text", text };
 }
 /** Only read tools opt into a prompt that can defer execution. */
-function createReadToolRegistrar(server, lookup = update_notice_js_1.findAvailableUpdate) {
+function createReadToolRegistrar(server, lookup = () => (0, update_notice_js_1.findAvailableUpdate)("mcp")) {
     let nextCheckAt = 0;
     let lastNoticedVersion;
-    function reserveVersion(version) {
-        const reservation = (0, update_notice_js_1.reserveUpdateNotice)(version);
+    function reserveVersion(version, local = false) {
+        const reservation = (0, update_notice_js_1.reserveUpdateNotice)(local ? `local-${version}` : version);
         // Another session can remove its delivery marker if its response is cancelled.
         if (reservation === "delivered")
             return undefined;
@@ -26,6 +26,7 @@ function createReadToolRegistrar(server, lookup = update_notice_js_1.findAvailab
     return (name, description, schema, callback) => {
         const wrapped = async (input, extra) => {
             let version;
+            let local = false;
             if (Date.now() >= nextCheckAt && process.env.GSC_UPDATE_CHECK !== "0") {
                 // Parallel calls proceed while the first call checks or asks. Retry
                 // transient failures on a later call, never in a background timer.
@@ -33,6 +34,7 @@ function createReadToolRegistrar(server, lookup = update_notice_js_1.findAvailab
                 const update = await lookup();
                 if (update && !extra.signal.aborted) {
                     nextCheckAt = Date.now() + registry_version_js_1.REGISTRY_VERSION_CACHE_TTL_MS;
+                    local = update.installation === "not-global";
                     if (lastNoticedVersion !== update.version)
                         version = update.version;
                 }
@@ -40,9 +42,11 @@ function createReadToolRegistrar(server, lookup = update_notice_js_1.findAvailab
             extra.signal.throwIfAborted();
             if (!version)
                 return callback(input, extra);
-            const guidance = `Run gsc update --to ${version} with the CLI that runs this server, then reconnect GSC MCP.`;
+            const guidance = local
+                ? "Update the npx version, local package or plugin in your MCP client, then reconnect and check gsc_capabilities."
+                : `Run gsc update --to ${version} with the CLI that runs this server, then reconnect GSC MCP.`;
             const elicitation = server.server.getClientCapabilities()?.elicitation;
-            if (elicitation && (elicitation.form !== undefined || Object.keys(elicitation).length === 0)) {
+            if (!local && elicitation && (elicitation.form !== undefined || Object.keys(elicitation).length === 0)) {
                 const reservation = reserveVersion(version);
                 if (!reservation)
                     return callback(input, extra);
@@ -80,7 +84,7 @@ function createReadToolRegistrar(server, lookup = update_notice_js_1.findAvailab
                 extra.signal.throwIfAborted();
                 const notice = text(`GSC MCP ${version} is available. ${guidance}`);
                 const response = { ...result, content: [...result.content, notice] };
-                const undoDelivery = reserveVersion(version)?.complete();
+                const undoDelivery = reserveVersion(version, local)?.complete();
                 if (!undoDelivery)
                     return result;
                 lastNoticedVersion = version;

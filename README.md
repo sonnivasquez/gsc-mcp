@@ -104,6 +104,8 @@ Check that `gsc_capabilities` lists `generativeAi` in `searchAnalyticsScopes`. F
 
 For the page breakdown, change `dimensions` to `["page"]` and add `"resultLimit": 10`. Keep the total from the first request. The default `overall` scope already includes AI traffic, so adding the two scopes would double-count it.
 
+For the share of AI clicks in unfiltered web traffic, call `gsc_performance_overview` with the same `siteUrl`, dates and `searchType` and set `includeTimeline` to `false`. Divide `data.rows[0].clicks` from the AI total by `data.totals.clicks` from the overview. Leave the share unknown if the totals are missing, the denominator is zero or the filters differ. Empty `dimensions` in `gsc_search_analytics` require `scope=generativeAi`.
+
 Google reports clicks, impressions and CTR from May 18, 2026 for `web`, `webMultimodal` and `discover`. You can group by page, country, date or device, except that Discover excludes device. Google combines AI Overviews and AI Mode and omits individual queries and average position.
 
 **Verified social profiles.** Copy the exact `sc-creator-profile:` identifier from `gsc_list_sites` into `siteUrl`. The optional `platformProperty` gives the platform and, when available, the handle. Reports cover visibility on Google from the verification date. Keep native YouTube, Instagram, TikTok and X engagement metrics separate. [Examples and limits](docs/tools.md#ia-generativa-y-perfiles-de-plataformas).
@@ -271,6 +273,10 @@ updates in an interactive terminal. GSC MCP also checks during read requests.
 Clients that support confirmation can ask before the request runs. Other
 clients receive the notice with the result. To update from a chat notice,
 run the suggested `gsc update --to <version>` command and reconnect the MCP server.
+Local packages and npx installs can show a notice alongside a read result.
+Update the version pinned by the plugin or npx command, or install the new
+package at the configured local path. Reconnect and check `gsc_capabilities`
+for the running version. A global reinstall leaves those clients unchanged.
 Set `GSC_UPDATE_CHECK=0` to turn off automatic checks.
 
 Check for a newer release without installing it:

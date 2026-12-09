@@ -4,7 +4,12 @@ interface AvailableUpdate {
     version: string;
     installation: GlobalInstallation;
 }
+type LocalUpdate = {
+    version: string;
+    installation: "not-global";
+};
 export declare function findAvailableUpdate(): Promise<AvailableUpdate | undefined>;
+export declare function findAvailableUpdate(context: "mcp"): Promise<AvailableUpdate | LocalUpdate | undefined>;
 type Release = () => void;
 type NoticeReservation = "delivered" | "busy" | {
     complete: () => Release | undefined;

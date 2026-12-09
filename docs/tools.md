@@ -271,6 +271,10 @@ clics desde funciones de IA de Google, usa esta consulta de ejemplo.
 ```
 
 - `overall` es el valor predeterminado e incluye la IA. Sumar ambos informes duplicaría datos.
+- Para calcular el porcentaje de clics de IA sin filtros, divide los clics de
+  la fila agregada de IA entre `data.totals.clicks` de `gsc_performance_overview`
+  con la misma propiedad, fechas, tipo de búsqueda e `includeTimeline: false`.
+  Omite el porcentaje si falta un total, el denominador es cero o los filtros difieren.
 - `generativeAi` ofrece clics, impresiones y CTR desde el 18 de mayo de 2026.
   Admite `web`, `webMultimodal` y `discover`. Agrupa por página, país, fecha o
   dispositivo, excepto en Discover, que excluye dispositivo. Usa `dimensions: []`

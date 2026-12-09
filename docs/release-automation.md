@@ -27,7 +27,7 @@ The workflow checks the `main` branch, an unpublished version and successful pus
 
 The manifest binds the candidate to its source commit, workflow run, attempt and file hashes. The package audit rejects unexpected paths and known credential patterns; it does not replace a review of the actual public content.
 
-With `stage=false`, the publishing job is skipped. With `stage=true`, the workflow deliberately attempts npm publication of the tested tarball using OIDC. Follow the account-side approval process if npm requires it.
+With `stage=false`, the publishing job is skipped. With `stage=true`, the workflow deliberately attempts npm publication of the tested tarball using OIDC. The publish step requests a GitHub ID token for the npm registry and passes it to npm via `NPM_ID_TOKEN` for that process only. npm performs the registry exchange and signs provenance on public repositories. A GitHub identity failure stops before npm runs. For an npm authorization error, verify the trusted publisher repository, workflow filename, optional environment and publish permission. Check the registry before any retry. Never add a personal token to the workflow.
 
 Use the Actions form to select the branch and inputs. Review the exact candidate before approving a publication run. Never treat the default rehearsal as permission to publish.
 

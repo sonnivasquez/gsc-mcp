@@ -140,7 +140,9 @@ function InstallationPage() {
       <H2 id="update">Update or reinstall</H2>
       <p className="mt-3 text-base leading-relaxed text-ink-soft">
         Global npm and Bun installs can show update notices during setup, sign-in or read
-        requests. You choose whether to install the update. Set <code>GSC_UPDATE_CHECK=0</code>{" "}
+        requests. For npx and local packages, the notice appears with the read result.
+        Update the pinned version in the client, the plugin or the local package.
+        The assisted updater only changes global installations. Set <code>GSC_UPDATE_CHECK=0</code>{" "}
         to disable automatic checks. After updating, restart the MCP client and use{" "}
         <code>gsc_capabilities</code> to verify the running server version.
       </p>
