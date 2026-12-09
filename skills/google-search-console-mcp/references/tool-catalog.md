@@ -56,10 +56,32 @@ without that prefix.
 | `gsc_image_page_audit` | fetch | On-page image audit of the user's own URLs. |
 | `gsc_check_update_impact` | read | Drop window vs confirmed ranking updates; temporal coincidence only, never causal. |
 
+## Google AI and platform reports
+
+Use `gsc_capabilities.data.searchAnalyticsScopes` to confirm support before
+sending `scope=generativeAi` to `gsc_search_analytics`. Substitute the exact
+authorized property ID and requested dates in this example.
+
+```json
+{"siteUrl":"sc-domain:example.com","startDate":"2026-11-01","endDate":"2026-11-30","scope":"generativeAi","searchType":"web","dimensions":[]}
+```
+
+- For a page breakdown use `dimensions: ["page"]`. Keep the aggregate row for
+  totals. To calculate click share, divide AI clicks by overall clicks for the
+  same property, dates, search type and filters only when both totals are
+  available and overall clicks are positive. Missing rows leave share unknown.
+- Use explicit date bounds. Skip device grouping and filters on Discover.
+  AI, Discover and Google News reports omit position. Sort by clicks,
+  impressions or CTR. Preserve the returned scope and coverage in the report.
+- For a social profile use the exact `siteUrl` in `gsc_list_sites`, including
+  `sc-creator-profile:`. The optional `platformProperty.handle` is a display
+  label. Keep Google clicks separate from plays or engagement on the platform.
+
 ## Response envelope
 
 `status`: `ok` | `partial` (batch with failures) | `error` (total
-failure). Stable error codes include `AUTH_REQUIRED`, `PROPERTY_NOT_ALLOWED`,
+failure). Stable error codes include `AUTH_REQUIRED`, `AUTH_SESSION_MISMATCH`,
+`AUTH_EXPIRED`, `PROPERTY_NOT_ALLOWED`,
 `INVALID_ARGUMENT`, `DATASET_EXPIRED`/`DATASET_NOT_FOUND`, each with
 `retryable` and a suggested action.
 

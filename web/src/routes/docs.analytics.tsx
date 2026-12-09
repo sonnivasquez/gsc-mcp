@@ -7,7 +7,7 @@ export const Route = createFileRoute("/docs/analytics")({
   head: () => pageHead({
     path: "/docs/analytics",
     title: "Search Analytics queries and timelines | gsc-mcp",
-    description: "Query Search Console brand classification, web multimodal traffic, country and device lists, hourly data and search appearances.",
+    description: "Measure Google AI clicks, impressions and CTR, check verified social profiles, and filter Search Console reports by brand, country or device.",
   }),
   component: AnalyticsPage,
 });
@@ -21,25 +21,46 @@ function AnalyticsPage() {
       <h1 className="mt-0 font-display font-semibold tracking-[-0.02em] text-balance text-ink">Analytics and timelines</h1>
       <Lead>Use these inputs with the named MCP tool. Replace the example property, dates and appearance value with your own.</Lead>
       <Note tone="info" label="Release availability">
-        Brand classification, country and device lists, and web multimodal reports require gsc-mcp 1.2.0 or later.{" "}
+        AI performance and platform profiles require gsc-mcp 1.3.0 or later. Brand classification, country and device lists, and web multimodal reports are available from 1.2.0.{" "}
         <a href="https://github.com/sonnivasquez/gsc-mcp/blob/main/CHANGELOG.md" className={referenceLink}>See the changelog</a>.
       </Note>
 
-      <H2 id="generative-ai">Generative AI and platform properties</H2>
+      <H2 id="generative-ai">How many clicks came from Google AI features?</H2>
       <p className={paragraph}>
-        In development builds, check <code>gsc_capabilities</code> for <code>searchAnalyticsScopes</code>.
-        Choose <code>generativeAi</code> to measure clicks, impressions and CTR from Google’s AI features
-        since May 18, 2026. The default <code>overall</code> includes this traffic.
+        Check that <code>gsc_capabilities</code> lists <code>generativeAi</code> in{" "}
+        <code>searchAnalyticsScopes</code>. Use an empty <code>dimensions</code> array to get
+        totals for the whole property. Google reports clicks, impressions and CTR from May 18, 2026.
       </p>
+      <McpExample example="aiTotal" />
       <p className={paragraph}>
-        Use <code>web</code>, <code>webMultimodal</code> or <code>discover</code>. Group by page, date,
-        country or device. Discover excludes device. AI reports omit queries and average position.
+        To find the pages that earned those clicks, group the same request by page. Keep the
+        total from the first call. The top ten pages may account for only part of the traffic.
       </p>
       <McpExample example="generativeAi" />
+      <Note tone="info" label="Calculate AI click share">
+        For the denominator, repeat the totals request with <code>scope</code> set to{" "}
+        <code>overall</code>. That total already includes AI clicks. For example, 80 AI clicks
+        out of 1,000 overall clicks gives an 8% share. Leave the share unknown if either
+        total is missing or the denominator is zero.
+      </Note>
       <p className={paragraph}>
-        For verified YouTube, Instagram, TikTok and X profiles, copy the exact <code>sc-creator-profile:</code>{" "}
-        identifier from <code>gsc_list_sites</code> into <code>siteUrl</code>. Google reports performance
-        on its own surfaces from the verification date.{" "}
+        Choose <code>web</code>, <code>webMultimodal</code> or <code>discover</code>. Group by
+        page, date, country or device. Discover excludes device. Google combines AI Overviews
+        and AI Mode and omits individual queries and average position. Conversational wording
+        alone cannot identify a click from an AI feature.
+      </p>
+
+      <H2 id="platforms">How often does a verified profile appear on Google?</H2>
+      <p className={paragraph}>
+        Run <code>gsc_list_sites</code> and copy the exact <code>sc-creator-profile:</code>{" "}
+        identifier into <code>siteUrl</code>. When available, <code>platformProperty</code>{" "}
+        shows the platform and handle. Replace the example identifier below with your own.
+      </p>
+      <McpExample example="platformDaily" />
+      <p className={paragraph}>
+        Verified YouTube, Instagram, TikTok and X profiles report visibility on Google
+        from the verification date. Use the platform’s own analytics for views and likes.
+        URL inspection, sitemap management and website audits do not apply to these profiles.{" "}
         <a href="https://developers.google.com/search/blog/2026/12/search-console-api-ai-platforms" className={referenceLink}>Google’s API announcement</a>.
       </p>
 

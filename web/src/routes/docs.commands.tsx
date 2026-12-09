@@ -128,14 +128,14 @@ function CommandsPage() {
 
       <H2 id="auth">Manage Google sign-in</H2>
       <CmdBlock
-        title="Sign in, check status, or remove a session"
-        command={`gsc auth login\ngsc auth status\ngsc auth status --online\ngsc auth logout\ngsc auth revoke --yes`}
-        copyLabel="Copy authentication commands"
+        title="Check the current session locally and with Google"
+        command={`gsc auth status\ngsc auth status --online`}
+        copyLabel="Copy status commands"
       />
       <ul className="mt-3 list-disc space-y-2 pl-5 text-base leading-relaxed text-ink-soft">
         <li><code className="font-mono text-sm text-ink">auth login</code> starts Google sign-in in the browser.</li>
-        <li><code className="font-mono text-sm text-ink">auth logout</code> removes the local OAuth session. It does not revoke access at Google.</li>
-        <li><code className="font-mono text-sm text-ink">auth revoke --yes</code> revokes the cached OAuth grant at Google and removes the local session. Use it only when you want to revoke access.</li>
+        <li><code className="font-mono text-sm text-ink">auth logout</code> removes only the local session matching the active OAuth client and mode. Google access stays authorized.</li>
+        <li><code className="font-mono text-sm text-ink">auth revoke --yes</code> asks Google to revoke access and removes the matching session on success. Other sessions for that account in the same Google project may also lose access.</li>
       </ul>
 
       <H2 id="config">Print client configuration</H2>

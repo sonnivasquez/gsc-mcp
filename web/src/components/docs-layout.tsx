@@ -53,6 +53,8 @@ const DOC_SECTIONS: Record<string, readonly SectionLink[]> = {
   "/docs/audits": [{ id: "page", label: "Page audit" }, { id: "indexing", label: "Indexing audit" }, { id: "links", label: "Internal links" }, { id: "change", label: "Change impact" }, { id: "migration", label: "Migration audit" }, { id: "limits", label: "Limits and coverage" }, { id: "continuation", label: "Continuation and evidence" }, { id: "next", label: "Related guides" }],
   "/docs/history": [{ id: "enable", label: "Enable history" }, { id: "record", label: "Record" }, { id: "analyze", label: "Analyze" }, { id: "list-delete", label: "List and delete" }, { id: "snapshots", label: "Read snapshots" }, { id: "storage", label: "Storage and privacy" }, { id: "next", label: "Related guides" }],
   "/docs/analytics": [
+    { id: "generative-ai", label: "Google AI traffic" },
+    { id: "platforms", label: "Verified profiles" },
     { id: "brand", label: "Brand classification" },
     { id: "filter-lists", label: "Country and device lists" },
     { id: "multimodal", label: "Web multimodal performance" },
@@ -65,6 +67,7 @@ const DOC_SECTIONS: Record<string, readonly SectionLink[]> = {
   ],
   "/docs/troubleshooting": [
     { id: "no-tools", label: "Client shows no tools" },
+    { id: "session-mismatch", label: "OAuth session mismatch" },
     { id: "sign-in", label: "Sign-in fails" },
     { id: "property", label: "Property is missing" },
     { id: "google-errors", label: "Google access or API error" },

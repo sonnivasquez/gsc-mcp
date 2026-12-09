@@ -50,6 +50,20 @@ function TroubleshootingPage() {
         rerun <code className="font-mono text-sm text-ink">gsc setup --client cursor</code> to refresh its entry.
       </p>
 
+      <H2 id="session-mismatch">OAuth session mismatch</H2>
+      <p className="mt-3 text-base leading-relaxed text-ink-soft">
+        <code className="break-all">AUTH_SESSION_MISMATCH</code> means the saved session belongs
+        to a different OAuth client or access mode. Match the failing instance’s OAuth client,{" "}
+        <code>GSC_ACCESS_MODE</code> and <code>GSC_DATA_DIR</code> in your terminal before
+        running <code>gsc auth status</code>.
+      </p>
+      <p className="mt-3 text-base leading-relaxed text-ink-soft">
+        If you already use <code>full</code> and add a <code>readonly</code> instance, run{" "}
+        <code>gsc auth login</code> once with the read-only settings. Your full-access session
+        stays in place. For different Google accounts using the same client ID and mode,
+        give each account a separate data directory.
+      </p>
+
       <H2 id="sign-in">Google sign-in fails or says AUTH_REQUIRED</H2>
       <p className="mt-3 text-base leading-relaxed text-ink-soft">
         Check whether a session exists. For OAuth, start a new sign-in in your terminal and complete

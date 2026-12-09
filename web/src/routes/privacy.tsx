@@ -115,16 +115,15 @@ function PrivacyPage() {
       <ul className="mt-3 list-disc space-y-2 pl-5 text-sm leading-relaxed text-ink-soft">
         <li>
           <code className="font-mono text-sm">auth logout</code> deletes
-          the local OAuth session (it does not revoke at Google).
+          the local session for the selected OAuth client and access mode. Other sessions stay in place.
         </li>
         <li>
           <code className="font-mono text-sm">auth revoke --yes</code>{" "}
-          revokes at Google and deletes locally.
+          requests revocation at Google and removes the matching local session on success. Google may revoke other sessions for the same account and project.
         </li>
         <li>
           Deleting{" "}
-          <code className="font-mono text-sm">~/.gsc-mcp/</code> removes
-          all local state (tokens, profiles).
+          the active data directory (<code>GSC_DATA_DIR</code> or <code>~/.gsc-mcp/</code> by default) removes all sessions and profiles stored there.
         </li>
         <li>
           Removing the client config never revokes the Google grant — revoke

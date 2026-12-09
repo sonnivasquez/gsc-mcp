@@ -139,9 +139,10 @@ function InstallationPage() {
 
       <H2 id="update">Update or reinstall</H2>
       <p className="mt-3 text-base leading-relaxed text-ink-soft">
-        Updates never break a working install. If a major change requires migration, the
-        tool performs it automatically with a backup of your configuration; it never asks
-        you for manual steps.
+        Global npm and Bun installs can show update notices during setup, sign-in or read
+        requests. You choose whether to install the update. Set <code>GSC_UPDATE_CHECK=0</code>{" "}
+        to disable automatic checks. After updating, restart the MCP client and use{" "}
+        <code>gsc_capabilities</code> to verify the running server version.
       </p>
       <p className="mt-3 text-base leading-relaxed text-ink-soft">
         The assisted option compares your installed version against the npm registry
