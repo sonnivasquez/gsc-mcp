@@ -42,7 +42,7 @@ function UninstallPage() {
         copyLabel="Copy Google revocation command"
       />
       <p className="mt-3 text-base leading-relaxed text-ink-soft">
-        To remove only the local OAuth session without revoking access at Google, run{" "}
+        To remove the local session for the active OAuth client and access mode while keeping Google access, run{" "}
         <code className="font-mono text-sm text-ink">gsc auth logout</code> before uninstalling.
         Neither command removes service-account key files. For service-account access, disable or delete
         its key in Google Cloud and remove the account from each Search Console property's user list.

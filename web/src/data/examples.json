@@ -166,6 +166,27 @@
       ]
     }
   },
+  "aiTotal": {
+    "name": "gsc_search_analytics",
+    "arguments": {
+      "siteUrl": "https://example.com/",
+      "startDate": "2026-11-01",
+      "endDate": "2026-11-30",
+      "searchType": "web",
+      "scope": "generativeAi",
+      "dimensions": []
+    }
+  },
+  "platformDaily": {
+    "name": "gsc_search_analytics",
+    "arguments": {
+      "siteUrl": "sc-creator-profile:tiktok.com/user/xyz",
+      "startDate": "2026-11-01",
+      "endDate": "2026-11-30",
+      "searchType": "web",
+      "dimensions": ["date"]
+    }
+  },
   "generativeAi": {
     "name": "gsc_search_analytics",
     "arguments": {

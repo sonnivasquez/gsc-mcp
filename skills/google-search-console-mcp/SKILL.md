@@ -1,6 +1,6 @@
 ---
 name: google-search-console-mcp
-description: "Trigger: Google Search Console, GSC, search analytics, SEO audit. Query the local gsc-mcp server with current gsc_* tools and safety gates."
+description: "Use the local Google Search Console MCP for GSC performance, generative AI traffic, verified platform profiles, indexing and SEO audits. Check available tools and access before querying."
 license: Apache-2.0
 metadata:
   author: "sonnivasquez"
@@ -11,7 +11,8 @@ metadata:
 
 Use when the user asks about Search Console data: performance, queries,
 pages, countries, devices, image search, index inspection, sitemaps,
-content opportunities, traffic drops, or AI-conversation query evidence.
+content opportunities, traffic drops, verified social profiles, Google AI
+performance or conversational query patterns.
 Do not use for general SEO advice without data; run the tools first.
 
 ## Hard Rules
@@ -43,6 +44,8 @@ Do not use for general SEO advice without data; run the tools first.
 |------|--------|
 | Server abilities, auth, limits | `gsc_capabilities` (offline, no credentials needed) |
 | Which properties are visible | `gsc_list_sites` |
+| Google AI clicks, impressions or CTR | `gsc_search_analytics` with `scope=generativeAi` after a capability check |
+| Conversational phrasing | `gsc_genai_conversation_queries` on overall web queries, with AI attribution unknown |
 | Totals, timeline, comparison | `gsc_performance_overview`, `gsc_compare_periods` |
 | Query/page drill-down | `gsc_page_queries`, `gsc_query_pages`, `gsc_search_analytics` |
 | Opportunities, decay, alerts, segments | `gsc_find_opportunities`, `gsc_content_decay`, `gsc_check_alerts`, `gsc_analyze_segments` |
@@ -72,18 +75,25 @@ Do not use for general SEO advice without data; run the tools first.
    Group by a supported dimension such as `page`.
    For verified social profiles, preserve the exact `sc-creator-profile:` siteUrl
    from the authorized list. Never substitute a handle or platform URL.
+   Limit findings to Google visibility since verification. Skip URL inspection,
+   sitemaps and site crawls for platform profiles.
    For official AI performance, check `searchAnalyticsScopes` first. Use
    `scope=generativeAi` with `web`, `webMultimodal` or `discover` from 2026-05-18.
    Group by page, date, country or device (except Discover). Report clicks,
    impressions and CTR. Omit query and position. Overall already includes AI.
-   Conversational query patterns cannot establish AI attribution.
+   Request AI totals with `dimensions: []`. Keep page breakdowns separate.
+   Google combines AI Mode and AI Overviews. If the scope is unavailable,
+   explain the limitation. Never infer AI traffic from query phrasing.
    Use `filterLists` for exact country or device values. Values within a list
    are ORed and conditions are ANDed. Use each dimension in only one filter form.
 4. Page datasets via `gsc_get_dataset`; never re-query for pagination.
    Continue an audit explicitly with its own `nextCursor`; sessions expire
    after 15 idle minutes or server restart. Large saved history has a separate
    snapshot cursor. Reassemble each evidence format as in the catalog.
-5. Report status, coverage, warnings and unknowns. Completion is not proof of
+5. On `AUTH_SESSION_MISMATCH`, check the OAuth client, access mode and data
+   directory of the affected instance. Recommend signing in with those settings.
+   Preserve other sessions and never request tokens in chat.
+6. Report status, coverage, warnings and unknowns. Completion is not proof of
    complete coverage; HTTP-only audits cannot see client-rendered content.
    No scheduler, daemon, automatic captures or causal conclusions.
 

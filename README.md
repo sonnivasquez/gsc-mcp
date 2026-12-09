@@ -85,21 +85,32 @@ Quick Connect is the path that skips creating a Google Cloud OAuth client. Custo
 
 These are analysis tools. Opportunity and cannibalization results are candidates to review, not proof that a particular SEO change will improve rankings.
 
-### Generative AI and platform properties (1.3.0)
+### Google AI traffic and platform profiles in 1.3.0
 
-Check `gsc_capabilities` for `searchAnalyticsScopes` before using the new input.
-In `gsc_search_analytics`, set `scope` to `generativeAi` for clicks, impressions and CTR
-from Google’s AI features since May 18, 2026. Choose `web`, `webMultimodal` or
-`discover` and group by page, country, date or device (except on Discover).
-Google omits individual queries and position. The default `overall` already includes AI traffic.
+> How many clicks came from Google’s AI features in November? Show the total first, then the top ten pages by clicks.
 
-For verified YouTube, Instagram, TikTok and X profiles, copy the exact `sc-creator-profile:`
-identifier from `gsc_list_sites`. The optional `platformProperty` provides the platform
-and, when available, its handle. [Examples and limits](docs/tools.md#ia-generativa-y-perfiles-de-plataformas).
+Check that `gsc_capabilities` lists `generativeAi` in `searchAnalyticsScopes`. For the total, pass this input to `gsc_search_analytics` with your exact property ID and dates.
 
-### Search Analytics in 1.2.0
+```json
+{
+  "siteUrl": "https://example.com/",
+  "startDate": "2026-11-01",
+  "endDate": "2026-11-30",
+  "searchType": "web",
+  "scope": "generativeAi",
+  "dimensions": []
+}
+```
 
-Version 1.2.0 extends `gsc_search_analytics` with three options for performance reports.
+For the page breakdown, change `dimensions` to `["page"]` and add `"resultLimit": 10`. Keep the total from the first request. The default `overall` scope already includes AI traffic, so adding the two scopes would double-count it.
+
+Google reports clicks, impressions and CTR from May 18, 2026 for `web`, `webMultimodal` and `discover`. You can group by page, country, date or device, except that Discover excludes device. Google combines AI Overviews and AI Mode and omits individual queries and average position.
+
+**Verified social profiles.** Copy the exact `sc-creator-profile:` identifier from `gsc_list_sites` into `siteUrl`. The optional `platformProperty` gives the platform and, when available, the handle. Reports cover visibility on Google from the verification date. Keep native YouTube, Instagram, TikTok and X engagement metrics separate. [Examples and limits](docs/tools.md#ia-generativa-y-perfiles-de-plataformas).
+
+### Other Search Analytics reports
+
+These options are available in `gsc_search_analytics` from version 1.2.0 onward.
 
 - **Branded and non-branded traffic.** Group or filter using Google's `brandedClassification` on eligible properties.
 - **Web multimodal performance.** Use `searchType: "webMultimodal"` to see which pages earn clicks and impressions from Google Lens, Circle to Search, and image uploads in Google Search.
@@ -237,6 +248,8 @@ Choosing all properties also includes future properties and requires an explicit
 GSC MCP has no hosted MCP backend or product telemetry. OAuth tokens stay in your local data directory, `~/.gsc-mcp/` by default, or `GSC_DATA_DIR`. Quick Connect shares an OAuth application and its Google API quotas; it does not share your tokens or property access with the maintainer.
 
 Each OAuth client ID and access mode (`readonly` or `full`) has its own session in that directory. GSC MCP can reuse an older `oauth-token.json` when its client and permissions match. If you see `AUTH_SESSION_MISMATCH`, check the OAuth client and `GSC_ACCESS_MODE`, then run `gsc auth login` with those same settings. Use a separate `GSC_DATA_DIR` for each Google account if they share a client ID and mode.
+
+If you already use `full` and connect a second client in `readonly`, sign in once with the read-only configuration. Leave the full-access session in place. [Check which session the CLI is using](https://gscmcp.dev/docs/troubleshooting#session-mismatch).
 
 Website audits fetch selected pages, robots.txt and sitemaps directly from authorized properties. The image audit also fetches referenced images, including images served by external public hosts.
 
