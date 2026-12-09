@@ -42,7 +42,6 @@ const fs = __importStar(require("fs"));
 const oauth_js_1 = require("./oauth.js");
 const profiles_js_1 = require("./profiles.js");
 const access_js_1 = require("./access.js");
-let cachedClient = null;
 function phrase(parts) {
     return parts.join("");
 }
@@ -153,30 +152,13 @@ async function serviceAccountClient() {
         keyFile,
         scopes: (0, oauth_js_1.scopesForTier)((0, oauth_js_1.getScopeTier)()),
     });
-    google.options({ auth });
-    return google.searchconsole("v1");
-}
-async function oauthClient() {
-    const oauth2Client = await (0, oauth_js_1.authenticateWithOAuth)();
-    const { google } = await loadGoogle();
-    google.options({ auth: oauth2Client });
-    return google.searchconsole("v1");
+    return google.searchconsole({ version: "v1", auth });
 }
 async function getSearchConsoleClient() {
-    if (cachedClient)
-        return cachedClient;
-    const mode = getAuthMode();
-    switch (mode) {
-        case "oauth":
-            cachedClient = await oauthClient();
-            break;
-        case "service_account":
-            cachedClient = await serviceAccountClient();
-            break;
-        default: {
-            const unexpected = mode;
-            return unexpected;
-        }
-    }
-    return cachedClient;
+    if (getAuthMode() === "service_account")
+        return serviceAccountClient();
+    // A process-wide SDK client can outlive a logout or a change of access mode.
+    const auth = await (0, oauth_js_1.authenticateWithOAuth)();
+    const { google } = await loadGoogle();
+    return google.searchconsole({ version: "v1", auth });
 }

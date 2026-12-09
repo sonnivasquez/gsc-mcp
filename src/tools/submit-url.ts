@@ -73,8 +73,7 @@ async function indexingClient(): Promise<IndexingClientLike> {
   switch (mode) {
     case "oauth": {
       const oauth2Client = await authenticateWithOAuth();
-      google.options({ auth: oauth2Client });
-      break;
+      return google.indexing({ version: "v3", auth: oauth2Client }) as unknown as IndexingClientLike;
     }
     case "service_account": {
       const keyFile = process.env.GSC_KEY_FILE;
@@ -88,15 +87,13 @@ async function indexingClient(): Promise<IndexingClientLike> {
         keyFile,
         scopes: ["https://www.googleapis.com/auth/indexing"],
       });
-      google.options({ auth });
-      break;
+      return google.indexing({ version: "v3", auth }) as unknown as IndexingClientLike;
     }
     default: {
       const unexpected: never = mode;
       return unexpected;
     }
   }
-  return google.indexing("v3") as unknown as IndexingClientLike;
 }
 
 function pace(count: number): Promise<void> {

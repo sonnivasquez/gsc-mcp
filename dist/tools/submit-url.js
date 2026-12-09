@@ -79,8 +79,7 @@ async function indexingClient() {
     switch (mode) {
         case "oauth": {
             const oauth2Client = await (0, oauth_js_1.authenticateWithOAuth)();
-            google.options({ auth: oauth2Client });
-            break;
+            return google.indexing({ version: "v3", auth: oauth2Client });
         }
         case "service_account": {
             const keyFile = process.env.GSC_KEY_FILE;
@@ -94,15 +93,13 @@ async function indexingClient() {
                 keyFile,
                 scopes: ["https://www.googleapis.com/auth/indexing"],
             });
-            google.options({ auth });
-            break;
+            return google.indexing({ version: "v3", auth });
         }
         default: {
             const unexpected = mode;
             return unexpected;
         }
     }
-    return google.indexing("v3");
 }
 function pace(count) {
     if (count <= PACE_AFTER)

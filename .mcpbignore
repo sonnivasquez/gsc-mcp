@@ -14,6 +14,9 @@ package-lock.json
 .git/
 .claude/
 *.mcpb
+.gsc-mcp/
+oauth-token.json
+oauth-token.*.json*
 
 # dev dependencies (not needed at runtime)
 node_modules/typescript/

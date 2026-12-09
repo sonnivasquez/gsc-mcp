@@ -4,8 +4,6 @@ import { authenticateWithOAuth, getScopeTier, scopesForTier } from "./oauth.js";
 import { envAllowlist } from "./profiles.js";
 import { resolveAccessPolicy, type AccessPolicy } from "./access.js";
 
-let cachedClient: searchconsole_v1.Searchconsole | null = null;
-
 export type AuthMode = "service_account" | "oauth";
 
 export type SearchConsoleClient = searchconsole_v1.Searchconsole;
@@ -127,31 +125,13 @@ async function serviceAccountClient(): Promise<searchconsole_v1.Searchconsole> {
     keyFile,
     scopes: scopesForTier(getScopeTier()),
   });
-  google.options({ auth });
-  return google.searchconsole("v1");
-}
-
-async function oauthClient(): Promise<searchconsole_v1.Searchconsole> {
-  const oauth2Client = await authenticateWithOAuth();
-  const { google } = await loadGoogle();
-  google.options({ auth: oauth2Client });
-  return google.searchconsole("v1");
+  return google.searchconsole({ version: "v1", auth });
 }
 
 export async function getSearchConsoleClient(): Promise<searchconsole_v1.Searchconsole> {
-  if (cachedClient) return cachedClient;
-  const mode = getAuthMode();
-  switch (mode) {
-    case "oauth":
-      cachedClient = await oauthClient();
-      break;
-    case "service_account":
-      cachedClient = await serviceAccountClient();
-      break;
-    default: {
-      const unexpected: never = mode;
-      return unexpected;
-    }
-  }
-  return cachedClient;
+  if (getAuthMode() === "service_account") return serviceAccountClient();
+  // A process-wide SDK client can outlive a logout or a change of access mode.
+  const auth = await authenticateWithOAuth();
+  const { google } = await loadGoogle();
+  return google.searchconsole({ version: "v1", auth });
 }

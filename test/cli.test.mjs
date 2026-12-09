@@ -1,3 +1,4 @@
+import { getOAuthConfig, scopesForTier, cachedTokenPath } from "../dist/oauth.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { spawn, spawnSync } from "node:child_process";
@@ -180,7 +181,7 @@ test("cli update rejects unknown flags without echoing them", { timeout: CLI_TES
 test("doctor is offline JSON and never prints secret material", { timeout: CLI_TEST_TIMEOUT_MS }, () => {
   const home = mkdtempSync(join(tmpdir(), "gsc-doctor-"));
   mkdirSync(join(home, ".gsc-mcp"), { recursive: true });
-  writeFileSync(join(home, ".gsc-mcp", "oauth-token.json"), JSON.stringify({ refresh_token: "secret-value-marker" }));
+  writeFileSync(join(home, ".gsc-mcp", "oauth-token.json"), JSON.stringify({ gsc_client_id: getOAuthConfig().clientId, scope: scopesForTier("readonly")[0], refresh_token: "secret-value-marker" }));
 
   const r = spawnSync(process.execPath, [entry, "doctor"], {
     encoding: "utf8",

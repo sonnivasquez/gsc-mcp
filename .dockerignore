@@ -23,6 +23,7 @@ coverage
 *.pem
 *.key
 oauth-token.json
+oauth-token.*.json*
 exports
 *.log
 npm-debug.log*

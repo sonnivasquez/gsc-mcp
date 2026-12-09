@@ -77,6 +77,7 @@ Deltas: `deltaX = actual − base`; `%` solo con base positiva
 
 ## Errores (códigos estables)
 
+`AUTH_SESSION_MISMATCH` (revisar cliente OAuth y modo de acceso),
 `AUTH_REQUIRED`, `AUTH_EXPIRED`/`REAUTH_REQUIRED` (→ `auth login`),
 `MISSING_SCOPE`, `API_DISABLED`, `PROPERTY_NOT_ALLOWED` (allowlist local),
 `PROPERTY_PERMISSION_DENIED`, `INVALID_ARGUMENT`, `RATE_LIMITED`,

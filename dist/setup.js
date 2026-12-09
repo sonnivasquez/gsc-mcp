@@ -724,12 +724,10 @@ async function runSetup(argv, deps = {}) {
                 delete process.env.GSC_OAUTH_CLIENT_ID;
                 delete process.env.GSC_OAUTH_CLIENT_SECRET;
             }
-            if (opts.reauth && decision.mode !== "service-account")
-                (0, oauth_js_1.clearCachedToken)();
             const { google } = await import("googleapis");
             const auth = decision.mode === "service-account"
                 ? new google.auth.GoogleAuth({ keyFile: keyFile, scopes: (0, oauth_js_1.scopesForTier)(scopes) })
-                : await (0, oauth_js_1.authenticateWithOAuth)();
+                : await (0, oauth_js_1.authenticateWithOAuth)({ interactive: true, force: opts.reauth });
             const sc = google.searchconsole({ version: "v1", auth });
             searchConsole = sc;
             // One sites.list call only: the raw response is validated by the
@@ -1020,7 +1018,7 @@ async function runSetup(argv, deps = {}) {
         if (!opts.dryRun && ok && skillOk) {
             console.log(`\n${(0, i18n_js_1.translateSetup)(locale, "finishDone")}`);
             if (verbose) {
-                console.log((0, i18n_js_1.translateSetup)(locale, "finishToken", { path: (0, oauth_js_1.cachedTokenPath)() }));
+                console.log((0, i18n_js_1.translateSetup)(locale, "finishToken", { path: decision.mode === "service-account" ? (0, oauth_js_1.cachedTokenPath)() : (0, oauth_js_1.readSession)().file }));
                 console.log((0, i18n_js_1.translateSetup)(locale, "finishRevoke"));
                 console.log((0, i18n_js_1.translateSetup)(locale, "finishReauth"));
             }

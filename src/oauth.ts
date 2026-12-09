@@ -11,7 +11,7 @@ function phrase(parts: readonly string[]): string {
   return parts.join("");
 }
 
-const TOKEN_FILE = "oauth-token.json";
+const LEGACY_TOKEN_FILE = "oauth-token.json";
 const PRIVATE_DIR = 0o700;
 const PRIVATE_FILE = 0o600;
 const LOOPBACK_PORT = 3847;
@@ -20,8 +20,18 @@ export function tokenDir(): string {
   return process.env.GSC_DATA_DIR ?? path.join(os.homedir(), ".gsc-mcp");
 }
 
+// Resolve identity before any asynchronous work. Never derive a path from a raw client ID.
+export function sessionKey(clientId = getOAuthConfig().clientId) {
+  const tier = getScopeTier();
+  const dir = tokenDir();
+  const digest = createHash("sha256").update(clientId).digest("hex");
+  return { clientId, tier, dir, file: path.join(dir, `oauth-token.${digest}.${tier}.json`) };
+}
+
+type SessionKey = ReturnType<typeof sessionKey>;
+
 export function cachedTokenPath(): string {
-  return path.join(tokenDir(), TOKEN_FILE);
+  return sessionKey().file;
 }
 
 export type ScopeTier = "readonly" | "full";
@@ -47,39 +57,69 @@ export function scopesForTier(tier: ScopeTier): string[] {
   }
 }
 
-export function clearCachedToken(): void {
-  try {
-    const active = cachedTokenPath();
-    if (fs.existsSync(active)) fs.unlinkSync(active);
-  } catch {
-    // Removing a missing or locked file is not fatal.
-  }
-}
-
 export function tokenPath(): string {
   return cachedTokenPath();
 }
 
-let activeAuthPromise: Promise<any> | null = null;
-
-function prepareTokenDir(): void {
-  const dir = tokenDir();
-  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true, mode: PRIVATE_DIR });
-  try {
-    fs.chmodSync(dir, PRIVATE_DIR);
-  } catch {
-    // Some filesystems ignore POSIX modes.
-  }
+interface CachedToken {
+  access_token?: string;
+  refresh_token?: string;
+  expiry_date?: number;
+  scope?: string;
+  gsc_client_id?: string;
 }
 
-export function loadCachedToken(): any | null {
+export const SESSION_MISMATCH = "AUTH_SESSION_MISMATCH: No session matches this OAuth client and access mode. Check the client and GSC_ACCESS_MODE, then run `gsc auth login` for this configuration.";
+export const SESSION_REQUIRED = "AUTH_REQUIRED: no usable OAuth session cached. Run `gsc auth login` in a terminal.";
+export const SESSION_EXPIRED = "REAUTH_REQUIRED: the OAuth session cannot be renewed. Run `gsc auth login` in a terminal.";
+
+type SessionState =
+  | { state: "cached"; file: string; token: CachedToken }
+  | { state: "missing" | "mismatch" | "invalid"; file: string; token: null };
+
+function readSessionFile(key: SessionKey, file: string): SessionState {
+  let token: CachedToken;
   try {
-    const active = cachedTokenPath();
-    if (!fs.existsSync(active)) return null;
-    return JSON.parse(fs.readFileSync(active, "utf8"));
-  } catch {
-    return null;
+    token = JSON.parse(fs.readFileSync(file, "utf8"));
+  } catch (err) {
+    return { state: (err as NodeJS.ErrnoException).code === "ENOENT" ? "missing" : "invalid", file, token: null };
   }
+  if (!token || !cachedTokenSuitable(token, key.clientId, key.tier)) {
+    return { state: "mismatch", file, token: null };
+  }
+  if (typeof token.refresh_token !== "string" || !token.refresh_token) {
+    return { state: "invalid", file, token: null };
+  }
+  return { state: "cached", file, token };
+}
+
+export function readSession(key = sessionKey()): SessionState {
+  const current = readSessionFile(key, key.file);
+  // A corrupt or incompatible scoped file must never resurrect an older grant.
+  if (current.state !== "missing") return current;
+  const legacy = readSessionFile(key, path.join(key.dir, LEGACY_TOKEN_FILE));
+  if (legacy.state !== "missing") return legacy;
+  try {
+    if (fs.readdirSync(key.dir).some(name => /^oauth-token\.[a-f0-9]{64}\.(readonly|full)\.json$/.test(name))) {
+      return { ...current, state: "mismatch" };
+    }
+  } catch { /* A new installation may have no data directory yet. */ }
+  return current;
+}
+
+export function loadCachedToken(): CachedToken | null {
+  return readSession().token;
+}
+
+// A matching legacy copy must not become active again after logout.
+export function clearCachedToken(key = sessionKey()): boolean {
+  let removed = false;
+  for (const file of [path.join(key.dir, LEGACY_TOKEN_FILE), key.file]) {
+    if (readSessionFile(key, file).state !== "cached") continue;
+    fs.unlinkSync(file);
+    removed = true;
+  }
+  return removed;
 }
 
 export function credentialsOnly(token: any): any {
@@ -88,8 +128,7 @@ export function credentialsOnly(token: any): any {
   return copy;
 }
 
-export function cachedTokenCoversScopes(cachedToken: any): boolean {
-  const tier = getScopeTier();
+export function cachedTokenCoversScopes(cachedToken: any, tier = getScopeTier()): boolean {
   const needed = scopesForTier(tier);
   const rawScope = typeof cachedToken?.scope === "string" ? cachedToken.scope : "";
   const granted = rawScope.split(/\s+/).filter(Boolean);
@@ -100,20 +139,23 @@ export function cachedTokenCoversScopes(cachedToken: any): boolean {
   return needed.every((scope) => granted.includes(scope));
 }
 
-export function cachedTokenSuitable(token: any, clientId: string): boolean {
+export function cachedTokenSuitable(token: any, clientId: string, tier = getScopeTier()): boolean {
   const stored = token?.gsc_client_id;
   const matchesClient = typeof stored === "string" && stored.length > 0 && stored === clientId;
-  return matchesClient && cachedTokenCoversScopes(token);
+  return matchesClient && cachedTokenCoversScopes(token, tier);
 }
 
-export function saveCachedToken(token: any): void {
-  prepareTokenDir();
-  const active = cachedTokenPath();
-  fs.writeFileSync(active, JSON.stringify(token, null, 2), { encoding: "utf8", mode: PRIVATE_FILE });
+export function saveCachedToken(token: CachedToken, key = sessionKey()): void {
+  if (!cachedTokenSuitable(token, key.clientId, key.tier)) throw new Error(SESSION_MISMATCH);
+  if (!token.refresh_token || !token.access_token) throw new Error(SESSION_REQUIRED);
+  fs.mkdirSync(key.dir, { recursive: true, mode: PRIVATE_DIR });
+  try { fs.chmodSync(key.dir, PRIVATE_DIR); } catch { /* Best effort on Windows. */ }
+  const tmp = key.file + "." + randomBytes(12).toString("hex") + ".tmp";
   try {
-    fs.chmodSync(active, PRIVATE_FILE);
-  } catch {
-    // Some filesystems ignore POSIX modes.
+    fs.writeFileSync(tmp, JSON.stringify(token, null, 2), { mode: PRIVATE_FILE, flag: "wx" });
+    fs.renameSync(tmp, key.file);
+  } finally {
+    fs.rmSync(tmp, { force: true });
   }
 }
 
@@ -123,8 +165,12 @@ interface OAuthConfig {
 }
 
 function readInstalledClient(secretsFile: string): OAuthConfig {
-  const raw = JSON.parse(fs.readFileSync(secretsFile, "utf8")) as { installed?: { client_id?: unknown; client_secret?: unknown } };
-  const installed = raw.installed;
+  let installed: { client_id?: unknown; client_secret?: unknown } | undefined;
+  try {
+    installed = JSON.parse(fs.readFileSync(secretsFile, "utf8"))?.installed;
+  } catch {
+    throw new Error("Cannot read the OAuth secrets file. Check GSC_OAUTH_SECRETS_FILE and its JSON format.");
+  }
   const clientId = installed?.client_id;
   const clientSecret = installed?.client_secret;
   const idOk = typeof clientId === "string" && clientId.trim().length > 0;
@@ -324,83 +370,90 @@ async function openBrowser(authUrl: string): Promise<void> {
   }
 }
 
-async function runBrowserAuth(client: any, redirectUri: string, clientId: string): Promise<any> {
-  if (activeAuthPromise) {
-    console.error(phrase([
-      "OAuth flow already in progress, ",
-      "waiting for it to complete...",
-    ]));
-    return activeAuthPromise;
-  }
+let browserLogin: { file: string; pending: Promise<any> } | undefined;
 
-  activeAuthPromise = (async () => {
-    try {
-      const codeVerifier = generateCodeVerifier();
-      const authUrl = client.generateAuthUrl({
-        access_type: "offline",
-        scope: scopesForTier(getScopeTier()),
-        prompt: "consent",
-        code_challenge_method: "S256",
-        code_challenge: codeChallenge(codeVerifier),
-      });
-      const listener = createLocalCallbackListener(LOOPBACK_PORT);
-      await listener.ready;
-      await openBrowser(authUrl);
-      const code = await listener.code;
-      const { tokens } = await client.getToken({ code, codeVerifier });
-      client.setCredentials(tokens);
-      saveCachedToken({ ...tokens, gsc_client_id: clientId });
-      console.error(phrase([
-        "OAuth authentication successful, ",
-        "token cached",
-      ]));
-      return client;
-    } finally {
-      activeAuthPromise = null;
-    }
+async function runBrowserAuth(client: any, key: SessionKey): Promise<any> {
+  if (browserLogin) {
+    if (browserLogin.file !== key.file) throw new Error("Another OAuth login is in progress. Retry when it finishes.");
+    return browserLogin.pending;
+  }
+  const pending = (async () => {
+    const codeVerifier = generateCodeVerifier();
+    const authUrl = client.generateAuthUrl({
+      access_type: "offline",
+      scope: scopesForTier(key.tier),
+      prompt: "consent",
+      code_challenge_method: "S256",
+      code_challenge: codeChallenge(codeVerifier),
+    });
+    const listener = createLocalCallbackListener(LOOPBACK_PORT);
+    await listener.ready;
+    await openBrowser(authUrl);
+    const code = await listener.code;
+    const { tokens } = await client.getToken({ code, codeVerifier });
+    saveCachedToken({ ...tokens, gsc_client_id: key.clientId }, key);
+    client.setCredentials(tokens);
+    console.error("OAuth authentication successful, token cached");
+    return client;
   })();
-
-  return activeAuthPromise;
+  browserLogin = { file: key.file, pending };
+  try { return await pending; } finally { browserLogin = undefined; }
 }
 
-async function reuseCached(client: any, cached: any, clientId: string): Promise<any> {
-  client.setCredentials(credentialsOnly(cached));
-  const expiry = cached.expiry_date;
-  const expired = Boolean(expiry) && Number(expiry) < Date.now();
-  if (!expired) {
-    console.error(phrase(["Using cached ", "OAuth token"]));
-    return client;
-  }
-  try {
-    const { credentials } = await client.refreshAccessToken();
-    const merged = { ...cached, ...credentials, gsc_client_id: clientId };
-    client.setCredentials(credentialsOnly(merged));
-    saveCachedToken(merged);
-    console.error(phrase(["OAuth token refreshed ", "successfully"]));
-    return client;
-  } catch {
-    console.error(phrase([
-      "Token refresh failed, ",
-      "re-authenticating...",
-    ]));
-    return runBrowserAuth(client, `http://127.0.0.1:${LOOPBACK_PORT}`, clientId);
-  }
-}
+const refreshes = new Map<string, Promise<CachedToken>>();
 
-export async function authenticateWithOAuth(): Promise<any> {
-  const { clientId, clientSecret } = getOAuthConfig();
-  const redirectUri = `http://127.0.0.1:${LOOPBACK_PORT}`;
+async function refreshSession(key: SessionKey, clientSecret: string, cached: CachedToken): Promise<CachedToken> {
   const { google } = await googleAuthLibrary();
-  const client = new google.auth.OAuth2(clientId, clientSecret, redirectUri);
-  const cached = loadCachedToken();
-  if (!cached) return runBrowserAuth(client, redirectUri, clientId);
-  if (!cachedTokenSuitable(cached, clientId)) {
-    console.error(phrase([
-      "Cached OAuth session is not suitable ",
-      "for this client and access tier; ",
-      "re-authenticating...",
-    ]));
-    return runBrowserAuth(client, redirectUri, clientId);
+  const client = new google.auth.OAuth2(key.clientId, clientSecret);
+  client.setCredentials(credentialsOnly(cached));
+  let credentials;
+  try {
+    ({ credentials } = await client.refreshAccessToken());
+  } catch {
+    throw new Error(SESSION_EXPIRED);
   }
-  return reuseCached(client, cached, clientId);
+  if (!credentials.access_token) throw new Error(SESSION_EXPIRED);
+  const merged = {
+    ...cached, ...credentials, access_token: credentials.access_token,
+    refresh_token: credentials.refresh_token || cached.refresh_token,
+    scope: credentials.scope ?? cached.scope,
+    expiry_date: credentials.expiry_date ?? cached.expiry_date,
+    gsc_client_id: key.clientId,
+  };
+  // A logout or replacement while Google was responding must win.
+  if (readSession(key).token?.refresh_token !== cached.refresh_token) throw new Error(SESSION_REQUIRED);
+  saveCachedToken(merged, key);
+  return merged;
+}
+
+// Shared by the REST adapter and SDK clients. A cache hit never loads googleapis.
+export async function sessionCredentials(key: SessionKey, clientSecret: string): Promise<CachedToken> {
+  const session = readSession(key);
+  if (session.state === "mismatch") throw new Error(SESSION_MISMATCH);
+  const cached = session.token;
+  if (!cached) throw new Error(SESSION_REQUIRED);
+  if (cached.access_token && cached.expiry_date && cached.expiry_date > Date.now() + 60_000) return cached;
+  const existing = refreshes.get(key.file);
+  if (existing) return existing;
+  const pending = refreshSession(key, clientSecret, cached);
+  refreshes.set(key.file, pending);
+  try { return await pending; } finally { refreshes.delete(key.file); }
+}
+
+export async function authenticateWithOAuth(options: { interactive?: boolean; force?: boolean } = {}): Promise<any> {
+  const { clientId, clientSecret } = getOAuthConfig();
+  const key = sessionKey(clientId);
+  const { google } = await googleAuthLibrary();
+  const client = new google.auth.OAuth2(clientId, clientSecret, `http://127.0.0.1:${LOOPBACK_PORT}`);
+  if (!options.force) {
+    try {
+      client.setCredentials(credentialsOnly(await sessionCredentials(key, clientSecret)));
+      return client;
+    } catch (err) {
+      if (!options.interactive || !(err instanceof Error) ||
+          ![SESSION_REQUIRED, SESSION_MISMATCH, SESSION_EXPIRED].includes(err.message)) throw err;
+    }
+  }
+  if (!options.interactive) throw new Error(SESSION_REQUIRED);
+  return runBrowserAuth(client, key);
 }

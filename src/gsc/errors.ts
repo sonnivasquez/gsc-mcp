@@ -5,6 +5,7 @@
 export type GscErrorCode =
   | "AUTH_REQUIRED"
   | "AUTH_EXPIRED"
+  | "AUTH_SESSION_MISMATCH"
   | "MISSING_SCOPE"
   | "API_DISABLED"
   | "PROPERTY_NOT_ALLOWED"

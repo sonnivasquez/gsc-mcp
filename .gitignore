@@ -38,7 +38,8 @@ screenshots/*
 /.codegraph/
 /.engram/
 /.gsc-mcp/
-/oauth-token.json
+oauth-token.json
+oauth-token.*.json*
 /exports/
 /coverage/
 /web/coverage/

@@ -18,7 +18,7 @@ import { terminalPromptAdapter, type PromptAdapter } from "./setup/flow.js";
 import {
   authenticateWithOAuth,
   cachedTokenPath,
-  clearCachedToken,
+  readSession,
   ScopeTier,
   scopesForTier,
 } from "./oauth.js";
@@ -801,12 +801,11 @@ export async function runSetup(argv: string[], deps: RunSetupDeps = {}): Promise
         delete process.env.GSC_OAUTH_CLIENT_ID;
         delete process.env.GSC_OAUTH_CLIENT_SECRET;
       }
-      if (opts.reauth && decision.mode !== "service-account") clearCachedToken();
 
       const { google } = await import("googleapis");
       const auth = decision.mode === "service-account"
         ? new google.auth.GoogleAuth({ keyFile: keyFile!, scopes: scopesForTier(scopes) })
-        : await authenticateWithOAuth();
+        : await authenticateWithOAuth({ interactive: true, force: opts.reauth });
 
       const sc = google.searchconsole({ version: "v1", auth });
       searchConsole = sc;
@@ -1086,7 +1085,7 @@ export async function runSetup(argv: string[], deps: RunSetupDeps = {}): Promise
     if (!opts.dryRun && ok && skillOk) {
       console.log(`\n${translateSetup(locale, "finishDone")}`);
       if (verbose) {
-        console.log(translateSetup(locale, "finishToken", { path: cachedTokenPath() }));
+        console.log(translateSetup(locale, "finishToken", { path: decision.mode === "service-account" ? cachedTokenPath() : readSession().file }));
         console.log(translateSetup(locale, "finishRevoke"));
         console.log(translateSetup(locale, "finishReauth"));
       }

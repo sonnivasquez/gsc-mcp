@@ -244,7 +244,8 @@ test("oauth scope lists, callback constants, and credential precedence stay stab
       GSC_OAUTH_CLIENT_SECRET: "env-secret",
     },
     () => {
-      assert.equal(oauth.cachedTokenPath(), join(home, "data", "oauth-token.json"));
+      assert.equal(dirname(oauth.cachedTokenPath()), join(home, "data"));
+      assert.match(oauth.cachedTokenPath(), /oauth-token\.[a-f0-9]{64}\.readonly\.json$/);
       assert.deepEqual(oauth.getOAuthConfig(), { clientId: "env-id", clientSecret: "env-secret" });
     }
   );
