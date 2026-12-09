@@ -85,7 +85,7 @@ Quick Connect is the path that skips creating a Google Cloud OAuth client. Custo
 
 These are analysis tools. Opportunity and cannibalization results are candidates to review, not proof that a particular SEO change will improve rankings.
 
-### Generative AI and platform properties (unreleased)
+### Generative AI and platform properties (1.3.0)
 
 Check `gsc_capabilities` for `searchAnalyticsScopes` before using the new input.
 In `gsc_search_analytics`, set `scope` to `generativeAi` for clicks, impressions and CTR

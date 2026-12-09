@@ -262,7 +262,7 @@ Las herramientas con ventanas diarias conservan sus contratos anteriores.
 
 #### IA generativa y perfiles de plataformas
 
-En la versión de desarrollo, comprueba que `gsc_capabilities` incluya
+A partir de la versión 1.3.0, comprueba que `gsc_capabilities` incluya
 `generativeAi` en `searchAnalyticsScopes`. Para obtener las páginas con más
 clics desde funciones de IA de Google, usa esta consulta de ejemplo.
 

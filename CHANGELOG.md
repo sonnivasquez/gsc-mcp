@@ -1,11 +1,17 @@
 # Changelog
 
-## Sin publicar
+## 1.3.0
 
 - `gsc_search_analytics` admite `scope=generativeAi` en Web, Web multimodal y Discover.
   Las filas y exportaciones de IA, Discover y Google News omiten la posición media.
 - `gsc_list_sites` conserva `platformProperty` cuando Google lo devuelve. La configuración
   y los perfiles aceptan los identificadores exactos `sc-creator-profile:`.
+- Cada cliente OAuth mantiene sesiones independientes para `readonly` y `full`.
+  Las sesiones anteriores compatibles siguen funcionando. Si aparece
+  `AUTH_SESSION_MISMATCH`, revisa el cliente y el modo antes de iniciar sesión.
+- Las instalaciones globales con npm o Bun pueden recibir avisos de actualización.
+  El usuario confirma la instalación. Para desactivar las comprobaciones
+  automáticas, configura `GSC_UPDATE_CHECK=0`.
 
 ## 1.2.0
 
