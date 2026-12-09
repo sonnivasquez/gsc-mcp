@@ -9,6 +9,7 @@ export declare const SAMPLE_QUERY_DIMENSIONS: readonly ["date"];
 /** Hard cap on returned rows for the sample query. */
 export declare const SAMPLE_QUERY_ROW_LIMIT = 5;
 export interface SiteEntrySummary {
+    platformProperty?: import("../auth-provider.js").SitesListEntry["platformProperty"];
     siteUrl: string;
     permissionLevel?: string;
 }

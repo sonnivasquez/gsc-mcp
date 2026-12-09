@@ -1,6 +1,11 @@
 import { z } from "zod";
 import { GscError } from "./errors.js";
 
+export const ANALYTICS_SCOPES = ["overall", "generativeAi"] as const;
+export type AnalyticsScope = typeof ANALYTICS_SCOPES[number];
+export const AI_SEARCH_TYPES = ["web", "webMultimodal", "discover"];
+export const AI_START_DATE = "2026-05-18";
+
 export const FILTER_LIST_DIMENSIONS = ["country", "device"] as const;
 export const analyticsFilterListsSchema = z.array(z.object({
   dimension: z.enum(FILTER_LIST_DIMENSIONS),
@@ -23,12 +28,18 @@ export interface AnalyticsRuleInput extends AnalyticsRuleConditions {
   dimensions?: readonly string[];
   dimensionFilterGroups?: readonly AnalyticsRuleConditions[];
   searchType?: string;
+  scope?: AnalyticsScope;
+  sortBy?: string;
   type?: string;
   aggregationType?: string;
 }
 
 export function resolveReportType(input: AnalyticsRuleInput): string {
   return input.searchType ?? input.type ?? "web";
+}
+
+export function hasAveragePosition(input: AnalyticsRuleInput): boolean {
+  return input.scope !== "generativeAi" && !["discover", "googleNews"].includes(resolveReportType(input));
 }
 
 function reject(message: string, suggestedAction: string): never {
@@ -61,6 +72,25 @@ export function assertSearchAnalyticsRules(input: AnalyticsRuleInput): void {
     }
   }
   const reportType = resolveReportType(input);
+  if (input.scope !== undefined && !ANALYTICS_SCOPES.includes(input.scope)) {
+    reject("Invalid Search Analytics scope.", "Use overall or generativeAi.");
+  }
+  if (input.sortBy === "position" && !hasAveragePosition(input)) {
+    reject("Average position is unavailable for this report.", "Sort by clicks, impressions or ctr.");
+  }
+  if (input.scope === "generativeAi") {
+    if (!AI_SEARCH_TYPES.includes(reportType)) {
+      reject("Unsupported search type for generativeAi.", "Use web, webMultimodal or discover.");
+    }
+    if (filterDimensions.has("date")) {
+      reject("Date is a grouping dimension only.", "Use startDate and endDate to filter dates.");
+    }
+    const allowed = reportType === "discover" ? ["page", "country", "date"] : ["page", "country", "date", "device"];
+    const unsupported = names.find(name => !allowed.includes(name));
+    if (unsupported !== undefined) {
+      reject(`generativeAi on ${reportType} does not support ${unsupported}.`, `Use ${allowed.join(", ")} dimensions. Filter dates with startDate and endDate.`);
+    }
+  }
   if (reportType === "webMultimodal" && names.includes("query")) {
     reject('type "webMultimodal" does not support the query dimension or filter.', 'Remove query from dimensions and filters. Group by page, country, or date.');
   }

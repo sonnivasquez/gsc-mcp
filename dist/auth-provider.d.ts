@@ -25,6 +25,10 @@ export declare function cachedOAuthHint(): string;
 export declare function authStatusOffline(): AuthStatus;
 export declare const SITES_LIST_URL = "https://www.googleapis.com/webmasters/v3/sites";
 export interface SitesListEntry {
+    platformProperty?: {
+        platform: string;
+        handle?: string;
+    };
     siteUrl: string;
     permissionLevel: string;
 }

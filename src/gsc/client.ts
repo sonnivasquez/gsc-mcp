@@ -1,9 +1,10 @@
+import { isPlatformProperty } from "../setup/properties.js";
 import { z } from "zod";
 import { withAbort } from "../fetch-guard.js";
-import type { AuthProvider } from "../auth-provider.js";
+import type { AuthProvider, SitesListEntry } from "../auth-provider.js";
 import { isAllowAllAllowlist } from "../profiles.js";
 import { RequestBudget } from "./budget.js";
-import { assertSearchAnalyticsRules, type AnalyticsFilterList } from "./analytics-rules.js";
+import { assertSearchAnalyticsRules, hasAveragePosition, type AnalyticsFilterList, type AnalyticsScope } from "./analytics-rules.js";
 import { GscError, propertyNotAllowed, throwForResponse, throwForTransport } from "./errors.js";
 
 export type SearchType = "web" | "image" | "video" | "news" | "discover" | "googleNews" | "webMultimodal";
@@ -22,6 +23,7 @@ export interface AnalyticsQuery {
   filters?: AnalyticsFilter[];
   filterLists?: AnalyticsFilterList[];
   searchType?: SearchType;
+  scope?: AnalyticsScope;
   dataState?: DataState;
   rowLimit?: number;
   maxFetchRows?: number;
@@ -36,18 +38,17 @@ export interface AnalyticsRow {
   position: number;
 }
 
-export interface QueryResult {
-  rows: AnalyticsRow[];
+// AI, Discover and Google News omit position. Ranking analyses require it.
+export type PerformanceRow = Omit<AnalyticsRow, "position"> & { position?: number };
+export interface QueryResult<Row extends PerformanceRow = AnalyticsRow> {
+  rows: Row[];
   pagesFetched: number;
   truncated: boolean;
   upstreamAggregationType?: string;
   metadata?: { first_incomplete_date?: string; first_incomplete_hour?: string };
 }
 
-export interface SiteEntry {
-  siteUrl: string;
-  permissionLevel: string;
-}
+export type SiteEntry = SitesListEntry;
 
 export interface SitemapEntry {
   path: string;
@@ -77,9 +78,17 @@ const SearchAnalyticsResponse = z.object({
   metadata: z.object({ first_incomplete_date: z.string().optional(), first_incomplete_hour: z.string().optional() }).optional(),
 });
 
+const UnrankedAnalyticsResponse = SearchAnalyticsResponse.extend({
+  rows: z.array(AnalyticsRowSchema.omit({ position: true })).default([]),
+});
+
 const SitesResponse = z.object({
   siteEntry: z
-    .array(z.object({ siteUrl: z.string().default(""), permissionLevel: z.string().default("") }))
+    .array(z.object({
+      siteUrl: z.string().default(""),
+      permissionLevel: z.string().default(""),
+      platformProperty: z.object({ platform: z.string(), handle: z.string().optional() }).optional(),
+    }))
     .default([]),
 });
 
@@ -174,6 +183,13 @@ export class FetchGscDataSource {
     }
   }
 
+  private checkWebsite(siteUrl: string): void {
+    this.checkSite(siteUrl);
+    if (isPlatformProperty(siteUrl)) {
+      throw new GscError("INVALID_ARGUMENT", "URL inspection and sitemaps require a website property.");
+    }
+  }
+
   private async fetchOnce(path: string, init: RequestInit, token: string, signal: AbortSignal): Promise<Response> {
     try {
       return await this.fetchImpl(path, {
@@ -225,7 +241,22 @@ export class FetchGscDataSource {
     return parsed.siteEntry;
   }
 
-  async queryAnalytics(siteUrl: string, q: AnalyticsQuery): Promise<QueryResult> {
+  // Position-dependent analyses must never compute a rank from an absent metric.
+  async queryRankedAnalytics(siteUrl: string, q: AnalyticsQuery): Promise<QueryResult> {
+    if (!hasAveragePosition(q)) {
+      throw new GscError("INVALID_ARGUMENT", "This analysis requires position. Use gsc_search_analytics for unranked reports.");
+    }
+    return this.fetchAnalytics(siteUrl, q, SearchAnalyticsResponse);
+  }
+
+  async queryAnalytics(siteUrl: string, q: AnalyticsQuery): Promise<QueryResult<PerformanceRow>> {
+    return this.fetchAnalytics(siteUrl, q, hasAveragePosition(q) ? SearchAnalyticsResponse : UnrankedAnalyticsResponse);
+  }
+
+  private async fetchAnalytics<Row extends PerformanceRow>(
+    siteUrl: string, q: AnalyticsQuery,
+    schema: z.ZodType<Pick<QueryResult<Row>, "rows" | "metadata"> & { responseAggregationType?: string }, z.ZodTypeDef, unknown>,
+  ): Promise<QueryResult<Row>> {
     this.checkSite(siteUrl);
     assertSearchAnalyticsRules(q);
     const dimensionFilterGroups = q.filters?.length || q.filterLists?.length
@@ -240,7 +271,7 @@ export class FetchGscDataSource {
       : undefined;
     const pageSize = Math.min(q.rowLimit ?? MAX_PAGE, MAX_PAGE);
     const maxFetch = q.maxFetchRows ?? 5_000;
-    const rows: AnalyticsRow[] = [];
+    const rows: Row[] = [];
     let startRow = 0;
     let pagesFetched = 0;
     let upstreamAggregationType: string | undefined;
@@ -256,6 +287,7 @@ export class FetchGscDataSource {
             dimensions: q.dimensions,
             dimensionFilterGroups,
             type: q.searchType ?? "web",
+            scope: q.scope,
             ...(q.aggregationType ? { aggregationType: q.aggregationType } : {}),
             dataState: q.dataState ?? "final",
             rowLimit: pageSize,
@@ -264,7 +296,7 @@ export class FetchGscDataSource {
         },
         "searchAnalytics.query"
       );
-      const parsed = parseOrThrow(SearchAnalyticsResponse, body, "searchAnalytics.query");
+      const parsed = parseOrThrow(schema, body, "searchAnalytics.query");
       const page = parsed.rows;
       upstreamAggregationType = parsed.responseAggregationType ?? upstreamAggregationType;
       if (parsed.metadata) {
@@ -285,7 +317,7 @@ export class FetchGscDataSource {
   }
 
   async inspectUrl(siteUrl: string, inspectionUrl: string, languageCode?: string): Promise<unknown> {
-    this.checkSite(siteUrl);
+    this.checkWebsite(siteUrl);
     return this.call(
       INSPECTION,
       {
@@ -297,7 +329,7 @@ export class FetchGscDataSource {
   }
 
   async listSitemaps(siteUrl: string): Promise<SitemapEntry[]> {
-    this.checkSite(siteUrl);
+    this.checkWebsite(siteUrl);
     const parsed = parseOrThrow(
       SitemapsResponse,
       await this.call(`${WEBMASTERS}/${encodeURIComponent(siteUrl)}/sitemaps`, { method: "GET" }, "sitemaps.list"),

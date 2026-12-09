@@ -1,4 +1,4 @@
-import type { AnalyticsRow } from "./client.js";
+import type { AnalyticsRow, PerformanceRow } from "./client.js";
 export type Observation = "observed_in_both" | "not_observed_in_current" | "not_observed_in_baseline";
 export interface Metrics {
     clicks: number;
@@ -34,4 +34,4 @@ export interface Totals {
     ctr: number | null;
     position: number | null;
 }
-export declare function sumTotals(rows: AnalyticsRow[]): Totals;
+export declare function sumTotals(rows: PerformanceRow[]): Totals;

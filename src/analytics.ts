@@ -2,8 +2,8 @@ import type { searchconsole_v1 } from "googleapis";
 import { getSearchConsoleClient, resolveSiteUrl, type SearchConsoleClient } from "./auth.js";
 import { assertSiteAllowed } from "./profiles.js";
 import { GscError } from "./gsc/errors.js";
-import { assertSearchAnalyticsRules, type AnalyticsFilterList } from "./gsc/analytics-rules.js";
-import type { AnalyticsFilter, SearchType } from "./gsc/client.js";
+import { assertSearchAnalyticsRules, hasAveragePosition, type AnalyticsFilterList, type AnalyticsScope } from "./gsc/analytics-rules.js";
+import type { AnalyticsFilter, SearchType, PerformanceRow } from "./gsc/client.js";
 
 export interface SearchAnalyticsRow {
   keys: string[];
@@ -25,6 +25,7 @@ export interface QueryParams {
   rowLimit?: number;
   maxTotalRows?: number;
   type?: SearchType;
+  scope?: AnalyticsScope;
   aggregationType?: string;
 }
 
@@ -77,18 +78,23 @@ function budgetExceeded(limit: number): GscError {
   );
 }
 
-function asRow(raw: AnalyticsPage): SearchAnalyticsRow {
+export type RankedQueryParams = QueryParams & {
+  scope?: "overall";
+  type?: Exclude<SearchType, "discover" | "googleNews">;
+};
+
+function asRow(raw: AnalyticsPage, ranked: boolean): PerformanceRow {
   return {
     keys: raw.keys || [],
     clicks: raw.clicks || 0,
     impressions: raw.impressions || 0,
     ctr: raw.ctr || 0,
-    position: raw.position || 0,
+    ...(ranked ? { position: raw.position || 0 } : {}),
   };
 }
 
 // The installed SDK forwards the JSON body and its generated group type predates filterLists.
-type AnalyticsRequestBody = searchconsole_v1.Schema$SearchAnalyticsQueryRequest & Pick<QueryParams, "dimensionFilterGroups">;
+type AnalyticsRequestBody = searchconsole_v1.Schema$SearchAnalyticsQueryRequest & Pick<QueryParams, "dimensionFilterGroups" | "scope">;
 
 function requestBody(params: QueryParams, startRow: number, pageSize: number): AnalyticsRequestBody {
   const body: AnalyticsRequestBody = {
@@ -101,20 +107,24 @@ function requestBody(params: QueryParams, startRow: number, pageSize: number): A
     dataState: "all",
   };
   if (params.type) body.type = params.type;
+  if (params.scope) body.scope = params.scope;
   if (params.aggregationType) body.aggregationType = params.aggregationType;
   return body;
 }
 
+export function fetchAllRows(params: RankedQueryParams, siteUrlOverride?: string, clientOverride?: SearchConsoleClient): Promise<SearchAnalyticsRow[]>;
+export function fetchAllRows(params: QueryParams, siteUrlOverride?: string, clientOverride?: SearchConsoleClient): Promise<PerformanceRow[]>;
 export async function fetchAllRows(
   params: QueryParams,
   siteUrlOverride?: string,
   clientOverride?: SearchConsoleClient,
-): Promise<SearchAnalyticsRow[]> {
+): Promise<PerformanceRow[]> {
   assertSearchAnalyticsRules(params);
   const client = clientOverride ?? (await getSearchConsoleClient());
   const siteUrl = resolveSiteUrl(siteUrlOverride);
   assertSiteAllowed(siteUrl);
-  const collected: SearchAnalyticsRow[] = [];
+  const ranked = hasAveragePosition(params);
+  const collected: PerformanceRow[] = [];
   const pageSize = params.rowLimit || 25000;
   let startRow = 0;
 
@@ -125,7 +135,7 @@ export async function fetchAllRows(
     });
     const page = response.data.rows;
     if (!page || page.length === 0) break;
-    for (const raw of page) collected.push(asRow(raw));
+    for (const raw of page) collected.push(asRow(raw, ranked));
 
     const reachedCap = params.maxTotalRows !== undefined && collected.length >= params.maxTotalRows;
     const fullPage = page.length === pageSize;

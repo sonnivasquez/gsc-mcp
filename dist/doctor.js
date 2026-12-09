@@ -65,7 +65,7 @@ never prints secret material (paths and booleans, not contents).
  * offending property value, so doctor reports only this fixed sentence in
  * both offline and online JSON.
  */
-exports.ALLOWLIST_ERROR_DETAIL = 'invalid GSC_SITE_URLS (allowlist_error): expected a JSON string array or legacy comma-separated list of sc-domain:... / http(s):// identifiers, or "all" alone for every current + future property; re-run setup to reconfigure';
+exports.ALLOWLIST_ERROR_DETAIL = 'invalid GSC_SITE_URLS (allowlist_error): expected a JSON string array or legacy comma-separated list of sc-domain:... / sc-creator-profile:... / http(s):// identifiers, or "all" alone for every current + future property; re-run setup to reconfigure';
 /** Explicit allow-all display: never enumerates properties. */
 exports.ALLOW_ALL_DISPLAY = "all (explicit opt-in)";
 // Offline by default: reads local state only, never touches the network and

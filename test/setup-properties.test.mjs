@@ -165,3 +165,15 @@ test('conflicting --site and --all-sites fails closed on explicit flags', { time
   assert.notEqual(r.status, 0);
   assert.match(r.stderr + r.stdout, /not both/);
 });
+
+test('platform identifiers pass setup and profile selection unchanged without granting website access', async () => {
+  const { isPageUrlAllowedByAllowlist } = await import('../dist/profiles.js');
+  const ids = ['sc-creator-profile:tiktok.com/user/XyZ', 'sc-creator-profile:youtube.com/channel/UC_123',
+    'sc-creator-profile:instagram.com/@example', 'sc-creator-profile:x.com/user/123'];
+  assert.deepEqual(parseSiteFlags(ids), ids);
+  assert.deepEqual(validateAllowlist(ids), ids);
+  assert.equal(isPageUrlAllowedByAllowlist('https://x.com/user/123', ids), false);
+  for (const bad of ['', 'x.com', 'x.com/', 'x.com/../user', 'https://x.com/user', 'x.com/user name', 'x.com/user,all']) {
+    assert.equal(isPropertyIdentifier('sc-creator-profile:' + bad), false);
+  }
+});

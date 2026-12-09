@@ -25,6 +25,24 @@ function AnalyticsPage() {
         <a href="https://github.com/sonnivasquez/gsc-mcp/blob/main/CHANGELOG.md" className={referenceLink}>See the changelog</a>.
       </Note>
 
+      <H2 id="generative-ai">Generative AI and platform properties</H2>
+      <p className={paragraph}>
+        In development builds, check <code>gsc_capabilities</code> for <code>searchAnalyticsScopes</code>.
+        Choose <code>generativeAi</code> to measure clicks, impressions and CTR from Google’s AI features
+        since May 18, 2026. The default <code>overall</code> includes this traffic.
+      </p>
+      <p className={paragraph}>
+        Use <code>web</code>, <code>webMultimodal</code> or <code>discover</code>. Group by page, date,
+        country or device. Discover excludes device. AI reports omit queries and average position.
+      </p>
+      <McpExample example="generativeAi" />
+      <p className={paragraph}>
+        For verified YouTube, Instagram, TikTok and X profiles, copy the exact <code>sc-creator-profile:</code>{" "}
+        identifier from <code>gsc_list_sites</code> into <code>siteUrl</code>. Google reports performance
+        on its own surfaces from the verification date.{" "}
+        <a href="https://developers.google.com/search/blog/2026/12/search-console-api-ai-platforms" className={referenceLink}>Google’s API announcement</a>.
+      </p>
+
       <H2 id="brand">Brand classification</H2>
       <p className={paragraph}>
         Group by <code>brandedClassification</code> to see both classifications. To report on branded searches

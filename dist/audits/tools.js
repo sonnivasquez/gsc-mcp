@@ -34,7 +34,7 @@ async function step(ctx, work, key, fn) {
 function value(s) { return s?.ok ? s.value : undefined; }
 function window(input) { return (0, periods_js_1.resolvePeriods)(input.preset || input.startDate || input.endDate ? input : { preset: "last_28_days" }).current; }
 async function analytics(ctx, site, url, range, dimensions = [], maxFetchRows = 5000) {
-    const result = await ctx.ds.queryAnalytics(site, { ...range, dimensions, dataState: "final", searchType: "web", filters: url ? [{ dimension: "page", operator: "equals", expression: url }] : undefined, maxFetchRows });
+    const result = await ctx.ds.queryRankedAnalytics(site, { ...range, dimensions, dataState: "final", searchType: "web", filters: url ? [{ dimension: "page", operator: "equals", expression: url }] : undefined, maxFetchRows });
     ctx.source("google_search_console", site);
     if (result.truncated)
         ctx.warn("SOURCE_NOT_EXHAUSTIVE", "Analytic row retrieval reached its limit; missing keys are not zero");

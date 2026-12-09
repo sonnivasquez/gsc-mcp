@@ -37,13 +37,13 @@ function budgetExceeded(limit) {
         "(no partial data returned)",
     ]), { suggestedAction: phrase(["narrow `days` to a smaller window ", "and retry"]) });
 }
-function asRow(raw) {
+function asRow(raw, ranked) {
     return {
         keys: raw.keys || [],
         clicks: raw.clicks || 0,
         impressions: raw.impressions || 0,
         ctr: raw.ctr || 0,
-        position: raw.position || 0,
+        ...(ranked ? { position: raw.position || 0 } : {}),
     };
 }
 function requestBody(params, startRow, pageSize) {
@@ -58,6 +58,8 @@ function requestBody(params, startRow, pageSize) {
     };
     if (params.type)
         body.type = params.type;
+    if (params.scope)
+        body.scope = params.scope;
     if (params.aggregationType)
         body.aggregationType = params.aggregationType;
     return body;
@@ -67,6 +69,7 @@ async function fetchAllRows(params, siteUrlOverride, clientOverride) {
     const client = clientOverride ?? (await (0, auth_js_1.getSearchConsoleClient)());
     const siteUrl = (0, auth_js_1.resolveSiteUrl)(siteUrlOverride);
     (0, profiles_js_1.assertSiteAllowed)(siteUrl);
+    const ranked = (0, analytics_rules_js_1.hasAveragePosition)(params);
     const collected = [];
     const pageSize = params.rowLimit || 25000;
     let startRow = 0;
@@ -79,7 +82,7 @@ async function fetchAllRows(params, siteUrlOverride, clientOverride) {
         if (!page || page.length === 0)
             break;
         for (const raw of page)
-            collected.push(asRow(raw));
+            collected.push(asRow(raw, ranked));
         const reachedCap = params.maxTotalRows !== undefined && collected.length >= params.maxTotalRows;
         const fullPage = page.length === pageSize;
         if (reachedCap && fullPage)

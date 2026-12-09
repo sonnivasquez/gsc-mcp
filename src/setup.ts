@@ -24,7 +24,7 @@ import {
 } from "./oauth.js";
 import { embeddedClientAvailable } from "./embedded-client.js";
 import { decideAuth, validateCredentialFile, type SetupAuth } from "./setup/auth.js";
-import { parseSiteFlags, validateAllowlist, parsePropertySelectionAnswer, isAllowAllFutureAnswer, MIXED_ALLOW_ALL_ERROR } from "./setup/properties.js";
+import { PROPERTY_ERRORS, parseSiteFlags, validateAllowlist, parsePropertySelectionAnswer, isAllowAllFutureAnswer, MIXED_ALLOW_ALL_ERROR } from "./setup/properties.js";
 import { isAllowAllAllowlist } from "./profiles.js";
 import {
   buildFinishReport,
@@ -271,9 +271,9 @@ const CONTROLLED_SETUP_ERROR_MESSAGES: ReadonlySet<string> = new Set([
   "Service Account requires a service_account JSON with client_email and private_key.",
   "Write enablement requires full access.",
   "--enable-write requires --scopes full and a custom or service-account authentication mode.",
-  "Invalid --site value: property must not be empty. Use sc-domain:... or an http(s):// URL.",
-  "Invalid --site value. Use sc-domain:... or an http(s):// URL.",
-  "Invalid property. Use sc-domain:... or an http(s):// URL.",
+  PROPERTY_ERRORS.empty,
+  PROPERTY_ERRORS.invalidFlag,
+  PROPERTY_ERRORS.invalidProperty,
   "Invalid setup choice",
   "Invalid setup scope",
   "Invalid setup client",
@@ -331,6 +331,7 @@ export function parseSetupSitesList(data: unknown): {
     .filter((entry) => entry.siteUrl.length > 0)
     .map((entry) => ({
       siteUrl: entry.siteUrl,
+      ...(entry.platformProperty ? { platformProperty: entry.platformProperty } : {}),
       ...(entry.permissionLevel.length > 0 ? { permissionLevel: entry.permissionLevel } : {}),
     }));
   return { fetched: siteEntries.map((entry) => entry.siteUrl), siteEntries };
@@ -866,7 +867,9 @@ export async function runSetup(argv: string[], deps: RunSetupDeps = {}): Promise
       } else {
         fetched.forEach((site, i) => {
           const permission = siteEntries[i]?.permissionLevel ? `  (${siteEntries[i].permissionLevel})` : "";
-          console.log(`  [${i + 1}] ${site}${permission}`);
+          const profile = siteEntries[i]?.platformProperty;
+          const label = profile ? [profile.platform, profile.handle].filter(Boolean).join(" ").replace(/[\p{Cc}\p{Cf}]/gu, "") : "";
+          console.log(`  [${i + 1}] ${site}${label ? "  " + label : ""}${permission}`);
         });
         console.log(`  [0] ${translateSetup(locale, "propertyAllOption")}`);
         const answer = await prompter.text(

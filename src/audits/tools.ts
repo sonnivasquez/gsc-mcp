@@ -27,7 +27,7 @@ async function step<T>(ctx: AuditContext, work: Work, key: string, fn: () => Pro
 function value<T>(s: Step<T> | undefined): T | undefined { return s?.ok ? s.value : undefined; }
 function window(input: Common): DateRange { return resolvePeriods(input.preset || input.startDate || input.endDate ? input : { preset: "last_28_days" }).current; }
 async function analytics(ctx: AuditContext, site: string, url: string | undefined, range: DateRange, dimensions: string[] = [], maxFetchRows = 5000): Promise<QueryResult> {
-  const result = await ctx.ds.queryAnalytics(site, { ...range, dimensions, dataState: "final", searchType: "web", filters: url ? [{ dimension: "page", operator: "equals", expression: url }] : undefined, maxFetchRows });
+  const result = await ctx.ds.queryRankedAnalytics(site, { ...range, dimensions, dataState: "final", searchType: "web", filters: url ? [{ dimension: "page", operator: "equals", expression: url }] : undefined, maxFetchRows });
   ctx.source("google_search_console", site);
   if (result.truncated) ctx.warn("SOURCE_NOT_EXHAUSTIVE", "Analytic row retrieval reached its limit; missing keys are not zero");
   return result;

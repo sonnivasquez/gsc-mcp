@@ -323,7 +323,7 @@ test("applyTargets reports failed when a dry-run helper fails", async () => {
 
 test("sanitizeSetupFailure keeps controlled messages and sanitizes the rest", () => {
   assert.match(
-    setup.sanitizeSetupFailure(new Error("Invalid --site value. Use sc-domain:... or an http(s):// URL.")),
+    setup.sanitizeSetupFailure(new Error("Invalid --site value. Use sc-domain:..., sc-creator-profile:... or an http(s):// URL.")),
     /^\nSetup failed: Invalid --site value\./
   );
   assert.match(
@@ -347,7 +347,7 @@ test("sanitizeSetupFailure blocks forged controlled-prefix external text", () =>
   const forged = [
     `OAuth error: access_denied ${sentinel}`,
     `OAuth error: ${sentinel}`,
-    `Invalid --site value. Use sc-domain:... or an http(s):// URL. ${sentinel}`,
+    `Invalid --site value. Use sc-domain:..., sc-creator-profile:... or an http(s):// URL. ${sentinel}`,
     `Invalid property ${sentinel}`,
     `Invalid property selection: choose 0-3 or "all". ${sentinel}`,
     `QUICK CONNECT IS READONLY-ONLY ${sentinel}`,
@@ -607,4 +607,13 @@ test("setup dry-run renders failed finish diagnostics and exits nonzero on helpe
   assert.ok(!r.stderr.includes("configured:"));
   assert.equal(readFileSync(configPath, "utf8"), "{invalid json");
   assert.deepEqual(readdirSync(join(home, ".cursor")), ["mcp.json"]);
+});
+
+test("setup retains platform metadata separately from the exact allowlist identifier", () => {
+  const siteUrl = "sc-creator-profile:twitter.com/1234";
+  const platformProperty = { platform: "x", handle: "@example" };
+  const parsed = setup.parseSetupSitesList({ siteEntry: [{ siteUrl, platformProperty }] });
+  assert.deepEqual(parsed.fetched, [siteUrl]);
+  assert.deepEqual(parsed.siteEntries, [{ siteUrl, platformProperty }]);
+  assert.throws(() => setup.parseSetupSitesList({ siteEntry: [{ siteUrl, platformProperty: { platform: "x", handle: 2 } }] }), /UPSTREAM_SCHEMA_CHANGED/);
 });

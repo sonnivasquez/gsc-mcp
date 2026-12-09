@@ -510,7 +510,7 @@
   },
   {
     "name": "gsc_genai_conversation_queries",
-    "description": "Surface AI-conversation exhaust hiding in your regular query data: bare replies to Google's AI ('yes', 'go on'), 'what about X' pivot follow-ups, conversational questions, AI-visibility tracker probes, and full agent prompts logged as queries. Google counts every AI Mode follow-up as a new query and folds AI Mode/AI Overviews into the web search type, so these fragments carry real impressions, positions and clicks. The dedicated Generative AI report has no query dimension; this is the only query-level AI evidence available anywhere. Classifies every match into seven buckets with landing pages, plus a monthly timeline showing when reply-artefacts first appeared on your site. Treat probe and harness buckets as machine traffic, not demand. Pulls abort over 50k rows per request. IMPORTANT: Base your analysis ONLY on the data returned. Report exact numbers from the results. Do not speculate about causes (e.g. algorithm updates, competitor actions) unless the data explicitly supports it. If the data does not contain enough information to answer a question, say so clearly rather than guessing. PRESENTATION: Always present these results as a rich, interactive visualization using artifacts. Use summary cards for key metrics, colour-coded indicators for severity or change direction (green for positive, red for negative), bar charts or sparklines for comparisons, and tabbed sections to organise different categories of results. Make the output visually scannable and dashboard-like rather than plain text or raw tables. POSITION: position is an impression-weighted average over real impressions, blended across queries, devices and countries. It is not a rank-tracker rank. Deep positions are only recorded when a user actually reaches that part of the results, so values beyond page one rest on sparse data. Treat absolute positions as directional and prefer position deltas between periods when judging change.",
+    "description": "Classify conversational patterns in overall web query data. These are heuristics and cannot establish AI attribution. For official AI performance use gsc_search_analytics with scope=generativeAi, which has no query dimension. Review probe and harness matches for possible automation. Pulls abort over 50k rows per request. IMPORTANT: Base your analysis ONLY on the data returned. Report exact numbers from the results. Do not speculate about causes (e.g. algorithm updates, competitor actions) unless the data explicitly supports it. If the data does not contain enough information to answer a question, say so clearly rather than guessing. PRESENTATION: Always present these results as a rich, interactive visualization using artifacts. Use summary cards for key metrics, colour-coded indicators for severity or change direction (green for positive, red for negative), bar charts or sparklines for comparisons, and tabbed sections to organise different categories of results. Make the output visually scannable and dashboard-like rather than plain text or raw tables. POSITION: position is an impression-weighted average over real impressions, blended across queries, devices and countries. It is not a rank-tracker rank. Deep positions are only recorded when a user actually reaches that part of the results, so values beyond page one rest on sparse data. Treat absolute positions as directional and prefer position deltas between periods when judging change.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -605,7 +605,7 @@
   },
   {
     "name": "gsc_list_sites",
-    "description": "GSC properties visible to this instance. Preserves the exact siteUrl identifier.",
+    "description": "GSC properties visible to this instance. Preserves the exact siteUrl identifier. Platform properties include platformProperty with platform and optional handle when supplied.",
     "inputSchema": {
       "type": "object",
       "properties": {},
@@ -617,7 +617,7 @@
   },
   {
     "name": "gsc_search_analytics",
-    "description": "Flexible performance query with explicit coverage. Supports Google brand classification, web multimodal results, and country/device filter lists. Sort applies to the retrieved dataset, not to all Google data.",
+    "description": "Flexible performance query with explicit coverage. Supports generative AI performance, Google brand classification, web multimodal results, and country/device filter lists. Sort applies to the retrieved dataset, not to all Google data.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -663,6 +663,14 @@
             "additionalProperties": false
           },
           "description": "brandedClassification requires equals with BRANDED or NON_BRANDED. Grouping or filtering by brand excludes query filters."
+        },
+        "scope": {
+          "type": "string",
+          "enum": [
+            "overall",
+            "generativeAi"
+          ],
+          "description": "overall (default, includes AI) or generativeAi (since 2026-05-18). AI supports web, webMultimodal and discover. Group by page, country, date or device (except Discover). Use [] for AI totals. No query or position."
         },
         "filterLists": {
           "type": "array",

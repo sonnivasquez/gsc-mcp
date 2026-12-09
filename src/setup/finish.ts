@@ -35,6 +35,7 @@ export const SAMPLE_QUERY_DIMENSIONS = ["date"] as const;
 export const SAMPLE_QUERY_ROW_LIMIT = 5;
 
 export interface SiteEntrySummary {
+  platformProperty?: import("../auth-provider.js").SitesListEntry["platformProperty"];
   siteUrl: string;
   permissionLevel?: string;
 }

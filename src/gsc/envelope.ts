@@ -26,6 +26,7 @@ export interface Provenance {
   siteUrl?: string;
   period?: { startDate: string; endDate: string };
   searchType?: string;
+  scope?: "overall" | "generativeAi";
   dataState?: string;
 }
 

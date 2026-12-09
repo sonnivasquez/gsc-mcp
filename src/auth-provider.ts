@@ -124,6 +124,7 @@ export function authStatusOffline(): AuthStatus {
 export const SITES_LIST_URL = "https://www.googleapis.com/webmasters/v3/sites";
 
 export interface SitesListEntry {
+  platformProperty?: { platform: string; handle?: string };
   siteUrl: string;
   permissionLevel: string;
 }
@@ -176,6 +177,7 @@ export function parseSitesListBody(body: unknown): { sites: number; entries: Sit
   // be a string, and a present permissionLevel must be a string. Members
   // without a siteUrl (such as {}) still count toward the raw total for
   // backward compatibility but never enter verification entries.
+  const entries: SitesListEntry[] = [];
   for (const member of list) {
     if (typeof member !== "object" || member === null || Array.isArray(member)) {
       throw new Error(SITES_LIST_SHAPE_ERROR);
@@ -188,17 +190,20 @@ export function parseSitesListBody(body: unknown): { sites: number; entries: Sit
     if (permissionLevel !== undefined && typeof permissionLevel !== "string") {
       throw new Error(SITES_LIST_SHAPE_ERROR);
     }
+    const profile = (member as { platformProperty?: unknown }).platformProperty;
+    let platformProperty: SitesListEntry["platformProperty"];
+    if (profile !== undefined) {
+      if (!profile || typeof profile !== "object" || !("platform" in profile) || typeof profile.platform !== "string") {
+        throw new Error(SITES_LIST_SHAPE_ERROR);
+      }
+      const handle = "handle" in profile ? profile.handle : undefined;
+      if (handle !== undefined && typeof handle !== "string") throw new Error(SITES_LIST_SHAPE_ERROR);
+      platformProperty = { platform: profile.platform, ...(handle !== undefined ? { handle } : {}) };
+    }
+    if (siteUrl !== undefined) {
+      entries.push({ siteUrl, permissionLevel: permissionLevel ?? "", ...(platformProperty ? { platformProperty } : {}) });
+    }
   }
-  const entries: SitesListEntry[] = list
-    .filter(
-      (entry): entry is { siteUrl: string; permissionLevel?: unknown } =>
-        typeof (entry as { siteUrl?: unknown }).siteUrl === "string"
-    )
-    .map((entry) => ({
-      siteUrl: entry.siteUrl,
-      permissionLevel:
-        typeof entry.permissionLevel === "string" ? entry.permissionLevel : "",
-    }));
   return { sites: list.length, entries };
 }
 

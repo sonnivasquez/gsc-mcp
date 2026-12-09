@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Node-only supervisor. CLI deadlines are per invocation; suite deadlines cover
-// all 112 tests, not each test/callback. Cleanup shares one additional 5s budget.
+// the full focused suite, not each test/callback. Cleanup shares one additional 5s budget.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
@@ -12,6 +12,7 @@ import { performance } from 'node:perf_hooks';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const LIMIT = 2 * 1024 * 1024;
 const CLEANUP_MS = 5_000;
+const EXPECTED_TESTS = 113;
 export const TESTS = ['cli-startup', 'cli', 'doctor-online', 'auth', 'setup-localized-flow', 'setup-finish'].map(name => `test/${name}.test.mjs`);
 const ENV_KEYS = new Set(['PATH', 'SYSTEMROOT', 'WINDIR', 'TEMP', 'TMP', 'TMPDIR', 'COMSPEC', 'PATHEXT', 'SYSTEMDRIVE', 'OS', 'NUMBER_OF_PROCESSORS', 'PROCESSOR_ARCHITECTURE', 'LANG', 'LC_ALL', 'TZ']);
 
@@ -183,14 +184,14 @@ export function validateSuite(row, runtime) {
   const text = row.stdout + '\n' + row.stderr;
   // Includes regressions for Windows home isolation and MCP wait cleanup.
   if (runtime === 'node') {
-    for (const [key, count] of [['tests', 112], ['pass', 112], ['fail', 0], ['cancelled', 0], ['skipped', 0], ['todo', 0]]) assert.match(text, new RegExp(`^# ${key} ${count}\\s*$`, 'm'));
+    for (const [key, count] of [['tests', EXPECTED_TESTS], ['pass', EXPECTED_TESTS], ['fail', 0], ['cancelled', 0], ['skipped', 0], ['todo', 0]]) assert.match(text, new RegExp(`^# ${key} ${count}\\s*$`, 'm'));
   } else {
-    assert.match(text, /^\s*112 pass\s*$/m);
+    assert.match(text, new RegExp(`^\\s*${EXPECTED_TESTS} pass\\s*$`, 'm'));
     assert.match(text, /^\s*0 fail\s*$/m);
-    assert.match(text, /Ran 112 tests across 6 files/);
+    assert.match(text, new RegExp(`Ran ${EXPECTED_TESTS} tests across ${TESTS.length} files`));
     assert.doesNotMatch(text, /(?:\b[1-9]\d* skip|\(skip\)|\(todo\))/i);
   }
-  return { tests: 112, pass: 112, fail: 0, skipped: 0 };
+  return { tests: EXPECTED_TESTS, pass: EXPECTED_TESTS, fail: 0, skipped: 0 };
 }
 
 export async function verify(outputDir) {

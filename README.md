@@ -66,7 +66,7 @@ Quick Connect is the path that skips creating a Google Cloud OAuth client. Custo
 | Tools | 34 `gsc_*` tools registered by the server. | The same 34 tools. |
 | Also registered here | `gsc_genai_conversation_queries`, `gsc_check_update_impact`, and `gsc_image_page_audit`. | The same tools. |
 
-`gsc_genai_conversation_queries` reads AI-conversation exhaust in query data. `gsc_check_update_impact` compares a drop window with confirmed ranking updates and reports temporal coincidence only. `gsc_image_page_audit` fetches your own pages and their image bytes.
+`gsc_genai_conversation_queries` classifies conversational patterns in regular web queries. It cannot attribute a query to AI. `gsc_check_update_impact` compares a drop window with confirmed ranking updates and reports temporal coincidence only. `gsc_image_page_audit` fetches your own pages and their image bytes.
 
 ## What you can do
 
@@ -84,6 +84,18 @@ Quick Connect is the path that skips creating a Google Cloud OAuth client. Custo
 | Prepare reports | Markdown reports and optional local dataset exports | `gsc_generate_report`, `gsc_export_dataset` |
 
 These are analysis tools. Opportunity and cannibalization results are candidates to review, not proof that a particular SEO change will improve rankings.
+
+### Generative AI and platform properties (unreleased)
+
+Check `gsc_capabilities` for `searchAnalyticsScopes` before using the new input.
+In `gsc_search_analytics`, set `scope` to `generativeAi` for clicks, impressions and CTR
+from Google’s AI features since May 18, 2026. Choose `web`, `webMultimodal` or
+`discover` and group by page, country, date or device (except on Discover).
+Google omits individual queries and position. The default `overall` already includes AI traffic.
+
+For verified YouTube, Instagram, TikTok and X profiles, copy the exact `sc-creator-profile:`
+identifier from `gsc_list_sites`. The optional `platformProperty` provides the platform
+and, when available, its handle. [Examples and limits](docs/tools.md#ia-generativa-y-perfiles-de-plataformas).
 
 ### Search Analytics in 1.2.0
 

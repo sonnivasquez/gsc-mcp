@@ -8,11 +8,11 @@ import { CLI_VERSION } from "../doctor.js";
 import { getInstanceAlias, getInstanceAllowlist, isAllowAllAllowlist } from "../profiles.js";
 import { RequestBudget } from "./budget.js";
 import { FetchGscDataSource } from "./client.js";
-import type { AnalyticsQuery, AnalyticsRow } from "./client.js";
+import type { AnalyticsQuery, AnalyticsRow, PerformanceRow } from "./client.js";
 import { fail, ok } from "./envelope.js";
 import type { Coverage, Provenance, ToolEnvelope } from "./envelope.js";
 import { GscError } from "./errors.js";
-import { assertSearchAnalyticsRules, FILTER_LIST_DIMENSIONS, type AnalyticsFilterList } from "./analytics-rules.js";
+import { AI_SEARCH_TYPES, AI_START_DATE, ANALYTICS_SCOPES, assertSearchAnalyticsRules, hasAveragePosition, FILTER_LIST_DIMENSIONS, type AnalyticsFilterList, type AnalyticsScope } from "./analytics-rules.js";
 import { datasets } from "./datasets.js";
 import type { DatasetStore } from "./datasets.js";
 import { resolvePeriods, shiftDays } from "./periods.js";
@@ -131,6 +131,8 @@ export function gscCapabilities(deps: ToolDeps = {}): ToolEnvelope<Record<string
       },
       supportedDimensions: SUPPORTED_DIMENSIONS,
       supportedSearchTypes: SUPPORTED_SEARCH_TYPES,
+      searchAnalyticsScopes: ANALYTICS_SCOPES,
+      generativeAi: { searchTypes: AI_SEARCH_TYPES, availableFrom: AI_START_DATE, metrics: ["clicks", "impressions", "ctr"] },
       searchAnalyticsFilterListDimensions: FILTER_LIST_DIMENSIONS,
       dataStates: ["final", "all", "hourly_all"],
       historyEnabled: process.env.GSC_HISTORY === "1",
@@ -185,6 +187,7 @@ export interface SearchAnalyticsInput {
   dimensions: string[];
   filters?: Array<{ dimension: string; operator: string; expression: string }>;
   filterLists?: AnalyticsFilterList[];
+  scope?: AnalyticsScope;
   searchType?: string;
   dataState?: string;
   aggregationType?: string;
@@ -222,7 +225,7 @@ function validatedQuery(input: SearchAnalyticsInput): { query: AnalyticsQuery; s
   if (startDate > endDate) {
     throw new GscError("INVALID_ARGUMENT", "startDate must not be after endDate");
   }
-  if (!Array.isArray(input.dimensions) || input.dimensions.length === 0) {
+  if (!Array.isArray(input.dimensions) || (input.dimensions.length === 0 && input.scope !== "generativeAi")) {
     throw new GscError("INVALID_ARGUMENT", "dimensions must be a non-empty list");
   }
   for (const d of input.dimensions) {
@@ -268,6 +271,7 @@ function validatedQuery(input: SearchAnalyticsInput): { query: AnalyticsQuery; s
       dimensions: input.dimensions,
       filters: input.filters,
       filterLists: input.filterLists,
+      scope: input.scope,
       searchType: searchType as AnalyticsQuery["searchType"],
       dataState: dataState as AnalyticsQuery["dataState"],
       aggregationType: input.aggregationType || undefined,
@@ -279,19 +283,22 @@ function validatedQuery(input: SearchAnalyticsInput): { query: AnalyticsQuery; s
   };
 }
 
-function sortRows(rows: AnalyticsRow[], sortBy: SortField, desc: boolean): AnalyticsRow[] {
+function sortRows(rows: PerformanceRow[], sortBy: SortField, desc: boolean): PerformanceRow[] {
   const dir = desc ? -1 : 1;
   return [...rows].sort((a, b) => {
-    const diff = (a[sortBy] - b[sortBy]) * dir;
+    // Unranked reports reject position sorting before transport.
+    const diff = (a[sortBy]! - b[sortBy]!) * dir;
     if (diff !== 0) return diff;
     return a.keys.join("\u0000") < b.keys.join("\u0000") ? -1 : 1;
   });
 }
 
-function registerDataset(deps: ToolDeps, dimensions: string[], rows: AnalyticsRow[]): { datasetId: string; datasetExpiresAt: string } {
+function registerDataset(deps: ToolDeps, query: AnalyticsQuery, rows: PerformanceRow[]): { datasetId: string; datasetExpiresAt: string } {
   const alias = deps.profileAlias ?? getInstanceAlias() ?? "default(env)";
   const store = deps.store ?? datasets;
-  const columns = [...dimensions, "clicks", "impressions", "ctr", "position"];
+  const { dimensions } = query;
+  const columns = [...dimensions, "clicks", "impressions", "ctr"];
+  if (hasAveragePosition(query)) columns.push("position");
   const records = rows.map((r) => {
     const rec: Record<string, number | string | null> = {};
     dimensions.forEach((d, i) => {
@@ -300,7 +307,7 @@ function registerDataset(deps: ToolDeps, dimensions: string[], rows: AnalyticsRo
     rec.clicks = r.clicks;
     rec.impressions = r.impressions;
     rec.ctr = r.ctr;
-    rec.position = r.position;
+    if (r.position !== undefined) rec.position = r.position;
     return rec;
   });
   const created = store.create(alias, columns, records);
@@ -315,8 +322,9 @@ export async function gscSearchAnalytics(input: SearchAnalyticsInput, deps: Tool
     const result = await ds.queryAnalytics(input.siteUrl, query);
     const sorted = sortRows(result.rows, sortBy, desc);
     const returned = sorted.slice(0, limit);
+    const aggregate = query.dimensions.length === 0;
     const coverage: Coverage = {
-      sourceGuarantee: "top_rows_not_exhaustive",
+      sourceGuarantee: aggregate ? "resource_response" : "top_rows_not_exhaustive",
       apiPaginationComplete: !result.truncated,
       fetchedRows: result.rows.length,
       returnedRows: returned.length,
@@ -338,13 +346,19 @@ export async function gscSearchAnalytics(input: SearchAnalyticsInput, deps: Tool
         siteUrl: input.siteUrl,
         period: { startDate: query.startDate, endDate: query.endDate },
         searchType: query.searchType,
+        scope: query.scope ?? "overall",
         dataState: query.dataState,
       },
       {
         coverage,
         attempts: ds.dataAttemptsUsed,
-        ...registerDataset(deps, query.dimensions, sorted),
-        warnings: [sourceWarning, ...(result.metadata ? [{ code: "PROVISIONAL_DATA", message: "Data at or after the incomplete date/hour may change; timestamps retain provider offsets.", details: result.metadata }] : [])],
+        ...registerDataset(deps, query, sorted),
+        warnings: [
+          ...(aggregate ? [] : [sourceWarning]),
+          ...(query.scope === "generativeAi" && query.startDate < AI_START_DATE
+            ? [{ code: "AI_HISTORY_LIMIT", message: `Generative AI data is available only from ${AI_START_DATE}. Earlier dates have no coverage.` }] : []),
+          ...(result.metadata ? [{ code: "PROVISIONAL_DATA", message: "Data at or after the incomplete date/hour may change; timestamps retain provider offsets.", details: result.metadata }] : []),
+        ],
         shrink: (data) => {
           if (data.rows.length <= 1) return null;
           const smaller = data.rows.slice(0, Math.ceil(data.rows.length / 2));
@@ -516,9 +530,9 @@ export interface SearchCommon {
   resultLimit?: number;
 }
 
-interface Windows {
-  current: AnalyticsRow[];
-  baseline: AnalyticsRow[] | null;
+interface Windows<Row extends PerformanceRow = AnalyticsRow> {
+  current: Row[];
+  baseline: Row[] | null;
   periods: ResolvedPeriods;
   budget: RequestBudget;
   fetchedAt: string;
@@ -545,26 +559,30 @@ function periodSpecKey(period: PeriodInput): string {
 async function queryRecommendationRows(ds: FetchGscDataSource, siteUrl: string, query: AnalyticsQuery, deps: ToolDeps): Promise<AnalyticsRow[]> {
   const reuse = (deps as ToolDeps & { [RECOMMENDATION_QUERY_REUSE]?: RecommendationQueryReuse })[RECOMMENDATION_QUERY_REUSE];
   if (!reuse || query.dimensions.length !== 1 || query.dimensions[0] !== "query") {
-    return (await ds.queryAnalytics(siteUrl, query)).rows;
+    return (await ds.queryRankedAnalytics(siteUrl, query)).rows;
   }
   const key = JSON.stringify([
     siteUrl, query.startDate, query.endDate, query.dimensions, query.filters ?? [],
     query.searchType ?? "web", query.dataState ?? "final", query.maxFetchRows ?? 5000, query.rowLimit ?? 25000,
   ]);
   if (reuse.requestKey === key && reuse.rows) return reuse.rows;
-  const rows = (await ds.queryAnalytics(siteUrl, query)).rows;
+  const rows = (await ds.queryRankedAnalytics(siteUrl, query)).rows;
   reuse.requestKey = key;
   reuse.rows = rows;
   return rows;
 }
 
+type WindowArgs = [siteUrl: string, dimensions: string[], period: PeriodInput, common: SearchCommon, deps: ToolDeps];
+function fetchWindows(...args: WindowArgs): Promise<Windows>;
+function fetchWindows(...args: [...WindowArgs, "overview"]): Promise<Windows<PerformanceRow>>;
 async function fetchWindows(
   siteUrl: string,
   dimensions: string[],
   period: PeriodInput,
   common: SearchCommon,
-  deps: ToolDeps
-): Promise<Windows> {
+  deps: ToolDeps,
+  mode?: "overview",
+): Promise<Windows<PerformanceRow>> {
   const reuse = (deps as ToolDeps & { [REPORT_PAGE_REUSE]?: ReportPageReuse })[REPORT_PAGE_REUSE];
   const canReuse = dimensions.length === 1 && dimensions[0] === "page" && reuse?.periodSpecKey === periodSpecKey(period);
   const periods = canReuse && reuse ? (reuse.periods ??= resolvePeriods(period)) : resolvePeriods(period);
@@ -593,11 +611,17 @@ async function fetchWindows(
     dataState: dataState as AnalyticsQuery["dataState"],
     maxFetchRows,
   };
+  if (mode === "overview") {
+    const read = async (range: DateRange) => (await ds.queryAnalytics(siteUrl, { ...base, ...range })).rows;
+    const current = await read(periods.current);
+    const baseline = periods.baseline ? await read(periods.baseline) : null;
+    return { current, baseline, periods, budget, fetchedAt };
+  }
   const current = await queryRecommendationRows(ds, siteUrl, { ...base, startDate: periods.current.startDate, endDate: periods.current.endDate }, deps);
   const baseline =
     periods.baseline === null
       ? null
-      : (await ds.queryAnalytics(siteUrl, { ...base, startDate: periods.baseline.startDate, endDate: periods.baseline.endDate })).rows;
+      : (await ds.queryRankedAnalytics(siteUrl, { ...base, startDate: periods.baseline.startDate, endDate: periods.baseline.endDate })).rows;
   const windows = { current, baseline, periods, budget, fetchedAt };
   if (requestKey !== null && reuse) {
     reuse.requestKey = requestKey;
@@ -615,7 +639,7 @@ export interface OverviewInput extends PeriodInput, SearchCommon {
 
 export interface OverviewData {
   totals: { clicks: number; impressions: number; ctr: number | null; position: number | null };
-  timeline?: AnalyticsRow[];
+  timeline?: PerformanceRow[];
   comparison: unknown;
   period: DateRange;
   resolution: string;
@@ -631,17 +655,17 @@ export async function gscPerformanceOverview(input: OverviewInput, deps: ToolDep
     const baseline = wantComparison ? (input.baseline ?? "previous_period") : undefined;
     const budget = deps.budget ?? new RequestBudget();
     const sharedDeps: ToolDeps = { ...deps, budget };
-    const totalsWin = await fetchWindows(input.siteUrl, [], { preset: input.preset, startDate: input.startDate, endDate: input.endDate, baseline }, input, sharedDeps);
+    const totalsWin = await fetchWindows(input.siteUrl, [], { preset: input.preset, startDate: input.startDate, endDate: input.endDate, baseline }, input, sharedDeps, "overview");
     const totalsRow = totalsWin.current[0] ?? { keys: [], clicks: 0, impressions: 0, ctr: 0, position: 0 };
     const totalsOut = {
       clicks: totalsRow.clicks,
       impressions: totalsRow.impressions,
       ctr: totalsRow.impressions > 0 ? totalsRow.clicks / totalsRow.impressions : null,
-      position: totalsRow.impressions > 0 ? totalsRow.position : null,
+      position: totalsRow.impressions > 0 ? totalsRow.position ?? null : null,
     };
-    let timeline: AnalyticsRow[] | undefined;
+    let timeline: PerformanceRow[] | undefined;
     if (input.includeTimeline ?? true) {
-      const timeWin = await fetchWindows(input.siteUrl, ["date"], { preset: input.preset, startDate: input.startDate, endDate: input.endDate }, input, sharedDeps);
+      const timeWin = await fetchWindows(input.siteUrl, ["date"], { preset: input.preset, startDate: input.startDate, endDate: input.endDate }, input, sharedDeps, "overview");
       timeline = timeWin.current;
     }
     const sources = [
@@ -883,7 +907,7 @@ export async function gscFindOpportunities(input: OpportunitiesInput, deps: Tool
       const middle = shiftDays(recent, -windowDays);
       const oldest = shiftDays(recent, -2 * windowDays);
       const fetch = (r: { startDate: string; endDate: string }): Promise<AnalyticsRow[]> =>
-        ds.queryAnalytics(input.siteUrl, { ...base, startDate: r.startDate, endDate: r.endDate }).then((res) => res.rows);
+        ds.queryRankedAnalytics(input.siteUrl, { ...base, startDate: r.startDate, endDate: r.endDate }).then((res) => res.rows);
       const [recentRows, middleRows, oldestRows] = await Promise.all([fetch(recent), fetch(middle), fetch(oldest)]);
       const result = findOpportunities("declining", [], {
         windowDays,
@@ -957,7 +981,7 @@ export async function gscDetectCannibalization(input: CannibalizationInput, deps
       for (const candidate of all.slice(0, limit)) { candidate.temporalAnalysisStatus = "pending"; candidate.temporalPendingReason = "query_limit"; }
       for (const candidate of all.slice(0, Math.min(cap, limit))) {
         try {
-          const result = await ds.queryAnalytics(input.siteUrl, { ...win.periods.current, dimensions: ["date", "page"], filters: [...(input.filters ?? []), { dimension: "query", operator: "equals", expression: candidate.query }], searchType: (input.searchType ?? "web") as AnalyticsQuery["searchType"], dataState: (input.dataState ?? "final") as AnalyticsQuery["dataState"], maxFetchRows: input.maxFetchRows });
+          const result = await ds.queryRankedAnalytics(input.siteUrl, { ...win.periods.current, dimensions: ["date", "page"], filters: [...(input.filters ?? []), { dimension: "query", operator: "equals", expression: candidate.query }], searchType: (input.searchType ?? "web") as AnalyticsQuery["searchType"], dataState: (input.dataState ?? "final") as AnalyticsQuery["dataState"], maxFetchRows: input.maxFetchRows });
           candidate.temporalPendingReason = undefined;
           candidate.temporal = temporalEvidence(result.rows, minDaily);
           candidate.temporalAnalysisStatus = candidate.temporal.status;
@@ -1225,7 +1249,7 @@ export async function gscContentDecay(input: DecayInput, deps: ToolDeps = {}): P
       maxFetchRows: input.maxFetchRows ?? 5000,
     };
     const fetch = (r: { startDate: string; endDate: string }): Promise<AnalyticsRow[]> =>
-      ds.queryAnalytics(input.siteUrl, { ...base, startDate: r.startDate, endDate: r.endDate }).then((res) => res.rows);
+      ds.queryRankedAnalytics(input.siteUrl, { ...base, startDate: r.startDate, endDate: r.endDate }).then((res) => res.rows);
     const [recent, middle, oldest] = await Promise.all([fetch(w3), fetch(w2), fetch(w1)]);
     const result = declining([recent, middle, oldest], { windowDays, minBaseClicks, minDeclinePct: input.minDeclinePct });
     const alias = deps.profileAlias ?? getInstanceAlias() ?? "default(env)";
@@ -1341,7 +1365,7 @@ export async function gscContentCandidates(input: ContentCandidatesInput, deps: 
     const { ds, budget } = source({ ...deps, budget: win.budget });
     const candidates = [];
     for (const q of queries.slice(0, maxExpand)) {
-      const pages = await ds.queryAnalytics(input.siteUrl, {
+      const pages = await ds.queryRankedAnalytics(input.siteUrl, {
         dimensions: ["page"],
         filters: [{ dimension: "query", operator: "equals", expression: q.keys[0] }],
         searchType: (input.searchType ?? "web") as AnalyticsQuery["searchType"],

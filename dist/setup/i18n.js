@@ -34,6 +34,7 @@ exports.isSetupAffirmative = isSetupAffirmative;
 exports.localizeSetupErrorMessage = localizeSetupErrorMessage;
 // Reuse runtime detection only for the optional, separately installed Skills CLI.
 const client_config_js_1 = require("../client-config.js");
+const properties_js_1 = require("./properties.js");
 const version_js_1 = require("../version.js");
 exports.SETUP_LOCALES = ["en", "es"];
 exports.DEFAULT_SETUP_LOCALE = "en";
@@ -133,7 +134,7 @@ Options:
   --scopes <tier>     Deprecated legacy scope selection; prefer --access.
   --site <property>   Exact Search Console property (repeatable; each flag is
                       one identifier and is never comma-split). Accepted forms
-                      are sc-domain:... or an http(s):// URL, or 'all' alone
+                      are sc-domain:..., sc-creator-profile:... or an http(s):// URL, or 'all' alone
                       for all current + future properties (explicit opt-in,
                       e.g. --site all; mixed 'all' with identifiers is rejected).
                       Identifiers are stored byte-for-byte, e.g.
@@ -230,7 +231,7 @@ Opciones:
   --scopes <tier>     Selección de alcance heredada y obsoleta; prefiera --access.
   --site <property>   Propiedad exacta de Search Console (repetible; cada indicador es
                       un identificador y nunca se divide por comas). Las formas aceptadas
-                      son sc-domain:... o una URL http(s)://, o 'all' por sí solo
+                      son sc-domain:..., sc-creator-profile:... o una URL http(s)://, o 'all' por sí solo
                       para todas las propiedades actuales y futuras (aceptación explícita,
                       p. ej. --site all; 'all' combinado con identificadores se rechaza).
                       Los identificadores se almacenan byte por byte, p. ej.
@@ -811,9 +812,9 @@ const SETUP_ERROR_ES = {
     "Service Account requires a service_account JSON with client_email and private_key.": "Service Account requiere un JSON service_account con client_email y private_key.",
     "Write enablement requires full access.": "La habilitación de escritura requiere acceso full.",
     "--enable-write requires --scopes full and a custom or service-account authentication mode.": "--enable-write requiere --scopes full y un modo de autenticación custom o service-account.",
-    "Invalid --site value: property must not be empty. Use sc-domain:... or an http(s):// URL.": "Valor de --site no válido: la propiedad no debe estar vacía. Use sc-domain:... o una URL http(s)://.",
-    "Invalid --site value. Use sc-domain:... or an http(s):// URL.": "Valor de --site no válido. Use sc-domain:... o una URL http(s)://.",
-    "Invalid property. Use sc-domain:... or an http(s):// URL.": "Propiedad no válida. Use sc-domain:... o una URL http(s)://.",
+    [properties_js_1.PROPERTY_ERRORS.empty]: "Valor de --site no válido: la propiedad no debe estar vacía. Use sc-domain:..., sc-creator-profile:... o una URL http(s)://.",
+    [properties_js_1.PROPERTY_ERRORS.invalidFlag]: "Valor de --site no válido. Use sc-domain:..., sc-creator-profile:... o una URL http(s)://.",
+    [properties_js_1.PROPERTY_ERRORS.invalidProperty]: "Propiedad no válida. Use sc-domain:..., sc-creator-profile:... o una URL http(s)://.",
     "Invalid setup choice": "Elección de configuración no válida",
     "Invalid setup scope": "Alcance de configuración no válido",
     "Invalid setup client": "Cliente de configuración no válido",

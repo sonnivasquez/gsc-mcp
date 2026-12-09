@@ -1,3 +1,4 @@
+import { isPlatformProperty } from "../setup/properties.js";
 import { assertWriteEnabled, getSearchConsoleClient, resolveSiteUrl } from "../auth.js";
 import { assertSiteAllowed } from "../profiles.js";
 
@@ -75,9 +76,12 @@ export async function submitSitemap(
     return blocked(sitemapUrl, error);
   }
 
-  const client = clientOverride ?? (await getSearchConsoleClient());
   const configured = resolveSiteUrl(siteUrlOverride);
   assertSiteAllowed(configured);
+  if (isPlatformProperty(configured)) {
+    return blocked(sitemapUrl, "Sitemap submission requires a website property.");
+  }
+  const client = clientOverride ?? (await getSearchConsoleClient());
   const attempts = propertyAttempts(configured);
   let firstFailure: { message?: string } | null = null;
 

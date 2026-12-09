@@ -70,6 +70,13 @@ Do not use for general SEO advice without data; run the tools first.
    `NON_BRANDED` on eligible properties. Omit `query` filters when using brand
    classification. For `webMultimodal`, omit `query` dimensions and filters.
    Group by a supported dimension such as `page`.
+   For verified social profiles, preserve the exact `sc-creator-profile:` siteUrl
+   from the authorized list. Never substitute a handle or platform URL.
+   For official AI performance, check `searchAnalyticsScopes` first. Use
+   `scope=generativeAi` with `web`, `webMultimodal` or `discover` from 2026-05-18.
+   Group by page, date, country or device (except Discover). Report clicks,
+   impressions and CTR. Omit query and position. Overall already includes AI.
+   Conversational query patterns cannot establish AI attribution.
    Use `filterLists` for exact country or device values. Values within a list
    are ORed and conditions are ANDed. Use each dimension in only one filter form.
 4. Page datasets via `gsc_get_dataset`; never re-query for pagination.

@@ -124,6 +124,7 @@ async function serve(opts) {
             operator: zod_1.z.string(),
             expression: zod_1.z.string(),
         })).optional().describe('brandedClassification requires equals with BRANDED or NON_BRANDED. Grouping or filtering by brand excludes query filters.'),
+        scope: zod_1.z.enum(analytics_rules_js_1.ANALYTICS_SCOPES).optional().describe("overall (default, includes AI) or generativeAi (since 2026-05-18). AI supports web, webMultimodal and discover. Group by page, country, date or device (except Discover). Use [] for AI totals. No query or position."),
         filterLists: analytics_rules_js_1.analyticsFilterListsSchema.optional().describe("Exact country (ISO alpha-3) or device (DESKTOP, MOBILE, TABLET) values. OR within each list, AND across conditions. Keep each dimension in either filters or filterLists."),
         searchType: zod_1.z.string().optional().describe("web, image, video, news, discover, googleNews, webMultimodal (default web). Omit query dimensions and filters for webMultimodal."),
         aggregationType: zod_1.z.enum(["auto", "byPage", "byProperty", "byNewsShowcasePanel"]).optional()

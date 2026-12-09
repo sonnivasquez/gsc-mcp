@@ -27,8 +27,8 @@ without that prefix.
 | `gsc_change_impact` | local | record/list/analyze/delete; GSC_HISTORY=1 for persistence, no scheduler. |
 | `gsc_migration_audit` | fetch | Explicit old/new mappings across authorized properties. |
 | `gsc_capabilities` | read | Abilities, auth, limits. Offline, no credentials needed. |
-| `gsc_list_sites` | read | Properties visible to this instance (allowlist-filtered). |
-| `gsc_search_analytics` | read | Groups by `date,page,query,country,device,hour,searchAppearance,brandedClassification`. Supports `searchType=webMultimodal`, `aggregationType`, and country/device `filterLists`. Returns `datasetId`. |
+| `gsc_list_sites` | read | Authorized sites and platform profiles. Use the exact siteUrl and read platformProperty when present. |
+| `gsc_search_analytics` | read | Groups by `date,page,query,country,device,hour,searchAppearance,brandedClassification`. Supports `scope=generativeAi`, `searchType=webMultimodal`, `aggregationType`, and country/device `filterLists`. Returns `datasetId`. |
 | `gsc_inspect_urls` | read | Index inspection, 1–10 URLs, stable order, partial results. |
 | `gsc_list_sitemaps` | read | Registered sitemaps. Never submits. |
 | `gsc_get_dataset` | read | Pages a previous result. Zero new Google calls. TTL 15 min, per profile. |
@@ -52,7 +52,7 @@ without that prefix.
 | `gsc_submit_url` | write | Indexing API single submit. Gated. |
 | `gsc_submit_batch` | write | Indexing API batch submit (max 200). Gated. |
 | `gsc_submit_sitemap` | write | Sitemap submission. Gated. |
-| `gsc_genai_conversation_queries` | read | AI-conversation exhaust in query data. Read-only analysis. |
+| `gsc_genai_conversation_queries` | read | Conversational patterns in overall web queries. AI attribution is unknown. |
 | `gsc_image_page_audit` | fetch | On-page image audit of the user's own URLs. |
 | `gsc_check_update_impact` | read | Drop window vs confirmed ranking updates; temporal coincidence only, never causal. |
 

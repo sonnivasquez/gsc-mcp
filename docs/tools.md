@@ -41,8 +41,8 @@ Deltas: `deltaX = actual − base`; `%` solo con base positiva
 | Tool | Tipo | Hace |
 |---|---|---|
 | `gsc_capabilities` | `read` | Tools, auth, límites, allowlist. Sin red ni credenciales. |
-| `gsc_list_sites` | `read` | Propiedades visibles para esta instancia (filtra por allowlist). |
-| `gsc_search_analytics` | `read` | Consulta por `date,page,query,country,device,hour,searchAppearance,brandedClassification`. Admite `searchType=webMultimodal`, `aggregationType` y `filterLists` de país o dispositivo. Ordena el dataset recuperado y devuelve `datasetId`. |
+| `gsc_list_sites` | `read` | Propiedades autorizadas, incluidos perfiles con `platformProperty` cuando Google lo devuelve. |
+| `gsc_search_analytics` | `read` | Consulta por `date,page,query,country,device,hour,searchAppearance,brandedClassification`. Admite `scope=generativeAi`, `searchType=webMultimodal`, `aggregationType` y `filterLists` de país o dispositivo. Ordena el dataset recuperado y devuelve `datasetId`. |
 | `gsc_performance_overview` | `read` | Totales de la fila agregada + serie `date` + comparación opcional. Nunca suma tops. |
 | `gsc_compare_periods` | `read` | Join completo por clave: `compared`, `not_observed_in_current`, `not_observed_in_baseline`. Ausencia ≠ cero. |
 | `gsc_page_queries` | `read` | Queries observadas para una URL exacta (filtro `page equals`). |
@@ -259,6 +259,36 @@ device; Google News no admite query. La pestaña News (`news`) sí admite query.
 tipos Discover/Google News; Showcase requiere esos tipos, filtro `equals`
 `NEWS_SHOWCASE` y ninguna agrupación/filtro por page.
 Las herramientas con ventanas diarias conservan sus contratos anteriores.
+
+#### IA generativa y perfiles de plataformas
+
+En la versión de desarrollo, comprueba que `gsc_capabilities` incluya
+`generativeAi` en `searchAnalyticsScopes`. Para obtener las páginas con más
+clics desde funciones de IA de Google, usa esta consulta de ejemplo.
+
+```json
+{"tool":"gsc_search_analytics","arguments":{"siteUrl":"https://example.com/","startDate":"2026-11-01","endDate":"2026-11-30","searchType":"web","scope":"generativeAi","dimensions":["page"],"resultLimit":10}}
+```
+
+- `overall` es el valor predeterminado e incluye la IA. Sumar ambos informes duplicaría datos.
+- `generativeAi` ofrece clics, impresiones y CTR desde el 18 de mayo de 2026.
+  Admite `web`, `webMultimodal` y `discover`. Agrupa por página, país, fecha o
+  dispositivo, excepto en Discover, que excluye dispositivo. Usa `dimensions: []`
+  para pedir el total de IA sin sumar páginas. Filtra las fechas con
+  `startDate` y `endDate`. Google no identifica consultas individuales ni separa
+  AI Mode de AI Overviews en estas filas. Una respuesta vacía conserva cero filas.
+- Los informes de IA, Discover y Google News omiten `position` en las filas y en el dataset.
+  Ordena por `clicks`, `impressions` o `ctr`.
+- Para YouTube, Instagram, TikTok y X, copia el `siteUrl` exacto de `gsc_list_sites`,
+  por ejemplo `sc-creator-profile:tiktok.com/user/xyz`. Configura el mismo valor
+  en `--site` o `GSC_SITE_URLS`. El objeto opcional `platformProperty` incluye
+  `platform` y, cuando existe, `handle`. El historial empieza al verificar el perfil.
+  La propiedad mide visibilidad en Google. No habilita auditorías de la web de la
+  plataforma, inspección de URLs ni gestión de sitemaps.
+
+[Anuncio de Google](https://developers.google.com/search/blog/2026/12/search-console-api-ai-platforms) ·
+[Search Analytics](https://developers.google.com/webmaster-tools/v1/searchanalytics/query) ·
+[Sites](https://developers.google.com/webmaster-tools/v1/sites)
 
 #### Novedades de Search Analytics
 

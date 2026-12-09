@@ -23,6 +23,7 @@ export interface Provenance {
         endDate: string;
     };
     searchType?: string;
+    scope?: "overall" | "generativeAi";
     dataState?: string;
 }
 export interface ToolEnvelope<T> {
