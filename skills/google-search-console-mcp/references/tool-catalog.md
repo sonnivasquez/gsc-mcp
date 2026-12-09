@@ -27,8 +27,8 @@ without that prefix.
 | `gsc_change_impact` | local | record/list/analyze/delete; GSC_HISTORY=1 for persistence, no scheduler. |
 | `gsc_migration_audit` | fetch | Explicit old/new mappings across authorized properties. |
 | `gsc_capabilities` | read | Abilities, auth, limits. Offline, no credentials needed. |
-| `gsc_list_sites` | read | Properties visible to this instance (allowlist-filtered). |
-| `gsc_search_analytics` | read | Groups by `date,page,query,country,device,hour,searchAppearance,brandedClassification`. Supports `searchType=webMultimodal`, `aggregationType`, and country/device `filterLists`. Returns `datasetId`. |
+| `gsc_list_sites` | read | Authorized sites and platform profiles. Use the exact siteUrl and read platformProperty when present. |
+| `gsc_search_analytics` | read | Groups by `date,page,query,country,device,hour,searchAppearance,brandedClassification`. Supports `scope=generativeAi`, `searchType=webMultimodal`, `aggregationType`, and country/device `filterLists`. Returns `datasetId`. |
 | `gsc_inspect_urls` | read | Index inspection, 1–10 URLs, stable order, partial results. |
 | `gsc_list_sitemaps` | read | Registered sitemaps. Never submits. |
 | `gsc_get_dataset` | read | Pages a previous result. Zero new Google calls. TTL 15 min, per profile. |

@@ -1,5 +1,12 @@
 # Changelog
 
+## Sin publicar
+
+- `gsc_search_analytics` admite `scope=generativeAi` en Web, Web multimodal y Discover.
+  Las filas y exportaciones de IA, Discover y Google News omiten la posición media.
+- `gsc_list_sites` conserva `platformProperty` cuando Google lo devuelve. La configuración
+  y los perfiles aceptan los identificadores exactos `sc-creator-profile:`.
+
 ## 1.2.0
 
 Esta versión amplía `gsc_search_analytics` y conserva el catálogo de 34

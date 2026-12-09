@@ -14,7 +14,7 @@ interface DoctorCheck {
  * offending property value, so doctor reports only this fixed sentence in
  * both offline and online JSON.
  */
-export declare const ALLOWLIST_ERROR_DETAIL = "invalid GSC_SITE_URLS (allowlist_error): expected a JSON string array or legacy comma-separated list of sc-domain:... / http(s):// identifiers, or \"all\" alone for every current + future property; re-run setup to reconfigure";
+export declare const ALLOWLIST_ERROR_DETAIL = "invalid GSC_SITE_URLS (allowlist_error): expected a JSON string array or legacy comma-separated list of sc-domain:... / sc-creator-profile:... / http(s):// identifiers, or \"all\" alone for every current + future property; re-run setup to reconfigure";
 /** Explicit allow-all display: never enumerates properties. */
 export declare const ALLOW_ALL_DISPLAY = "all (explicit opt-in)";
 export declare function runDoctor(): {

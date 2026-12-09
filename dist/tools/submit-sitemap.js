@@ -58,9 +58,12 @@ async function submitSitemap(sitemapUrl, siteUrlOverride, clientOverride) {
     catch (error) {
         return blocked(sitemapUrl, error);
     }
-    const client = clientOverride ?? (await (0, auth_js_1.getSearchConsoleClient)());
     const configured = (0, auth_js_1.resolveSiteUrl)(siteUrlOverride);
     (0, profiles_js_1.assertSiteAllowed)(configured);
+    if (configured.startsWith("sc-creator-profile:")) {
+        return blocked(sitemapUrl, "Sitemap submission requires a website property.");
+    }
+    const client = clientOverride ?? (await (0, auth_js_1.getSearchConsoleClient)());
     const attempts = propertyAttempts(configured);
     let firstFailure = null;
     for (const property of attempts) {

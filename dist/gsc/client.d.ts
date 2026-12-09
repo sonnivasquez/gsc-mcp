@@ -1,6 +1,6 @@
 import type { AuthProvider } from "../auth-provider.js";
 import { RequestBudget } from "./budget.js";
-import { type AnalyticsFilterList } from "./analytics-rules.js";
+import { type AnalyticsFilterList, type AnalyticsScope } from "./analytics-rules.js";
 export type SearchType = "web" | "image" | "video" | "news" | "discover" | "googleNews" | "webMultimodal";
 export type DataState = "final" | "all" | "hourly_all";
 export interface AnalyticsFilter {
@@ -15,6 +15,7 @@ export interface AnalyticsQuery {
     filters?: AnalyticsFilter[];
     filterLists?: AnalyticsFilterList[];
     searchType?: SearchType;
+    scope?: AnalyticsScope;
     dataState?: DataState;
     rowLimit?: number;
     maxFetchRows?: number;
@@ -27,8 +28,11 @@ export interface AnalyticsRow {
     ctr: number;
     position: number;
 }
-export interface QueryResult {
-    rows: AnalyticsRow[];
+export type PerformanceRow = Omit<AnalyticsRow, "position"> & {
+    position?: number;
+};
+export interface QueryResult<Row extends PerformanceRow = AnalyticsRow> {
+    rows: Row[];
     pagesFetched: number;
     truncated: boolean;
     upstreamAggregationType?: string;
@@ -40,6 +44,10 @@ export interface QueryResult {
 export interface SiteEntry {
     siteUrl: string;
     permissionLevel: string;
+    platformProperty?: {
+        platform: string;
+        handle?: string;
+    };
 }
 export interface SitemapEntry {
     path: string;
@@ -67,10 +75,13 @@ export declare class FetchGscDataSource {
     constructor(provider: AuthProvider, opts?: DataSourceOpts);
     get dataAttemptsUsed(): number;
     private checkSite;
+    private checkWebsite;
     private fetchOnce;
     private call;
     listSites(): Promise<SiteEntry[]>;
-    queryAnalytics(siteUrl: string, q: AnalyticsQuery): Promise<QueryResult>;
+    queryRankedAnalytics(siteUrl: string, q: AnalyticsQuery): Promise<QueryResult>;
+    queryAnalytics(siteUrl: string, q: AnalyticsQuery): Promise<QueryResult<PerformanceRow>>;
+    private fetchAnalytics;
     inspectUrl(siteUrl: string, inspectionUrl: string, languageCode?: string): Promise<unknown>;
     listSitemaps(siteUrl: string): Promise<SitemapEntry[]>;
 }

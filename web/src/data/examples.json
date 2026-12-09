@@ -166,6 +166,18 @@
       ]
     }
   },
+  "generativeAi": {
+    "name": "gsc_search_analytics",
+    "arguments": {
+      "siteUrl": "https://example.com/",
+      "startDate": "2026-11-01",
+      "endDate": "2026-11-30",
+      "searchType": "web",
+      "scope": "generativeAi",
+      "dimensions": ["page"],
+      "resultLimit": 10
+    }
+  },
   "webMultimodal": {
     "name": "gsc_search_analytics",
     "arguments": {

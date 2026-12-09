@@ -2,13 +2,13 @@ import {
   fetchAllRows,
   getDateRange,
 } from "../analytics.js";
-import type { QueryParams, SearchAnalyticsRow } from "../analytics.js";
+import type { RankedQueryParams, SearchAnalyticsRow } from "../analytics.js";
 import { GscError } from "../gsc/errors.js";
 
 export const GENAI_MAX_PULL_ROWS = 50_000;
 
 export type GenaiFetchRows = (
-  params: QueryParams,
+  params: RankedQueryParams,
   siteUrl?: string,
 ) => Promise<SearchAnalyticsRow[]>;
 
@@ -216,7 +216,7 @@ function prefilter(): string {
   ].join("|");
 }
 
-function queryRequest(startDate: string, endDate: string, expression: string, dimensions: string[]): QueryParams {
+function queryRequest(startDate: string, endDate: string, expression: string, dimensions: string[]): RankedQueryParams {
   return {
     startDate,
     endDate,

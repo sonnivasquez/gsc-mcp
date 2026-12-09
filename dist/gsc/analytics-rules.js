@@ -1,10 +1,14 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.analyticsFilterListsSchema = exports.FILTER_LIST_DIMENSIONS = void 0;
+exports.analyticsFilterListsSchema = exports.FILTER_LIST_DIMENSIONS = exports.AI_START_DATE = exports.AI_SEARCH_TYPES = exports.ANALYTICS_SCOPES = void 0;
 exports.resolveReportType = resolveReportType;
+exports.hasAveragePosition = hasAveragePosition;
 exports.assertSearchAnalyticsRules = assertSearchAnalyticsRules;
 const zod_1 = require("zod");
 const errors_js_1 = require("./errors.js");
+exports.ANALYTICS_SCOPES = ["overall", "generativeAi"];
+exports.AI_SEARCH_TYPES = ["web", "webMultimodal", "discover"];
+exports.AI_START_DATE = "2026-05-18";
 exports.FILTER_LIST_DIMENSIONS = ["country", "device"];
 exports.analyticsFilterListsSchema = zod_1.z.array(zod_1.z.object({
     dimension: zod_1.z.enum(exports.FILTER_LIST_DIMENSIONS),
@@ -12,6 +16,9 @@ exports.analyticsFilterListsSchema = zod_1.z.array(zod_1.z.object({
 }).strict()).min(1);
 function resolveReportType(input) {
     return input.searchType ?? input.type ?? "web";
+}
+function hasAveragePosition(input) {
+    return input.scope !== "generativeAi" && !["discover", "googleNews"].includes(resolveReportType(input));
 }
 function reject(message, suggestedAction) {
     throw new errors_js_1.GscError("INVALID_ARGUMENT", message, { suggestedAction });
@@ -43,6 +50,25 @@ function assertSearchAnalyticsRules(input) {
         }
     }
     const reportType = resolveReportType(input);
+    if (input.scope !== undefined && !exports.ANALYTICS_SCOPES.includes(input.scope)) {
+        reject("Invalid Search Analytics scope.", "Use overall or generativeAi.");
+    }
+    if (input.sortBy === "position" && !hasAveragePosition(input)) {
+        reject("Average position is unavailable for this report.", "Sort by clicks, impressions or ctr.");
+    }
+    if (input.scope === "generativeAi") {
+        if (!exports.AI_SEARCH_TYPES.includes(reportType)) {
+            reject("Unsupported search type for generativeAi.", "Use web, webMultimodal or discover.");
+        }
+        if (filterDimensions.has("date")) {
+            reject("Date is a grouping dimension only.", "Use startDate and endDate to filter dates.");
+        }
+        const allowed = reportType === "discover" ? ["page", "country", "date"] : ["page", "country", "date", "device"];
+        const unsupported = names.find(name => !allowed.includes(name));
+        if (unsupported !== undefined) {
+            reject(`generativeAi on ${reportType} does not support ${unsupported}.`, `Use ${allowed.join(", ")} dimensions. Filter dates with startDate and endDate.`);
+        }
+    }
     if (reportType === "webMultimodal" && names.includes("query")) {
         reject('type "webMultimodal" does not support the query dimension or filter.', 'Remove query from dimensions and filters. Group by page, country, or date.');
     }

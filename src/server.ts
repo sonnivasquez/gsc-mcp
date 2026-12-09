@@ -39,7 +39,7 @@ import { checkUpdateImpact } from "./tools/update-impact.js";
 import { registerAudits } from "./audits/register.js";
 import { createReadToolRegistrar } from "./mcp-update-notice.js";
 import { toolDescription } from "./tool-descriptions.js";
-import { analyticsFilterListsSchema } from "./gsc/analytics-rules.js";
+import { ANALYTICS_SCOPES, analyticsFilterListsSchema } from "./gsc/analytics-rules.js";
 
 function phrase(parts: readonly string[]): string {
   return parts.join("");
@@ -240,6 +240,9 @@ export async function serve(opts: ServeOpts): Promise<void> {
         operator: z.string(),
         expression: z.string(),
       })).optional().describe('brandedClassification requires equals with BRANDED or NON_BRANDED. Grouping or filtering by brand excludes query filters.'),
+      scope: z.enum(ANALYTICS_SCOPES).optional().describe(
+        "overall (default, includes AI) or generativeAi (since 2026-05-18). AI supports web, webMultimodal and discover. Group by page, country, date or device (except Discover). Use [] for AI totals. No query or position.",
+      ),
       filterLists: analyticsFilterListsSchema.optional().describe("Exact country (ISO alpha-3) or device (DESKTOP, MOBILE, TABLET) values. OR within each list, AND across conditions. Keep each dimension in either filters or filterLists."),
       searchType: z.string().optional().describe(
         "web, image, video, news, discover, googleNews, webMultimodal (default web). Omit query dimensions and filters for webMultimodal.",

@@ -38,7 +38,7 @@ interface DoctorCheck {
  * both offline and online JSON.
  */
 export const ALLOWLIST_ERROR_DETAIL =
-  'invalid GSC_SITE_URLS (allowlist_error): expected a JSON string array or legacy comma-separated list of sc-domain:... / http(s):// identifiers, or "all" alone for every current + future property; re-run setup to reconfigure';
+  'invalid GSC_SITE_URLS (allowlist_error): expected a JSON string array or legacy comma-separated list of sc-domain:... / sc-creator-profile:... / http(s):// identifiers, or "all" alone for every current + future property; re-run setup to reconfigure';
 
 /** Explicit allow-all display: never enumerates properties. */
 export const ALLOW_ALL_DISPLAY = "all (explicit opt-in)";

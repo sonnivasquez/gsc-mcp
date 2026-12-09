@@ -24,9 +24,16 @@ const SearchAnalyticsResponse = zod_1.z.object({
     responseAggregationType: zod_1.z.string().optional(),
     metadata: zod_1.z.object({ first_incomplete_date: zod_1.z.string().optional(), first_incomplete_hour: zod_1.z.string().optional() }).optional(),
 });
+const UnrankedAnalyticsResponse = SearchAnalyticsResponse.extend({
+    rows: zod_1.z.array(AnalyticsRowSchema.omit({ position: true })).default([]),
+});
 const SitesResponse = zod_1.z.object({
     siteEntry: zod_1.z
-        .array(zod_1.z.object({ siteUrl: zod_1.z.string().default(""), permissionLevel: zod_1.z.string().default("") }))
+        .array(zod_1.z.object({
+        siteUrl: zod_1.z.string().default(""),
+        permissionLevel: zod_1.z.string().default(""),
+        platformProperty: zod_1.z.object({ platform: zod_1.z.string(), handle: zod_1.z.string().optional() }).optional(),
+    }))
         .default([]),
 });
 const SitemapsResponse = zod_1.z.object({
@@ -98,6 +105,12 @@ class FetchGscDataSource {
             throw (0, errors_js_1.propertyNotAllowed)(siteUrl, this.allowlist.length);
         }
     }
+    checkWebsite(siteUrl) {
+        this.checkSite(siteUrl);
+        if (siteUrl.startsWith("sc-creator-profile:")) {
+            throw new errors_js_1.GscError("INVALID_ARGUMENT", "URL inspection and sitemaps require a website property.");
+        }
+    }
     async fetchOnce(path, init, token, signal) {
         try {
             return await this.fetchImpl(path, {
@@ -150,7 +163,17 @@ class FetchGscDataSource {
         const parsed = parseOrThrow(SitesResponse, await this.call(WEBMASTERS, { method: "GET" }, "sites.list"), "sites.list");
         return parsed.siteEntry;
     }
+    // Position-dependent analyses must never compute a rank from an absent metric.
+    async queryRankedAnalytics(siteUrl, q) {
+        if (q.scope === "generativeAi") {
+            throw new errors_js_1.GscError("INVALID_ARGUMENT", "This analysis requires position. Use gsc_search_analytics for unranked reports.");
+        }
+        return this.fetchAnalytics(siteUrl, q, SearchAnalyticsResponse);
+    }
     async queryAnalytics(siteUrl, q) {
+        return this.fetchAnalytics(siteUrl, q, (0, analytics_rules_js_1.hasAveragePosition)(q) ? SearchAnalyticsResponse : UnrankedAnalyticsResponse);
+    }
+    async fetchAnalytics(siteUrl, q, schema) {
         this.checkSite(siteUrl);
         (0, analytics_rules_js_1.assertSearchAnalyticsRules)(q);
         const dimensionFilterGroups = q.filters?.length || q.filterLists?.length
@@ -179,13 +202,14 @@ class FetchGscDataSource {
                     dimensions: q.dimensions,
                     dimensionFilterGroups,
                     type: q.searchType ?? "web",
+                    scope: q.scope,
                     ...(q.aggregationType ? { aggregationType: q.aggregationType } : {}),
                     dataState: q.dataState ?? "final",
                     rowLimit: pageSize,
                     startRow,
                 }),
             }, "searchAnalytics.query");
-            const parsed = parseOrThrow(SearchAnalyticsResponse, body, "searchAnalytics.query");
+            const parsed = parseOrThrow(schema, body, "searchAnalytics.query");
             const page = parsed.rows;
             upstreamAggregationType = parsed.responseAggregationType ?? upstreamAggregationType;
             if (parsed.metadata) {
@@ -209,14 +233,14 @@ class FetchGscDataSource {
         }
     }
     async inspectUrl(siteUrl, inspectionUrl, languageCode) {
-        this.checkSite(siteUrl);
+        this.checkWebsite(siteUrl);
         return this.call(INSPECTION, {
             method: "POST",
             body: JSON.stringify({ inspectionUrl, siteUrl, ...(languageCode ? { languageCode } : {}) }),
         }, "urlInspection.index.inspect");
     }
     async listSitemaps(siteUrl) {
-        this.checkSite(siteUrl);
+        this.checkWebsite(siteUrl);
         const parsed = parseOrThrow(SitemapsResponse, await this.call(`${WEBMASTERS}/${encodeURIComponent(siteUrl)}/sitemaps`, { method: "GET" }, "sitemaps.list"), "sitemaps.list");
         return parsed.sitemap.map((s) => ({
             path: s.path,

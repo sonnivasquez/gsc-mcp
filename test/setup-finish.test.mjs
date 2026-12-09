@@ -323,7 +323,7 @@ test("applyTargets reports failed when a dry-run helper fails", async () => {
 
 test("sanitizeSetupFailure keeps controlled messages and sanitizes the rest", () => {
   assert.match(
-    setup.sanitizeSetupFailure(new Error("Invalid --site value. Use sc-domain:... or an http(s):// URL.")),
+    setup.sanitizeSetupFailure(new Error("Invalid --site value. Use sc-domain:..., sc-creator-profile:... or an http(s):// URL.")),
     /^\nSetup failed: Invalid --site value\./
   );
   assert.match(
@@ -347,7 +347,7 @@ test("sanitizeSetupFailure blocks forged controlled-prefix external text", () =>
   const forged = [
     `OAuth error: access_denied ${sentinel}`,
     `OAuth error: ${sentinel}`,
-    `Invalid --site value. Use sc-domain:... or an http(s):// URL. ${sentinel}`,
+    `Invalid --site value. Use sc-domain:..., sc-creator-profile:... or an http(s):// URL. ${sentinel}`,
     `Invalid property ${sentinel}`,
     `Invalid property selection: choose 0-3 or "all". ${sentinel}`,
     `QUICK CONNECT IS READONLY-ONLY ${sentinel}`,

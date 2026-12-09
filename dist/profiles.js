@@ -110,7 +110,7 @@ function loadProfile(alias) {
     }
     for (const site of sites) {
         if (!(0, properties_js_1.isPropertyIdentifier)(site)) {
-            throw new Error(`Profile "${alias}" at ${file} has invalid property ${JSON.stringify(site)}: use sc-domain:... or an http(s):// URL.`);
+            throw new Error(`Profile "${alias}" at ${file} has invalid property ${JSON.stringify(site)}: use sc-domain:..., sc-creator-profile:... or an http(s):// URL.`);
         }
     }
     return {
@@ -170,7 +170,7 @@ function envAllowlist() {
                 return [properties_js_1.ALLOW_ALL_TOKEN];
             }
             if (!(0, properties_js_1.isPropertyIdentifier)(entry)) {
-                throw new Error(`Invalid property ${JSON.stringify(entry)} in GSC_SITE_URLS: use sc-domain:... or an http(s):// URL.`);
+                throw new Error(`Invalid property ${JSON.stringify(entry)} in GSC_SITE_URLS: use sc-domain:..., sc-creator-profile:... or an http(s):// URL.`);
             }
             out.push(entry);
         }
@@ -200,7 +200,7 @@ function envAllowlist() {
                 "'[\"sc-domain:example.com\",\"https://example.com/\"]' or a comma-separated list of valid identifiers.");
         }
         if (!(0, properties_js_1.isPropertyIdentifier)(entry)) {
-            throw new Error(`Invalid property ${JSON.stringify(entry)} in GSC_SITE_URLS: use sc-domain:... or an http(s):// URL.`);
+            throw new Error(`Invalid property ${JSON.stringify(entry)} in GSC_SITE_URLS: use sc-domain:..., sc-creator-profile:... or an http(s):// URL.`);
         }
         out.push(entry);
     }

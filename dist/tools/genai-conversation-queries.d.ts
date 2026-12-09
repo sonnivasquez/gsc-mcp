@@ -1,6 +1,6 @@
-import type { QueryParams, SearchAnalyticsRow } from "../analytics.js";
+import type { RankedQueryParams, SearchAnalyticsRow } from "../analytics.js";
 export declare const GENAI_MAX_PULL_ROWS = 50000;
-export type GenaiFetchRows = (params: QueryParams, siteUrl?: string) => Promise<SearchAnalyticsRow[]>;
+export type GenaiFetchRows = (params: RankedQueryParams, siteUrl?: string) => Promise<SearchAnalyticsRow[]>;
 export type Bucket = "artefact" | "pivot" | "conversational" | "tracker_probe" | "agent_harness" | "pasted_string" | "long_uncategorised";
 export declare function classifyQuery(query: string): Bucket | null;
 interface BucketRow {

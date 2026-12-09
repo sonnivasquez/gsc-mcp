@@ -139,6 +139,11 @@ test("registered MCP tools preserve the 29-name snapshot and expose the extended
       assert.ok(current, old.name);
       for (const key of Object.keys(old.inputSchema.properties)) assert.ok(key in current.inputSchema.properties, `${old.name}.${key}`);
       assert.deepEqual(current.inputSchema.required, old.inputSchema.required);
+      // These tools changed description only. Keep all other fields identical.
+      if (["gsc_list_sites", "gsc_genai_conversation_queries"].includes(old.name)) {
+        assert.deepEqual({ ...current, description: old.description }, old);
+        continue;
+      }
       // Additive analytics inputs and corrected descriptions from PR #5.
       if (!["gsc_search_analytics", "gsc_detect_cannibalization", "gsc_image_page_audit", "gsc_submit_url", "gsc_submit_batch", "gsc_submit_sitemap"].includes(old.name)) assert.deepEqual(current, old);
     }

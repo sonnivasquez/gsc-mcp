@@ -31,6 +31,7 @@ export declare const ALLOW_ALL_WARNING: string;
  * the setup writer and the centralized profiles/auth/doctor readers: one
  * predicate, no divergent shape rules.
  * - Any whitespace anywhere rejects (identifiers never contain it).
+ * - `sc-creator-profile:` keeps the platform host and opaque profile path intact.
  * - `sc-domain:` requires a nonempty valid domain-style hostname.
  * - `http(s)://` must URL-parse and its host must be a valid domain-style
  *   hostname or a legitimate IP literal (IPv4/IPv6). WHATWG parsing alone

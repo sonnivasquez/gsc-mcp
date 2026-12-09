@@ -359,3 +359,126 @@ test('legacy googleapis serializes list-only groups and preserves the payload ac
   assert.deepEqual(await fetchAllRows(brand, SITE, client), []);
   assert.deepEqual(bodies[2], { ...brand, rowLimit: 25000, startRow: 0, dataState: 'all' });
 });
+
+const aiInput = { ...range, siteUrl: SITE, scope: 'generativeAi', dimensions: ['page'] };
+const aiRow = { keys: ['https://example.com/guide'], clicks: 3, impressions: 12, ctr: 0.25 };
+
+test('AI rows, datasets and pagination preserve scope and never invent a position', async () => {
+  const { DatasetStore } = await load('gsc/datasets.js');
+  for (const searchType of ['web', 'webMultimodal', 'discover']) {
+    const { calls, deps, source } = fixture(i => i === 0 ? { rows: [aiRow] } : {});
+    const result = await source.queryAnalytics(SITE, { ...aiInput, searchType, rowLimit: 1 });
+    assert.deepEqual(result.rows, [aiRow]);
+    assert.deepEqual(calls.map(b => [b.type, b.scope, b.startRow]), [[searchType, 'generativeAi', 0], [searchType, 'generativeAi', 1]]);
+    calls.length = 0;
+    const store = new DatasetStore();
+    const report = await gscSearchAnalytics({ ...aiInput, searchType, sortBy: 'ctr' }, { ...deps, store, profileAlias: 'ai' });
+    assert.equal(report.status, 'ok');
+    assert.deepEqual(report.data.rows, [aiRow]);
+    assert.equal(report.meta.provenance.scope, 'generativeAi');
+    const dataset = store.page(report.meta.datasetId, 'ai');
+    assert.deepEqual(dataset.columns, ['page', 'clicks', 'impressions', 'ctr']);
+    assert.deepEqual(dataset.rows, [{ page: aiRow.keys[0], clicks: 3, impressions: 12, ctr: 0.25 }]);
+  }
+});
+
+test('AI history limit, empty reports and default overall remain distinct', async () => {
+  const { deps, calls } = fixture(() => ({}));
+  const empty = await gscSearchAnalytics({ ...aiInput, startDate: '2026-04-01' }, deps);
+  assert.deepEqual(empty.data.rows, []);
+  assert.ok(empty.meta.warnings.some(w => w.code === 'AI_HISTORY_LIMIT'));
+  for (const scope of [undefined, 'overall']) {
+    const report = await gscSearchAnalytics({ ...aiInput, scope }, deps);
+    assert.equal(report.meta.provenance.scope, 'overall');
+    assert.equal(calls.at(-1).scope, scope);
+  }
+  const missing = fixture(() => ({ rows: [aiRow] }));
+  const failed = await gscSearchAnalytics({ ...aiInput, scope: 'overall' }, missing.deps);
+  assert.equal(failed.error.code, 'UPSTREAM_SCHEMA_CHANGED');
+  assert.deepEqual(gscCapabilities(deps).data.searchAnalyticsScopes, ['overall', 'generativeAi']);
+});
+
+test('AI rejects incompatible reports, filters and position sorting before auth', async () => {
+  const { calls, deps } = fixture();
+  for (const change of [
+    { scope: 'ai' }, { filters: [filter('date')] }, { searchType: 'news' }, { searchType: 'image' }, { searchType: 'video' }, { searchType: 'googleNews' },
+    { sortBy: 'position' }, { dimensions: ['query'] }, { filters: [filter('query')] },
+    { dimensions: ['brandedClassification'] }, { filters: [filter('searchAppearance')] },
+    { dimensions: ['hour'], dataState: 'hourly_all' }, { searchType: 'discover', dimensions: ['device'] },
+    { searchType: 'discover', filterLists: [list('device', 'MOBILE')] },
+  ]) {
+    const report = await gscSearchAnalytics({ ...aiInput, ...change }, deps);
+    assert.equal(report.error.code, 'INVALID_ARGUMENT');
+    assert.equal(report.meta.googleDataAttempts, 0);
+  }
+  assert.deepEqual(calls, []);
+});
+
+test('stdio advertises scope and rejects query-level AI requests before transport', { timeout: MCP_TEST_TIMEOUT_MS }, async () => {
+  await withMcpClient({ name: 'ai-validation', env: { GSC_SITE_URLS: SITE } }, async (client, options) => {
+    const { tools } = await client.listTools({}, options);
+    const schema = tools.find(t => t.name === 'gsc_search_analytics').inputSchema;
+    assert.deepEqual(schema.properties.scope.enum, ['overall', 'generativeAi']);
+    const result = await client.callTool({ name: 'gsc_search_analytics', arguments: { ...aiInput, dimensions: ['query'] } }, undefined, options);
+    const payload = JSON.parse(result.content[0].text);
+    assert.equal(payload.error.code, 'INVALID_ARGUMENT');
+    assert.equal(payload.meta.googleDataAttempts, 0);
+    assert.equal(payload.meta.oauthAttempts, 0);
+  });
+});
+
+test('platform properties retain exact identifiers and optional metadata within the allowlist', async () => {
+  const { gscListSites } = await load('gsc/tools.js');
+  const siteUrl = 'sc-creator-profile:tiktok.com/user/XyZ';
+  const platform = { siteUrl, permissionLevel: 'siteOwner', platformProperty: { platform: 'tiktok', handle: '@example' } };
+  const other = { siteUrl: 'sc-creator-profile:youtube.com/channel/UC123', permissionLevel: 'siteOwner', platformProperty: { platform: 'youtube' } };
+  const urls = [];
+  const deps = { provider, allowlist: [siteUrl], fetchImpl: async (url, init) => {
+    urls.push(url);
+    return Response.json(init.method === 'GET' ? { siteEntry: [platform, other] } : { rows: [aiRow] });
+  } };
+  assert.deepEqual((await gscListSites(deps)).data.sites, [platform]);
+  assert.deepEqual((await gscListSites({ ...deps, allowlist: ['all'] })).data.sites, [platform, other]);
+  assert.equal((await gscSearchAnalytics({ ...aiInput, siteUrl }, deps)).status, 'ok');
+  assert.ok(urls.at(-1).endsWith('/sites/' + encodeURIComponent(siteUrl) + '/searchAnalytics/query'));
+  const source = new FetchGscDataSource(provider, deps);
+  await assert.rejects(source.queryAnalytics(other.siteUrl, aiInput), e => e.code === 'PROPERTY_NOT_ALLOWED');
+  await assert.rejects(source.listSitemaps(siteUrl), e => e.code === 'INVALID_ARGUMENT');
+  await assert.rejects(source.inspectUrl(siteUrl, aiRow.keys[0]), e => e.code === 'INVALID_ARGUMENT');
+  assert.equal(urls.length, 3);
+});
+
+test('googleapis forwards generativeAi and omits position even when a provider sends a placeholder', async () => {
+  const bodies = [];
+  const client = google.searchconsole({ version: 'v1', fetchImplementation: async (_url, init) => {
+    bodies.push(JSON.parse(init.body));
+    return Response.json({ rows: [{ ...aiRow, position: 0 }] });
+  } });
+  const params = { ...range, type: 'web', dimensions: ['page'], scope: 'generativeAi' };
+  assert.deepEqual(await fetchAllRows(params, SITE, client), [aiRow]);
+  assert.equal(bodies[0].scope, 'generativeAi');
+  await assert.rejects(fetchAllRows({ ...params, dimensionFilterGroups: [{ filters: [filter('query')] }] }, SITE, client), e => e.code === 'INVALID_ARGUMENT');
+  assert.equal(bodies.length, 1);
+});
+
+test('overall Discover and Google News accept actual unranked rows and reject sorting by position', async () => {
+  for (const searchType of ['discover', 'googleNews']) {
+    const { deps, calls } = fixture(() => ({ rows: [aiRow] }));
+    const input = { ...aiInput, scope: 'overall', searchType };
+    const report = await gscSearchAnalytics(input, deps);
+    assert.deepEqual(report.data.rows, [aiRow]);
+    const invalid = await gscSearchAnalytics({ ...input, sortBy: 'position' }, deps);
+    assert.equal(invalid.error.code, 'INVALID_ARGUMENT');
+    assert.equal(calls.length, 1);
+  }
+});
+
+test('AI totals request an ungrouped row directly and keep overall validation unchanged', async () => {
+  const { deps, calls } = fixture(() => ({ rows: [{ clicks: 4, impressions: 10, ctr: 0.4 }] }));
+  const input = { ...aiInput, dimensions: [] };
+  const report = await gscSearchAnalytics(input, deps);
+  assert.deepEqual(report.data.rows, [{ keys: [], clicks: 4, impressions: 10, ctr: 0.4 }]);
+  assert.deepEqual(calls[0].dimensions, []);
+  assert.equal((await gscSearchAnalytics({ ...input, scope: undefined }, deps)).error.code, 'INVALID_ARGUMENT');
+  assert.equal(calls.length, 1);
+});
