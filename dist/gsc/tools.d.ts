@@ -2,7 +2,7 @@ export { CANONICAL_TOOLS } from "./catalog.js";
 export type { CapabilityKind, CapabilityInfo } from "./catalog.js";
 import type { AuthProvider } from "../auth-provider.js";
 import { RequestBudget } from "./budget.js";
-import type { AnalyticsRow } from "./client.js";
+import type { PerformanceRow } from "./client.js";
 import type { ToolEnvelope } from "./envelope.js";
 import { type AnalyticsFilterList, type AnalyticsScope } from "./analytics-rules.js";
 import type { DatasetStore } from "./datasets.js";
@@ -144,7 +144,7 @@ export interface OverviewData {
         ctr: number | null;
         position: number | null;
     };
-    timeline?: AnalyticsRow[];
+    timeline?: PerformanceRow[];
     comparison: unknown;
     period: DateRange;
     resolution: string;

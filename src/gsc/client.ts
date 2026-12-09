@@ -1,6 +1,7 @@
+import { isPlatformProperty } from "../setup/properties.js";
 import { z } from "zod";
 import { withAbort } from "../fetch-guard.js";
-import type { AuthProvider } from "../auth-provider.js";
+import type { AuthProvider, SitesListEntry } from "../auth-provider.js";
 import { isAllowAllAllowlist } from "../profiles.js";
 import { RequestBudget } from "./budget.js";
 import { assertSearchAnalyticsRules, hasAveragePosition, type AnalyticsFilterList, type AnalyticsScope } from "./analytics-rules.js";
@@ -47,11 +48,7 @@ export interface QueryResult<Row extends PerformanceRow = AnalyticsRow> {
   metadata?: { first_incomplete_date?: string; first_incomplete_hour?: string };
 }
 
-export interface SiteEntry {
-  siteUrl: string;
-  permissionLevel: string;
-  platformProperty?: { platform: string; handle?: string };
-}
+export type SiteEntry = SitesListEntry;
 
 export interface SitemapEntry {
   path: string;
@@ -183,7 +180,7 @@ export class FetchGscDataSource {
 
   private checkWebsite(siteUrl: string): void {
     this.checkSite(siteUrl);
-    if (siteUrl.startsWith("sc-creator-profile:")) {
+    if (isPlatformProperty(siteUrl)) {
       throw new GscError("INVALID_ARGUMENT", "URL inspection and sitemaps require a website property.");
     }
   }
@@ -241,7 +238,7 @@ export class FetchGscDataSource {
 
   // Position-dependent analyses must never compute a rank from an absent metric.
   async queryRankedAnalytics(siteUrl: string, q: AnalyticsQuery): Promise<QueryResult> {
-    if (q.scope === "generativeAi") {
+    if (!hasAveragePosition(q)) {
       throw new GscError("INVALID_ARGUMENT", "This analysis requires position. Use gsc_search_analytics for unranked reports.");
     }
     return this.fetchAnalytics(siteUrl, q, SearchAnalyticsResponse);

@@ -1,3 +1,4 @@
+import { isPlatformProperty } from "../setup/properties.js";
 import { assertWriteEnabled, getSearchConsoleClient, resolveSiteUrl } from "../auth.js";
 import { assertSiteAllowed } from "../profiles.js";
 
@@ -77,7 +78,7 @@ export async function submitSitemap(
 
   const configured = resolveSiteUrl(siteUrlOverride);
   assertSiteAllowed(configured);
-  if (configured.startsWith("sc-creator-profile:")) {
+  if (isPlatformProperty(configured)) {
     return blocked(sitemapUrl, "Sitemap submission requires a website property.");
   }
   const client = clientOverride ?? (await getSearchConsoleClient());

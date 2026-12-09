@@ -1,6 +1,7 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.submitSitemap = submitSitemap;
+const properties_js_1 = require("../setup/properties.js");
 const auth_js_1 = require("../auth.js");
 const profiles_js_1 = require("../profiles.js");
 function phrase(parts) {
@@ -60,7 +61,7 @@ async function submitSitemap(sitemapUrl, siteUrlOverride, clientOverride) {
     }
     const configured = (0, auth_js_1.resolveSiteUrl)(siteUrlOverride);
     (0, profiles_js_1.assertSiteAllowed)(configured);
-    if (configured.startsWith("sc-creator-profile:")) {
+    if ((0, properties_js_1.isPlatformProperty)(configured)) {
         return blocked(sitemapUrl, "Sitemap submission requires a website property.");
     }
     const client = clientOverride ?? (await (0, auth_js_1.getSearchConsoleClient)());

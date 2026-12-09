@@ -1,3 +1,9 @@
+export declare function isPlatformProperty(siteUrl: string): boolean;
+export declare const PROPERTY_ERRORS: {
+    readonly empty: "Invalid --site value: property must not be empty. Use sc-domain:..., sc-creator-profile:... or an http(s):// URL.";
+    readonly invalidFlag: "Invalid --site value. Use sc-domain:..., sc-creator-profile:... or an http(s):// URL.";
+    readonly invalidProperty: "Invalid property. Use sc-domain:..., sc-creator-profile:... or an http(s):// URL.";
+};
 /**
  * Explicit allow-all sentinel for current + future properties.
  * GSC_SITE_URLS exactly `all` (bare) or JSON `["all"]` (sole entry,

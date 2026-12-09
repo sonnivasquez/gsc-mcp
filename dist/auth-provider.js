@@ -221,6 +221,7 @@ function parseSitesListBody(body) {
     // be a string, and a present permissionLevel must be a string. Members
     // without a siteUrl (such as {}) still count toward the raw total for
     // backward compatibility but never enter verification entries.
+    const entries = [];
     for (const member of list) {
         if (typeof member !== "object" || member === null || Array.isArray(member)) {
             throw new Error(exports.SITES_LIST_SHAPE_ERROR);
@@ -233,13 +234,21 @@ function parseSitesListBody(body) {
         if (permissionLevel !== undefined && typeof permissionLevel !== "string") {
             throw new Error(exports.SITES_LIST_SHAPE_ERROR);
         }
+        const profile = member.platformProperty;
+        let platformProperty;
+        if (profile !== undefined) {
+            if (!profile || typeof profile !== "object" || !("platform" in profile) || typeof profile.platform !== "string") {
+                throw new Error(exports.SITES_LIST_SHAPE_ERROR);
+            }
+            const handle = "handle" in profile ? profile.handle : undefined;
+            if (handle !== undefined && typeof handle !== "string")
+                throw new Error(exports.SITES_LIST_SHAPE_ERROR);
+            platformProperty = { platform: profile.platform, ...(handle !== undefined ? { handle } : {}) };
+        }
+        if (siteUrl !== undefined) {
+            entries.push({ siteUrl, permissionLevel: permissionLevel ?? "", ...(platformProperty ? { platformProperty } : {}) });
+        }
     }
-    const entries = list
-        .filter((entry) => typeof entry.siteUrl === "string")
-        .map((entry) => ({
-        siteUrl: entry.siteUrl,
-        permissionLevel: typeof entry.permissionLevel === "string" ? entry.permissionLevel : "",
-    }));
     return { sites: list.length, entries };
 }
 async function fetchSitesList(provider, fetchImpl = fetch) {

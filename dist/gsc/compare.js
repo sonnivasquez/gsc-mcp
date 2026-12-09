@@ -87,15 +87,19 @@ function sumTotals(rows) {
     let clicks = 0;
     let impressions = 0;
     let posWeight = 0;
+    let ranked = true;
     for (const r of rows) {
         clicks += r.clicks;
         impressions += r.impressions;
-        posWeight += r.position * r.impressions;
+        if (r.position === undefined)
+            ranked = false;
+        else
+            posWeight += r.position * r.impressions;
     }
     return {
         clicks,
         impressions,
         ctr: impressions > 0 ? clicks / impressions : null,
-        position: impressions > 0 ? posWeight / impressions : null,
+        position: ranked && impressions > 0 ? posWeight / impressions : null,
     };
 }

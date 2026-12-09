@@ -24,6 +24,7 @@
 
 // Reuse runtime detection only for the optional, separately installed Skills CLI.
 import { currentRuntime } from "../client-config.js";
+import { PROPERTY_ERRORS } from "./properties.js";
 import { CLI_VERSION } from "../version.js";
 
 export type SetupLocale = "en" | "es";
@@ -1098,11 +1099,11 @@ const SETUP_ERROR_ES: Readonly<Record<string, string>> = {
   "Write enablement requires full access.": "La habilitación de escritura requiere acceso full.",
   "--enable-write requires --scopes full and a custom or service-account authentication mode.":
     "--enable-write requiere --scopes full y un modo de autenticación custom o service-account.",
-  "Invalid --site value: property must not be empty. Use sc-domain:..., sc-creator-profile:... or an http(s):// URL.":
+  [PROPERTY_ERRORS.empty]:
     "Valor de --site no válido: la propiedad no debe estar vacía. Use sc-domain:..., sc-creator-profile:... o una URL http(s)://.",
-  "Invalid --site value. Use sc-domain:..., sc-creator-profile:... or an http(s):// URL.":
+  [PROPERTY_ERRORS.invalidFlag]:
     "Valor de --site no válido. Use sc-domain:..., sc-creator-profile:... o una URL http(s)://.",
-  "Invalid property. Use sc-domain:..., sc-creator-profile:... or an http(s):// URL.":
+  [PROPERTY_ERRORS.invalidProperty]:
     "Propiedad no válida. Use sc-domain:..., sc-creator-profile:... o una URL http(s)://.",
   "Invalid setup choice": "Elección de configuración no válida",
   "Invalid setup scope": "Alcance de configuración no válido",

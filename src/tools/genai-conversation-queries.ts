@@ -114,42 +114,11 @@ const BUCKET_ORDER: Bucket[] = [
 ];
 
 const MEANING: Record<Bucket, string> = {
-  artefact: phrase([
-    "A person mid-conversation with Google's ",
-    "AI replied ('yes', 'go on') and the ",
-    "reply was logged as a query your page ",
-    "appeared for. Positions here are ",
-    "AI-block positions, not open-web rankings.",
-  ]),
-  pivot: phrase([
-    "Mid-conversation comparison questions ",
-    "('what about resend'). Each one names ",
-    "the alternative users ask the AI about ",
-    "next; a ready-made comparison-section ",
-    "instruction for the landing page.",
-  ]),
-  conversational: phrase([
-    "Human questions shaped by AI conversation. ",
-    "High impressions with near-zero clicks ",
-    "here means your page is being read inside ",
-    "answers rather than clicked from results.",
-  ]),
-  tracker_probe: phrase([
-    "Synthetic daily prompts from AI-visibility ",
-    "tracking tools flowing through Google's ",
-    "grounding layer. Not human demand: exclude ",
-    "from opportunity analyses. If you run an ",
-    "AI tracker, this is its probes independently ",
-    "logged by Google; if you don't, third parties ",
-    "are sweeping topics you rank in.",
-  ]),
-  agent_harness: phrase([
-    "Complete agent instructions ('search the ",
-    "web for… do not invent results') logged as ",
-    "queries. Machine traffic; interesting for ",
-    "what agents surface you for, worthless as ",
-    "keyword demand.",
-  ]),
+  artefact: "Short replies such as 'yes' or 'go on' may be follow-ups. Position reflects overall web results. The query cannot establish AI attribution.",
+  pivot: "Phrases such as 'what about X' may indicate a comparison or follow-up. Review the landing page and context.",
+  conversational: "Questions phrased conversationally. Impressions and low CTR cannot show whether someone read a generated answer.",
+  tracker_probe: "Patterns resembling visibility checks. Review possible automation before treating these queries as demand.",
+  agent_harness: "Instruction-like searches may come from an agent or a person pasting a prompt. The source is unknown.",
   pasted_string: phrase([
     "Error messages and CSV headers entered ",
     "as searches, by people or pipelines.",
@@ -184,10 +153,7 @@ const CANNOT_SEE = [
     "agent harnesses is not identifiable from ",
     "Search Console data alone.",
   ]),
-  phrase([
-    "Impressions in probe and harness buckets ",
-    "are machine-generated views, not people.",
-  ]),
+  "For official aggregate AI metrics use gsc_search_analytics with scope=generativeAi. Individual queries are unavailable.",
 ];
 
 function budgetExceeded(): GscError {

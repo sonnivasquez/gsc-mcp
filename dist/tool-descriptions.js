@@ -23,7 +23,7 @@ const DESCRIPTIONS = {
     "gsc_genai_conversation_queries": phrase([
         "Classify conversational patterns in overall web query data. These are heuristics and cannot establish AI attribution. ",
         "For official AI performance use gsc_search_analytics with scope=generativeAi, which has no query dimension. ",
-        "Treat probe and harness buckets as machine traffic. Pulls abort over 50k rows per request.",
+        "Review probe and harness matches for possible automation. Pulls abort over 50k rows per request.",
     ]),
     "gsc_image_page_audit": phrase([
         "Fetches pages from YOUR OWN site",

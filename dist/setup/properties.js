@@ -40,7 +40,8 @@ var __importStar = (this && this.__importStar) || (function () {
     };
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.ALLOW_ALL_WARNING = exports.MIXED_ALLOW_ALL_ERROR = exports.ALLOW_ALL_TOKEN = void 0;
+exports.ALLOW_ALL_WARNING = exports.MIXED_ALLOW_ALL_ERROR = exports.ALLOW_ALL_TOKEN = exports.PROPERTY_ERRORS = void 0;
+exports.isPlatformProperty = isPlatformProperty;
 exports.isAllowAllToken = isAllowAllToken;
 exports.isAllowAllFutureAnswer = isAllowAllFutureAnswer;
 exports.isPropertyIdentifier = isPropertyIdentifier;
@@ -49,6 +50,15 @@ exports.validateAllowlist = validateAllowlist;
 exports.parsePropertySelectionAnswer = parsePropertySelectionAnswer;
 exports.selectProperties = selectProperties;
 const net = __importStar(require("node:net"));
+const PLATFORM_PREFIX = "sc-creator-profile:";
+function isPlatformProperty(siteUrl) {
+    return siteUrl.startsWith(PLATFORM_PREFIX);
+}
+exports.PROPERTY_ERRORS = {
+    empty: "Invalid --site value: property must not be empty. Use sc-domain:..., sc-creator-profile:... or an http(s):// URL.",
+    invalidFlag: "Invalid --site value. Use sc-domain:..., sc-creator-profile:... or an http(s):// URL.",
+    invalidProperty: "Invalid property. Use sc-domain:..., sc-creator-profile:... or an http(s):// URL.",
+};
 /**
  * Explicit allow-all sentinel for current + future properties.
  * GSC_SITE_URLS exactly `all` (bare) or JSON `["all"]` (sole entry,
@@ -119,8 +129,8 @@ function isPropertyIdentifier(value) {
         return false;
     if (/\s/.test(value))
         return false;
-    if (value.startsWith("sc-creator-profile:")) {
-        const id = value.slice("sc-creator-profile:".length);
+    if (isPlatformProperty(value)) {
+        const id = value.slice(PLATFORM_PREFIX.length);
         const [host, ...segments] = id.split("/");
         return isDomainHostname(host) && host.includes(".") && segments.length > 0 &&
             segments.every(part => part !== "" && part !== "." && part !== ".." && !/[\x00-\x1f\x7f?#,\\]/.test(part));
@@ -165,7 +175,7 @@ function parseSiteFlags(rawValues) {
     const out = [];
     for (const raw of rawValues) {
         if (typeof raw !== "string" || raw.length === 0 || raw.trim().length === 0) {
-            throw new Error("Invalid --site value: property must not be empty. Use sc-domain:..., sc-creator-profile:... or an http(s):// URL.");
+            throw new Error(exports.PROPERTY_ERRORS.empty);
         }
         // Explicit allow-all sentinel for non-interactive setup (`--site all`):
         // case-insensitive, normalized to canonical "all" so the stored
@@ -176,7 +186,7 @@ function parseSiteFlags(rawValues) {
         }
         if (!isPropertyIdentifier(raw)) {
             // No input echo: the rejected value may hold sensitive text.
-            throw new Error("Invalid --site value. Use sc-domain:..., sc-creator-profile:... or an http(s):// URL.");
+            throw new Error(exports.PROPERTY_ERRORS.invalidFlag);
         }
         out.push(raw);
     }
@@ -206,7 +216,7 @@ function validateAllowlist(sites) {
         }
         if (!isPropertyIdentifier(site)) {
             // No input echo: the rejected value may hold sensitive text.
-            throw new Error("Invalid property. Use sc-domain:..., sc-creator-profile:... or an http(s):// URL.");
+            throw new Error(exports.PROPERTY_ERRORS.invalidProperty);
         }
     }
     return [...sites];

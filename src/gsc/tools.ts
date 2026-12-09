@@ -322,8 +322,9 @@ export async function gscSearchAnalytics(input: SearchAnalyticsInput, deps: Tool
     const result = await ds.queryAnalytics(input.siteUrl, query);
     const sorted = sortRows(result.rows, sortBy, desc);
     const returned = sorted.slice(0, limit);
+    const aggregate = query.dimensions.length === 0;
     const coverage: Coverage = {
-      sourceGuarantee: "top_rows_not_exhaustive",
+      sourceGuarantee: aggregate ? "resource_response" : "top_rows_not_exhaustive",
       apiPaginationComplete: !result.truncated,
       fetchedRows: result.rows.length,
       returnedRows: returned.length,
@@ -353,7 +354,7 @@ export async function gscSearchAnalytics(input: SearchAnalyticsInput, deps: Tool
         attempts: ds.dataAttemptsUsed,
         ...registerDataset(deps, query, sorted),
         warnings: [
-          sourceWarning,
+          ...(aggregate ? [] : [sourceWarning]),
           ...(query.scope === "generativeAi" && query.startDate < AI_START_DATE
             ? [{ code: "AI_HISTORY_LIMIT", message: `Generative AI data is available only from ${AI_START_DATE}. Earlier dates have no coverage.` }] : []),
           ...(result.metadata ? [{ code: "PROVISIONAL_DATA", message: "Data at or after the incomplete date/hour may change; timestamps retain provider offsets.", details: result.metadata }] : []),
@@ -529,9 +530,9 @@ export interface SearchCommon {
   resultLimit?: number;
 }
 
-interface Windows {
-  current: AnalyticsRow[];
-  baseline: AnalyticsRow[] | null;
+interface Windows<Row extends PerformanceRow = AnalyticsRow> {
+  current: Row[];
+  baseline: Row[] | null;
   periods: ResolvedPeriods;
   budget: RequestBudget;
   fetchedAt: string;
@@ -571,13 +572,17 @@ async function queryRecommendationRows(ds: FetchGscDataSource, siteUrl: string, 
   return rows;
 }
 
+type WindowArgs = [siteUrl: string, dimensions: string[], period: PeriodInput, common: SearchCommon, deps: ToolDeps];
+function fetchWindows(...args: WindowArgs): Promise<Windows>;
+function fetchWindows(...args: [...WindowArgs, "overview"]): Promise<Windows<PerformanceRow>>;
 async function fetchWindows(
   siteUrl: string,
   dimensions: string[],
   period: PeriodInput,
   common: SearchCommon,
-  deps: ToolDeps
-): Promise<Windows> {
+  deps: ToolDeps,
+  mode?: "overview",
+): Promise<Windows<PerformanceRow>> {
   const reuse = (deps as ToolDeps & { [REPORT_PAGE_REUSE]?: ReportPageReuse })[REPORT_PAGE_REUSE];
   const canReuse = dimensions.length === 1 && dimensions[0] === "page" && reuse?.periodSpecKey === periodSpecKey(period);
   const periods = canReuse && reuse ? (reuse.periods ??= resolvePeriods(period)) : resolvePeriods(period);
@@ -606,6 +611,12 @@ async function fetchWindows(
     dataState: dataState as AnalyticsQuery["dataState"],
     maxFetchRows,
   };
+  if (mode === "overview") {
+    const read = async (range: DateRange) => (await ds.queryAnalytics(siteUrl, { ...base, ...range })).rows;
+    const current = await read(periods.current);
+    const baseline = periods.baseline ? await read(periods.baseline) : null;
+    return { current, baseline, periods, budget, fetchedAt };
+  }
   const current = await queryRecommendationRows(ds, siteUrl, { ...base, startDate: periods.current.startDate, endDate: periods.current.endDate }, deps);
   const baseline =
     periods.baseline === null
@@ -628,7 +639,7 @@ export interface OverviewInput extends PeriodInput, SearchCommon {
 
 export interface OverviewData {
   totals: { clicks: number; impressions: number; ctr: number | null; position: number | null };
-  timeline?: AnalyticsRow[];
+  timeline?: PerformanceRow[];
   comparison: unknown;
   period: DateRange;
   resolution: string;
@@ -644,17 +655,17 @@ export async function gscPerformanceOverview(input: OverviewInput, deps: ToolDep
     const baseline = wantComparison ? (input.baseline ?? "previous_period") : undefined;
     const budget = deps.budget ?? new RequestBudget();
     const sharedDeps: ToolDeps = { ...deps, budget };
-    const totalsWin = await fetchWindows(input.siteUrl, [], { preset: input.preset, startDate: input.startDate, endDate: input.endDate, baseline }, input, sharedDeps);
+    const totalsWin = await fetchWindows(input.siteUrl, [], { preset: input.preset, startDate: input.startDate, endDate: input.endDate, baseline }, input, sharedDeps, "overview");
     const totalsRow = totalsWin.current[0] ?? { keys: [], clicks: 0, impressions: 0, ctr: 0, position: 0 };
     const totalsOut = {
       clicks: totalsRow.clicks,
       impressions: totalsRow.impressions,
       ctr: totalsRow.impressions > 0 ? totalsRow.clicks / totalsRow.impressions : null,
-      position: totalsRow.impressions > 0 ? totalsRow.position : null,
+      position: totalsRow.impressions > 0 ? totalsRow.position ?? null : null,
     };
-    let timeline: AnalyticsRow[] | undefined;
+    let timeline: PerformanceRow[] | undefined;
     if (input.includeTimeline ?? true) {
-      const timeWin = await fetchWindows(input.siteUrl, ["date"], { preset: input.preset, startDate: input.startDate, endDate: input.endDate }, input, sharedDeps);
+      const timeWin = await fetchWindows(input.siteUrl, ["date"], { preset: input.preset, startDate: input.startDate, endDate: input.endDate }, input, sharedDeps, "overview");
       timeline = timeWin.current;
     }
     const sources = [

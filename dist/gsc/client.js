@@ -1,6 +1,7 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.FetchGscDataSource = void 0;
+const properties_js_1 = require("../setup/properties.js");
 const zod_1 = require("zod");
 const fetch_guard_js_1 = require("../fetch-guard.js");
 const profiles_js_1 = require("../profiles.js");
@@ -107,7 +108,7 @@ class FetchGscDataSource {
     }
     checkWebsite(siteUrl) {
         this.checkSite(siteUrl);
-        if (siteUrl.startsWith("sc-creator-profile:")) {
+        if ((0, properties_js_1.isPlatformProperty)(siteUrl)) {
             throw new errors_js_1.GscError("INVALID_ARGUMENT", "URL inspection and sitemaps require a website property.");
         }
     }
@@ -165,7 +166,7 @@ class FetchGscDataSource {
     }
     // Position-dependent analyses must never compute a rank from an absent metric.
     async queryRankedAnalytics(siteUrl, q) {
-        if (q.scope === "generativeAi") {
+        if (!(0, analytics_rules_js_1.hasAveragePosition)(q)) {
             throw new errors_js_1.GscError("INVALID_ARGUMENT", "This analysis requires position. Use gsc_search_analytics for unranked reports.");
         }
         return this.fetchAnalytics(siteUrl, q, SearchAnalyticsResponse);

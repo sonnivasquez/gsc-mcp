@@ -52,7 +52,7 @@ without that prefix.
 | `gsc_submit_url` | write | Indexing API single submit. Gated. |
 | `gsc_submit_batch` | write | Indexing API batch submit (max 200). Gated. |
 | `gsc_submit_sitemap` | write | Sitemap submission. Gated. |
-| `gsc_genai_conversation_queries` | read | AI-conversation exhaust in query data. Read-only analysis. |
+| `gsc_genai_conversation_queries` | read | Conversational patterns in overall web queries. AI attribution is unknown. |
 | `gsc_image_page_audit` | fetch | On-page image audit of the user's own URLs. |
 | `gsc_check_update_impact` | read | Drop window vs confirmed ranking updates; temporal coincidence only, never causal. |
 

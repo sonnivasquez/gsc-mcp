@@ -673,7 +673,9 @@ test("genai conversation queries aggregate, rank, and timeline the fixture rows"
     { month: "2025-12", impressions: 1, clicks: 0 },
     { month: "2026-01", impressions: 6, clicks: 1 },
   ]);
-  assert.equal(out.buckets.artefact.meaning.includes("AI-block positions"), true);
+  assert.match(out.buckets.artefact.meaning, /cannot establish AI attribution/);
+  assert.match(out.what_this_cannot_see.join(" "), /scope=generativeAi/);
+  assert.doesNotMatch(JSON.stringify(out), /AI-block positions|being read inside answers|are machine-generated views/);
   assert.equal(out.what_this_cannot_see.length, 5);
 });
 

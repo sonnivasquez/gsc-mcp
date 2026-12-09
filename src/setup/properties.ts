@@ -8,6 +8,17 @@
 
 import * as net from "node:net";
 
+const PLATFORM_PREFIX = "sc-creator-profile:";
+export function isPlatformProperty(siteUrl: string): boolean {
+  return siteUrl.startsWith(PLATFORM_PREFIX);
+}
+
+export const PROPERTY_ERRORS = {
+  empty: "Invalid --site value: property must not be empty. Use sc-domain:..., sc-creator-profile:... or an http(s):// URL.",
+  invalidFlag: "Invalid --site value. Use sc-domain:..., sc-creator-profile:... or an http(s):// URL.",
+  invalidProperty: "Invalid property. Use sc-domain:..., sc-creator-profile:... or an http(s):// URL.",
+} as const;
+
 /**
  * Explicit allow-all sentinel for current + future properties.
  * GSC_SITE_URLS exactly `all` (bare) or JSON `["all"]` (sole entry,
@@ -81,8 +92,8 @@ function isDomainHostname(host: string): boolean {
 export function isPropertyIdentifier(value: string): boolean {
   if (typeof value !== "string" || value.length === 0) return false;
   if (/\s/.test(value)) return false;
-  if (value.startsWith("sc-creator-profile:")) {
-    const id = value.slice("sc-creator-profile:".length);
+  if (isPlatformProperty(value)) {
+    const id = value.slice(PLATFORM_PREFIX.length);
     const [host, ...segments] = id.split("/");
     return isDomainHostname(host) && host.includes(".") && segments.length > 0 &&
       segments.every(part => part !== "" && part !== "." && part !== ".." && !/[\x00-\x1f\x7f?#,\\]/.test(part));
@@ -124,7 +135,7 @@ export function parseSiteFlags(rawValues: string[]): string[] {
   const out: string[] = [];
   for (const raw of rawValues) {
     if (typeof raw !== "string" || raw.length === 0 || raw.trim().length === 0) {
-      throw new Error("Invalid --site value: property must not be empty. Use sc-domain:..., sc-creator-profile:... or an http(s):// URL.");
+      throw new Error(PROPERTY_ERRORS.empty);
     }
     // Explicit allow-all sentinel for non-interactive setup (`--site all`):
     // case-insensitive, normalized to canonical "all" so the stored
@@ -135,7 +146,7 @@ export function parseSiteFlags(rawValues: string[]): string[] {
     }
     if (!isPropertyIdentifier(raw)) {
       // No input echo: the rejected value may hold sensitive text.
-      throw new Error("Invalid --site value. Use sc-domain:..., sc-creator-profile:... or an http(s):// URL.");
+      throw new Error(PROPERTY_ERRORS.invalidFlag);
     }
     out.push(raw);
   }
@@ -164,7 +175,7 @@ export function validateAllowlist(sites: string[]): string[] {
     }
     if (!isPropertyIdentifier(site)) {
       // No input echo: the rejected value may hold sensitive text.
-      throw new Error("Invalid property. Use sc-domain:..., sc-creator-profile:... or an http(s):// URL.");
+      throw new Error(PROPERTY_ERRORS.invalidProperty);
     }
   }
   return [...sites];

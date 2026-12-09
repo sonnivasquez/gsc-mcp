@@ -482,3 +482,27 @@ test('AI totals request an ungrouped row directly and keep overall validation un
   assert.equal((await gscSearchAnalytics({ ...input, scope: undefined }, deps)).error.code, 'INVALID_ARGUMENT');
   assert.equal(calls.length, 1);
 });
+
+test('AI totals distinguish an aggregate from a top-row dataset without hiding history warnings', async () => {
+  const { deps } = fixture(() => ({ rows: [{ clicks: 0, impressions: 0, ctr: 0 }] }));
+  const result = await gscSearchAnalytics({ ...aiInput, dimensions: [], startDate: '2026-05-01' }, deps);
+  assert.equal(result.meta.coverage.sourceGuarantee, 'resource_response');
+  assert.deepEqual(result.meta.warnings.map(w => w.code), ['AI_HISTORY_LIMIT']);
+  assert.equal(result.data.rows.length, 1);
+  const pages = await gscSearchAnalytics(aiInput, deps);
+  assert.equal(pages.meta.coverage.sourceGuarantee, 'top_rows_not_exhaustive');
+  assert.ok(pages.meta.warnings.some(w => w.code === 'SOURCE_NOT_EXHAUSTIVE'));
+});
+
+test('Discover and Google News overviews keep position absent across comparisons and timelines', async () => {
+  for (const searchType of ['discover', 'googleNews']) {
+    const { deps, calls, source } = fixture(i => ({ rows: [{ ...aiRow, keys: i === 2 ? [range.startDate] : [] }] }));
+    const report = await gscPerformanceOverview({ ...range, siteUrl: SITE, searchType, includeComparison: true }, deps);
+    assert.equal(report.status, 'ok');
+    assert.deepEqual(report.data.totals, { clicks: 3, impressions: 12, ctr: 0.25, position: null });
+    assert.equal(report.data.comparison.baselineTotals.position, null);
+    assert.equal('position' in report.data.timeline[0], false);
+    await assert.rejects(source.queryRankedAnalytics(SITE, { ...range, searchType, dimensions: ['page'] }), e => e.code === 'INVALID_ARGUMENT');
+    assert.equal(calls.length, 3);
+  }
+});

@@ -1,4 +1,4 @@
-import type { AuthProvider } from "../auth-provider.js";
+import type { AuthProvider, SitesListEntry } from "../auth-provider.js";
 import { RequestBudget } from "./budget.js";
 import { type AnalyticsFilterList, type AnalyticsScope } from "./analytics-rules.js";
 export type SearchType = "web" | "image" | "video" | "news" | "discover" | "googleNews" | "webMultimodal";
@@ -41,14 +41,7 @@ export interface QueryResult<Row extends PerformanceRow = AnalyticsRow> {
         first_incomplete_hour?: string;
     };
 }
-export interface SiteEntry {
-    siteUrl: string;
-    permissionLevel: string;
-    platformProperty?: {
-        platform: string;
-        handle?: string;
-    };
-}
+export type SiteEntry = SitesListEntry;
 export interface SitemapEntry {
     path: string;
     lastSubmitted: string | null;

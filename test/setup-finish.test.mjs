@@ -608,3 +608,12 @@ test("setup dry-run renders failed finish diagnostics and exits nonzero on helpe
   assert.equal(readFileSync(configPath, "utf8"), "{invalid json");
   assert.deepEqual(readdirSync(join(home, ".cursor")), ["mcp.json"]);
 });
+
+test("setup retains platform metadata separately from the exact allowlist identifier", () => {
+  const siteUrl = "sc-creator-profile:twitter.com/1234";
+  const platformProperty = { platform: "x", handle: "@example" };
+  const parsed = setup.parseSetupSitesList({ siteEntry: [{ siteUrl, platformProperty }] });
+  assert.deepEqual(parsed.fetched, [siteUrl]);
+  assert.deepEqual(parsed.siteEntries, [{ siteUrl, platformProperty }]);
+  assert.throws(() => setup.parseSetupSitesList({ siteEntry: [{ siteUrl, platformProperty: { platform: "x", handle: 2 } }] }), /UPSTREAM_SCHEMA_CHANGED/);
+});

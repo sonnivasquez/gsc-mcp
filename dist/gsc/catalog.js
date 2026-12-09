@@ -33,7 +33,7 @@ exports.CANONICAL_TOOLS = [
     { name: "gsc_submit_url", description: "Indexing API single submit. Requires full scope plus explicit enablement.", kind: "write" },
     { name: "gsc_submit_batch", description: "Indexing API batch submit. Requires full scope plus explicit enablement.", kind: "write" },
     { name: "gsc_submit_sitemap", description: "Sitemap submission. Requires full scope plus explicit enablement.", kind: "write" },
-    { name: "gsc_genai_conversation_queries", description: "AI-conversation exhaust in query data. Read-only analysis.", kind: "read" },
+    { name: "gsc_genai_conversation_queries", description: "Conversational patterns in overall web queries. AI attribution is unknown.", kind: "read" },
     { name: "gsc_image_page_audit", description: "On-page image audit of your own URLs. Fetches pages and image bytes.", kind: "fetch" },
     { name: "gsc_check_update_impact", description: "Drop window vs confirmed ranking updates; temporal coincidence only.", kind: "read" },
 ];

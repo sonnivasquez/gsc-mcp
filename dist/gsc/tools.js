@@ -262,8 +262,9 @@ async function gscSearchAnalytics(input, deps = {}) {
         const result = await ds.queryAnalytics(input.siteUrl, query);
         const sorted = sortRows(result.rows, sortBy, desc);
         const returned = sorted.slice(0, limit);
+        const aggregate = query.dimensions.length === 0;
         const coverage = {
-            sourceGuarantee: "top_rows_not_exhaustive",
+            sourceGuarantee: aggregate ? "resource_response" : "top_rows_not_exhaustive",
             apiPaginationComplete: !result.truncated,
             fetchedRows: result.rows.length,
             returnedRows: returned.length,
@@ -290,7 +291,7 @@ async function gscSearchAnalytics(input, deps = {}) {
             attempts: ds.dataAttemptsUsed,
             ...registerDataset(deps, query, sorted),
             warnings: [
-                sourceWarning,
+                ...(aggregate ? [] : [sourceWarning]),
                 ...(query.scope === "generativeAi" && query.startDate < analytics_rules_js_1.AI_START_DATE
                     ? [{ code: "AI_HISTORY_LIMIT", message: `Generative AI data is available only from ${analytics_rules_js_1.AI_START_DATE}. Earlier dates have no coverage.` }] : []),
                 ...(result.metadata ? [{ code: "PROVISIONAL_DATA", message: "Data at or after the incomplete date/hour may change; timestamps retain provider offsets.", details: result.metadata }] : []),
@@ -434,7 +435,7 @@ async function queryRecommendationRows(ds, siteUrl, query, deps) {
     reuse.rows = rows;
     return rows;
 }
-async function fetchWindows(siteUrl, dimensions, period, common, deps) {
+async function fetchWindows(siteUrl, dimensions, period, common, deps, mode) {
     const reuse = deps[REPORT_PAGE_REUSE];
     const canReuse = dimensions.length === 1 && dimensions[0] === "page" && reuse?.periodSpecKey === periodSpecKey(period);
     const periods = canReuse && reuse ? (reuse.periods ??= (0, periods_js_1.resolvePeriods)(period)) : (0, periods_js_1.resolvePeriods)(period);
@@ -464,6 +465,12 @@ async function fetchWindows(siteUrl, dimensions, period, common, deps) {
         dataState: dataState,
         maxFetchRows,
     };
+    if (mode === "overview") {
+        const read = async (range) => (await ds.queryAnalytics(siteUrl, { ...base, ...range })).rows;
+        const current = await read(periods.current);
+        const baseline = periods.baseline ? await read(periods.baseline) : null;
+        return { current, baseline, periods, budget, fetchedAt };
+    }
     const current = await queryRecommendationRows(ds, siteUrl, { ...base, startDate: periods.current.startDate, endDate: periods.current.endDate }, deps);
     const baseline = periods.baseline === null
         ? null
@@ -485,17 +492,17 @@ async function gscPerformanceOverview(input, deps = {}) {
         const baseline = wantComparison ? (input.baseline ?? "previous_period") : undefined;
         const budget = deps.budget ?? new budget_js_1.RequestBudget();
         const sharedDeps = { ...deps, budget };
-        const totalsWin = await fetchWindows(input.siteUrl, [], { preset: input.preset, startDate: input.startDate, endDate: input.endDate, baseline }, input, sharedDeps);
+        const totalsWin = await fetchWindows(input.siteUrl, [], { preset: input.preset, startDate: input.startDate, endDate: input.endDate, baseline }, input, sharedDeps, "overview");
         const totalsRow = totalsWin.current[0] ?? { keys: [], clicks: 0, impressions: 0, ctr: 0, position: 0 };
         const totalsOut = {
             clicks: totalsRow.clicks,
             impressions: totalsRow.impressions,
             ctr: totalsRow.impressions > 0 ? totalsRow.clicks / totalsRow.impressions : null,
-            position: totalsRow.impressions > 0 ? totalsRow.position : null,
+            position: totalsRow.impressions > 0 ? totalsRow.position ?? null : null,
         };
         let timeline;
         if (input.includeTimeline ?? true) {
-            const timeWin = await fetchWindows(input.siteUrl, ["date"], { preset: input.preset, startDate: input.startDate, endDate: input.endDate }, input, sharedDeps);
+            const timeWin = await fetchWindows(input.siteUrl, ["date"], { preset: input.preset, startDate: input.startDate, endDate: input.endDate }, input, sharedDeps, "overview");
             timeline = timeWin.current;
         }
         const sources = [

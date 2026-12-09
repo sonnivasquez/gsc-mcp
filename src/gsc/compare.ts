@@ -1,4 +1,4 @@
-import type { AnalyticsRow } from "./client.js";
+import type { AnalyticsRow, PerformanceRow } from "./client.js";
 
 export type Observation = "observed_in_both" | "not_observed_in_current" | "not_observed_in_baseline";
 
@@ -124,19 +124,21 @@ export interface Totals {
 
 // Totals come from sums, never from averaging ratios: CTR is sum(clicks) /
 // sum(impressions), position is impression-weighted. Null denominator → null.
-export function sumTotals(rows: AnalyticsRow[]): Totals {
+export function sumTotals(rows: PerformanceRow[]): Totals {
   let clicks = 0;
   let impressions = 0;
   let posWeight = 0;
+  let ranked = true;
   for (const r of rows) {
     clicks += r.clicks;
     impressions += r.impressions;
-    posWeight += r.position * r.impressions;
+    if (r.position === undefined) ranked = false;
+    else posWeight += r.position * r.impressions;
   }
   return {
     clicks,
     impressions,
     ctr: impressions > 0 ? clicks / impressions : null,
-    position: impressions > 0 ? posWeight / impressions : null,
+    position: ranked && impressions > 0 ? posWeight / impressions : null,
   };
 }
