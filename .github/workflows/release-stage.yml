@@ -7,6 +7,11 @@ on:
         description: 'Stable version already committed on main, e.g. 1.0.0'
         required: true
         type: string
+      check_auth:
+        description: 'Only test the npm OIDC exchange. Skip builds and publication.'
+        required: false
+        default: false
+        type: boolean
       stage:
         description: 'Publish the validated tarball to npm via OIDC (false = rehearsal only)'
         required: true
@@ -22,7 +27,26 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  check-auth:
+    if: ${{ inputs.check_auth && !inputs.stage && github.repository == 'sonnivasquez/gsc-mcp' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Verify npm OIDC without publishing
+        run: node scripts/release-publish.mjs --check-auth
+
   candidate:
+    if: ${{ !inputs.check_auth }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -87,7 +111,7 @@ jobs:
 
   stage:
     needs: [candidate, install]
-    if: ${{ inputs.stage }}
+    if: ${{ inputs.stage && !inputs.check_auth }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
