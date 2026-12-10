@@ -48,7 +48,7 @@ const version_js_1 = require("./version.js");
 const AUTOMATIC_TIMEOUT_MS = 750;
 const NOTICE_RESERVATION_TTL_MS = 60_000;
 let installationLookup;
-async function findAvailableUpdate() {
+async function findAvailableUpdate(context) {
     if (process.env.GSC_UPDATE_CHECK === "0")
         return undefined;
     const installation = await (installationLookup ??= (0, update_install_js_1.findGlobalInstallation)((0, client_config_js_1.packageEntrypointPath)())
@@ -59,8 +59,14 @@ async function findAvailableUpdate() {
             installationLookup = undefined;
         return found;
     }));
-    if (!installation || installation === "not-global")
+    if (!installation)
         return undefined;
+    if (installation === "not-global") {
+        // Only installed packages get passive notices. Keep source checkouts offline.
+        const suffix = path.join("node_modules", update_install_js_1.UPDATE_PACKAGE_SPEC, "dist", "index.js");
+        if (context !== "mcp" || !(0, client_config_js_1.packageEntrypointPath)().endsWith(path.sep + suffix))
+            return undefined;
+    }
     const result = await (0, registry_version_js_1.cachedRegistryLatest)({
         fetchImpl: fetch, cacheDir: (0, profiles_js_1.dataDir)(), nowMs: Date.now(), timeoutMs: AUTOMATIC_TIMEOUT_MS,
     });

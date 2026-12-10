@@ -4,7 +4,7 @@ description: "Use the local Google Search Console MCP for GSC performance, gener
 license: Apache-2.0
 metadata:
   author: "sonnivasquez"
-  version: "1.3.0"
+  version: "1.3.1"
 ---
 
 ## Activation Contract
@@ -82,6 +82,9 @@ Do not use for general SEO advice without data; run the tools first.
    Group by page, date, country or device (except Discover). Report clicks,
    impressions and CTR. Omit query and position. Overall already includes AI.
    Request AI totals with `dimensions: []`. Keep page breakdowns separate.
+   For unfiltered click share, divide AI clicks by `gsc_performance_overview`
+   `data.totals.clicks` with matching property, dates and search type.
+   Skip the ratio for missing or mismatched totals or a zero denominator.
    Google combines AI Mode and AI Overviews. If the scope is unavailable,
    explain the limitation. Never infer AI traffic from query phrasing.
    Use `filterLists` for exact country or device values. Values within a list

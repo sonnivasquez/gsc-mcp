@@ -66,6 +66,13 @@ authorized property ID and requested dates in this example.
 {"siteUrl":"sc-domain:example.com","startDate":"2026-11-01","endDate":"2026-11-30","scope":"generativeAi","searchType":"web","dimensions":[]}
 ```
 
+For an unfiltered denominator, call `gsc_performance_overview` and read
+`data.totals.clicks`. Empty dimensions in `gsc_search_analytics` require the AI scope.
+
+```json
+{"siteUrl":"sc-domain:example.com","startDate":"2026-11-01","endDate":"2026-11-30","searchType":"web","includeTimeline":false}
+```
+
 - For a page breakdown use `dimensions: ["page"]`. Keep the aggregate row for
   totals. To calculate click share, divide AI clicks by overall clicks for the
   same property, dates, search type and filters only when both totals are

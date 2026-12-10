@@ -177,6 +177,16 @@
       "dimensions": []
     }
   },
+  "overallTotal": {
+    "name": "gsc_performance_overview",
+    "arguments": {
+      "siteUrl": "https://example.com/",
+      "startDate": "2026-11-01",
+      "endDate": "2026-11-30",
+      "searchType": "web",
+      "includeTimeline": false
+    }
+  },
   "platformDaily": {
     "name": "gsc_search_analytics",
     "arguments": {

@@ -37,9 +37,14 @@ function AnalyticsPage() {
         total from the first call. The top ten pages may account for only part of the traffic.
       </p>
       <McpExample example="generativeAi" />
+      <p className={paragraph}>
+        For the unfiltered web total, use <code>gsc_performance_overview</code> with the same
+        property, dates and search type. Empty dimensions require the AI scope.
+      </p>
+      <McpExample example="overallTotal" />
       <Note tone="info" label="Calculate AI click share">
-        For the denominator, repeat the totals request with <code>scope</code> set to{" "}
-        <code>overall</code>. That total already includes AI clicks. For example, 80 AI clicks
+        Divide the AI total by <code>data.totals.clicks</code> from the overview only when
+        the filters match. That total already includes AI clicks. For example, 80 AI clicks
         out of 1,000 overall clicks gives an 8% share. Leave the share unknown if either
         total is missing or the denominator is zero.
       </Note>

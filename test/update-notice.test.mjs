@@ -32,7 +32,7 @@ function useNoticeDirectory(t) {
   return cache;
 }
 
-async function withClient(action, use, onRead) {
+async function withClient(action, use, onRead, installation) {
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: "update-test", version: "1.0.0" }, {
     capabilities: action ? { elicitation: { form: {} } } : {},
@@ -51,7 +51,7 @@ async function withClient(action, use, onRead) {
   }
 
   const server = new McpServer({ name: "update-test", version: "1.0.0" });
-  const readTool = createReadToolRegistrar(server, async () => ({ version }));
+  const readTool = createReadToolRegistrar(server, async () => ({ version, installation }));
   readTool("read", "Test read", { value: z.number() }, async ({ value }, extra) => {
     calls++;
     if (onRead) await onRead(extra);
@@ -67,6 +67,26 @@ async function withClient(action, use, onRead) {
     await server.close();
   }
 }
+
+test("local MCP notices never pause reads or suppress an independent global prompt", async t => {
+  useNoticeDirectory(t);
+  await withClient("update", async ({ call, calls, prompts }) => {
+    process.env.GSC_UPDATE_CHECK = "0";
+    assert.equal((await call()).content.length, 1);
+    delete process.env.GSC_UPDATE_CHECK;
+    const result = await call();
+    assert.equal(result.content[0].text, '{"value":7}');
+    assert.match(result.content[1].text, /9\.9\.9.*npx.*gsc_capabilities/);
+    assert.doesNotMatch(result.content[1].text, /gsc update/);
+    assert.equal((await call()).content.length, 1);
+    assert.equal(calls(), 3);
+    assert.equal(prompts(), 0);
+  }, undefined, "not-global");
+  await withClient("continue", async ({ call, prompts }) => {
+    await call();
+    assert.equal(prompts(), 1);
+  });
+});
 
 for (const action of ["update", "continue", "decline", undefined]) {
   test(`MCP update dialog handles ${action ?? "clients without elicitation"}`, async t => {

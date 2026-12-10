@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.3.1
+
+- El README y la skill incluidos en npm explican cómo calcular la proporción de
+  clics de IA con dos totales comparables. El empaquetado verifica que la
+  versión de la skill coincida con la del servidor.
+- Las instalaciones locales en `node_modules`, incluidas las de npx, pueden
+  avisar de nuevas versiones durante una lectura. El aviso respeta
+  `GSC_UPDATE_CHECK=0` y conserva la versión configurada por el cliente.
+- El flujo de publicación comprueba la identidad de GitHub antes de publicar
+  y distingue los errores de autenticación de npm.
+
 ## 1.3.0
 
 - `gsc_search_analytics` admite `scope=generativeAi` en Web, Web multimodal y Discover.

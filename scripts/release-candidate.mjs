@@ -140,6 +140,11 @@ export function auditArchive(bytes) {
   const pkg = validatePackage(json(files.get('package.json')));
   const versions = [...files.get('dist/version.js').toString().matchAll(/\bCLI_VERSION\s*=\s*["']([^"']+)["']/g)];
   check(versions.length === 1 && versions[0][1] === pkg.version, 'Embedded CLI version mismatch');
+  const skill = files.get('skills/google-search-console-mcp/SKILL.md').toString().replaceAll('\r\n', '\n');
+  const frontmatter = skill.split(/^---$/m);
+  const skillVersions = [...(frontmatter[1] ?? '').matchAll(/^  version: "([^"\n]+)"$/gm)];
+  check(frontmatter[0] === '' && frontmatter.length >= 3 && skillVersions.length === 1 &&
+    skillVersions[0][1] === pkg.version, 'Embedded skill version mismatch');
   const entries = [...files].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)
     .map(([name, body]) => ({ path: name, size: body.length, sha256: sha256(body) }));
   return { pkg, entries };

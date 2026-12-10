@@ -22,7 +22,8 @@ const pkg = () => ({
 const fixture = () => REQUIRED.map(name => ({
   name: `package/${name}`,
   body: name === 'package.json' ? JSON.stringify(pkg()) : name === 'dist/version.js' ?
-    'exports.CLI_VERSION = "1.0.0";' : 'public fixture\n',
+    'exports.CLI_VERSION = "1.0.0";' : name.endsWith('/SKILL.md') ?
+    '---\nmetadata:\n  version: "1.0.0"\n---\n' : 'public fixture\n',
 }));
 function checksum(header) {
   header.fill(32, 148, 156);
@@ -151,6 +152,10 @@ test('stable version, fixed repository and CLI entrypoint consistency are mandat
   }
   assert.throws(() => validatePackage({ ...pkg(), name: 'evil' }), /name/);
   assert.throws(() => validatePackage({ ...pkg(), bin: { gsc: 'dist/other.js' } }), /entrypoints/);
+  for (const body of ['missing', '---\nmetadata:\n  version: "2.0.0"\n---\n']) {
+    assert.throws(() => auditArchive(archive(fixture().map(f => f.name.endsWith('/SKILL.md') ?
+      { ...f, body } : f))), /skill version/);
+  }
   assert.throws(() => auditArchive(archive(fixture().map(f => f.name === 'package/dist/version.js' ?
     { ...f, body: 'exports.CLI_VERSION = "2.0.0";' } : f))), /CLI version/);
   assert.throws(() => auditArchive(archive(fixture().map(f => f.name === 'package/package.json' ?

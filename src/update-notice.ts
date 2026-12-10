@@ -5,7 +5,7 @@ import { packageEntrypointPath } from "./client-config.js";
 import { dataDir } from "./profiles.js";
 import { cachedRegistryLatest, compareSemver, isStableVersion } from "./registry-version.js";
 import type { SetupLocale } from "./setup/i18n.js";
-import { findGlobalInstallation, installVersion, type GlobalInstallation } from "./update-install.js";
+import { findGlobalInstallation, installVersion, UPDATE_PACKAGE_SPEC, type GlobalInstallation } from "./update-install.js";
 import { reportUpdateFailure } from "./update.js";
 import { CLI_VERSION } from "./version.js";
 
@@ -19,7 +19,11 @@ interface AvailableUpdate {
 
 let installationLookup: ReturnType<typeof findGlobalInstallation> | undefined;
 
-export async function findAvailableUpdate(): Promise<AvailableUpdate | undefined> {
+type LocalUpdate = { version: string; installation: "not-global" };
+
+export function findAvailableUpdate(): Promise<AvailableUpdate | undefined>;
+export function findAvailableUpdate(context: "mcp"): Promise<AvailableUpdate | LocalUpdate | undefined>;
+export async function findAvailableUpdate(context?: "mcp"): Promise<AvailableUpdate | LocalUpdate | undefined> {
   if (process.env.GSC_UPDATE_CHECK === "0") return undefined;
   const installation = await (installationLookup ??= findGlobalInstallation(packageEntrypointPath())
     .catch(() => undefined)
@@ -28,7 +32,12 @@ export async function findAvailableUpdate(): Promise<AvailableUpdate | undefined
       if (found === undefined) installationLookup = undefined;
       return found;
     }));
-  if (!installation || installation === "not-global") return undefined;
+  if (!installation) return undefined;
+  if (installation === "not-global") {
+    // Only installed packages get passive notices. Keep source checkouts offline.
+    const suffix = path.join("node_modules", UPDATE_PACKAGE_SPEC, "dist", "index.js");
+    if (context !== "mcp" || !packageEntrypointPath().endsWith(path.sep + suffix)) return undefined;
+  }
   const result = await cachedRegistryLatest({
     fetchImpl: fetch, cacheDir: dataDir(), nowMs: Date.now(), timeoutMs: AUTOMATIC_TIMEOUT_MS,
   });
