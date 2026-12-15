@@ -7,8 +7,12 @@ exports.declining = declining;
 exports.ctrBenchmark = ctrBenchmark;
 exports.lowClicks = lowClicks;
 exports.findOpportunities = findOpportunities;
+const compare_js_1 = require("./compare.js");
 const errors_js_1 = require("./errors.js");
 exports.OPPORTUNITY_RULE_VERSION = "t11.1";
+function ranked(row) {
+    return row.position !== null;
+}
 function orderByImpressions(a, b) {
     if (b.impressions !== a.impressions)
         return b.impressions - a.impressions;
@@ -20,7 +24,7 @@ function asOpportunity(r, reason, scenarioExtraClicks) {
         clicks: r.clicks,
         impressions: r.impressions,
         ctr: Math.round(r.ctr * 10000) / 100,
-        position: Math.round(r.position * 10) / 10,
+        position: r.position === null ? null : Math.round(r.position * 10) / 10,
         reason,
         ...(scenarioExtraClicks !== undefined ? { scenarioExtraClicks } : {}),
     };
@@ -34,6 +38,7 @@ function lowCtr(rows, opts = {}) {
     const maxPosition = opts.maxPosition ?? 15;
     const maxCtr = opts.maxCtr ?? 0.02;
     const candidates = rows
+        .filter(ranked)
         .filter((r) => r.impressions >= minImpressions && r.position >= minPosition && r.position <= maxPosition && r.ctr < maxCtr)
         .map((r) => asOpportunity(r, `CTR ${(r.ctr * 100).toFixed(2)}% below ${(maxCtr * 100).toFixed(2)}% at position ${r.position.toFixed(1)}`, opts.targetCtr !== undefined ? Math.max(0, Math.round(r.impressions * (opts.targetCtr - r.ctr))) : undefined))
         .sort(orderByImpressions);
@@ -53,6 +58,7 @@ function strikingDistance(rows, opts = {}) {
     const maxPosition = opts.maxPosition ?? 20;
     const minImpressions = opts.minImpressions ?? 100;
     const candidates = rows
+        .filter(ranked)
         .filter((r) => r.position >= minPosition && r.position <= maxPosition && r.impressions >= minImpressions)
         .map((r) => asOpportunity(r, `average position ${r.position.toFixed(1)} with ${r.impressions} impressions`))
         .sort(orderByImpressions);
@@ -84,25 +90,25 @@ function declining(windows, opts = {}) {
         const acc = recentAcc.get(key) ?? { clicks: 0, impressions: 0, positionWeight: 0 };
         acc.clicks += r.clicks;
         acc.impressions += r.impressions;
-        acc.positionWeight += r.position * r.impressions;
+        acc.positionWeight = (0, compare_js_1.addPositionWeight)(acc.positionWeight, r);
         recentAcc.set(key, acc);
     }
     const candidates = [];
     for (const [key, oldClicks] of oldest) {
         const midClicks = middle.get(key);
         const acc = recentAcc.get(key);
-        if (midClicks === undefined || acc === undefined || oldClicks < minBaseClicks)
+        if (midClicks === undefined || midClicks <= 0 || acc === undefined || oldClicks <= 0 || oldClicks < minBaseClicks)
             continue;
         const newClicks = acc.clicks;
         const drop1 = (100 * (midClicks - oldClicks)) / oldClicks;
-        const drop2 = midClicks > 0 ? (100 * (newClicks - midClicks)) / midClicks : -100;
-        if (drop1 <= -minDeclinePct && drop2 <= -minDeclinePct) {
+        const drop2 = (100 * (newClicks - midClicks)) / midClicks;
+        if (drop1 < 0 && drop2 < 0 && drop1 <= -minDeclinePct && drop2 <= -minDeclinePct) {
             candidates.push({
                 key,
                 clicks: newClicks,
                 impressions: acc.impressions,
                 ctr: acc.impressions > 0 ? Math.round((acc.clicks / acc.impressions) * 10000) / 100 : null,
-                position: acc.impressions > 0 ? Math.round((acc.positionWeight / acc.impressions) * 10) / 10 : null,
+                position: acc.impressions > 0 && acc.positionWeight !== null ? Math.round((acc.positionWeight / acc.impressions) * 10) / 10 : null,
                 reason: `${windowDays}d windows: ${oldClicks} → ${midClicks} → ${newClicks} clicks`,
             });
         }
@@ -116,10 +122,13 @@ function declining(windows, opts = {}) {
         limitation: "A sustained fall in observed clicks is a candidate for review, not proof of obsolete content or any cause.",
     };
 }
+function positionBucket(position) {
+    return Math.min(10, Math.max(1, Math.floor(position)));
+}
 function bucketMedians(rows) {
     const buckets = new Map();
     for (const r of rows) {
-        const b = Math.min(10, Math.max(1, Math.floor(r.position)));
+        const b = positionBucket(r.position);
         const list = buckets.get(b) ?? [];
         list.push(r.ctr);
         buckets.set(b, list);
@@ -127,19 +136,24 @@ function bucketMedians(rows) {
     return [...buckets.entries()]
         .map(([maxPosition, ctrs]) => {
         const sorted = [...ctrs].sort((a, b) => a - b);
-        return { maxPosition, expectedCtr: sorted[Math.floor(sorted.length / 2)] };
+        const mid = Math.floor(sorted.length / 2);
+        const expectedCtr = sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+        return { maxPosition, expectedCtr };
     })
         .sort((a, b) => a.maxPosition - b.maxPosition);
 }
 function ctrBenchmark(rows, opts = {}) {
     const minImpressions = opts.minImpressions ?? 200;
-    const curve = opts.curve ?? bucketMedians(rows);
+    const rankedRows = rows.filter(ranked);
+    const curve = opts.curve
+        ? [...opts.curve].sort((a, b) => a.maxPosition - b.maxPosition)
+        : bucketMedians(rankedRows);
     const source = opts.curve ? "user_curve" : "site_observed_median";
     const refFor = (pos) => {
-        const hit = curve.find((c) => pos <= c.maxPosition);
+        const hit = curve.find((c) => opts.curve ? pos <= c.maxPosition : positionBucket(pos) === c.maxPosition);
         return hit ? hit.expectedCtr : null;
     };
-    const candidates = rows
+    const candidates = rankedRows
         .filter((r) => r.impressions >= minImpressions)
         .map((r) => ({ r, ref: refFor(r.position) }))
         .filter((x) => x.ref !== null && x.r.ctr < x.ref)

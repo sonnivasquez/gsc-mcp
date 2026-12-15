@@ -1,7 +1,9 @@
 import type { searchconsole_v1 } from "googleapis";
 import { getSearchConsoleClient, resolveSiteUrl, type SearchConsoleClient } from "./auth.js";
 import { assertSiteAllowed } from "./profiles.js";
-import { GscError } from "./gsc/errors.js";
+import { parseLegacyAnalytics } from "./gsc/client.js";
+import { pacificDay, shiftDays } from "./gsc/periods.js";
+import { GscError, throwForResponse } from "./gsc/errors.js";
 import { assertSearchAnalyticsRules, hasAveragePosition, type AnalyticsFilterList, type AnalyticsScope } from "./gsc/analytics-rules.js";
 import type { AnalyticsFilter, SearchType, PerformanceRow } from "./gsc/client.js";
 
@@ -29,40 +31,23 @@ export interface QueryParams {
   aggregationType?: string;
 }
 
-interface AnalyticsPage {
-  keys?: string[] | null;
-  clicks?: number | null;
-  impressions?: number | null;
-  ctr?: number | null;
-  position?: number | null;
-}
-
 function phrase(parts: readonly string[]): string {
   return parts.join("");
 }
 
-function dayStamp(date: Date): string {
-  return date.toISOString().slice(0, 10);
+// The legacy tool ends yesterday in Search Console's time zone.
+// Shift calendar days in UTC so daylight-saving changes cannot skew a window.
+export function getDateRange(days: number, now = new Date()): { startDate: string; endDate: string } {
+  if (!Number.isSafeInteger(days) || days < 1) {
+    throw new GscError("INVALID_ARGUMENT", "days must be a positive integer.");
+  }
+  const today = pacificDay(now);
+  const day = { startDate: today, endDate: today };
+  return { startDate: shiftDays(day, -days).startDate, endDate: shiftDays(day, -1).endDate };
 }
 
-function moveDays(date: Date, delta: number): Date {
-  const moved = new Date(date.getTime());
-  moved.setDate(moved.getDate() + delta);
-  return moved;
-}
-
-function windowEndingYesterday(days: number, extraShift: number): { startDate: string; endDate: string } {
-  const end = moveDays(new Date(), -1 + extraShift);
-  const start = moveDays(end, 1 - days);
-  return { startDate: dayStamp(start), endDate: dayStamp(end) };
-}
-
-export function getDateRange(days: number): { startDate: string; endDate: string } {
-  return windowEndingYesterday(days, 0);
-}
-
-export function getPriorDateRange(days: number): { startDate: string; endDate: string } {
-  return windowEndingYesterday(days, -days);
+export function getPriorDateRange(days: number, now = new Date()): { startDate: string; endDate: string } {
+  return shiftDays(getDateRange(days, now), -days);
 }
 
 function budgetExceeded(limit: number): GscError {
@@ -82,16 +67,6 @@ export type RankedQueryParams = QueryParams & {
   scope?: "overall";
   type?: Exclude<SearchType, "discover" | "googleNews">;
 };
-
-function asRow(raw: AnalyticsPage, ranked: boolean): PerformanceRow {
-  return {
-    keys: raw.keys || [],
-    clicks: raw.clicks || 0,
-    impressions: raw.impressions || 0,
-    ctr: raw.ctr || 0,
-    ...(ranked ? { position: raw.position || 0 } : {}),
-  };
-}
 
 // The installed SDK forwards the JSON body and its generated group type predates filterLists.
 type AnalyticsRequestBody = searchconsole_v1.Schema$SearchAnalyticsQueryRequest & Pick<QueryParams, "dimensionFilterGroups" | "scope">;
@@ -120,29 +95,36 @@ export async function fetchAllRows(
   clientOverride?: SearchConsoleClient,
 ): Promise<PerformanceRow[]> {
   assertSearchAnalyticsRules(params);
-  const client = clientOverride ?? (await getSearchConsoleClient());
   const siteUrl = resolveSiteUrl(siteUrlOverride);
   assertSiteAllowed(siteUrl);
+  const pageSize = params.rowLimit ?? 25000;
+  const cap = params.maxTotalRows;
+  if (!Number.isSafeInteger(pageSize) || pageSize < 1 || pageSize > 25000 ||
+      (cap !== undefined && (!Number.isSafeInteger(cap) || cap < 1))) {
+    throw new GscError("INVALID_ARGUMENT", "rowLimit must be 1–25000 and maxTotalRows must be a positive integer.");
+  }
+  const client = clientOverride ?? (await getSearchConsoleClient());
   const ranked = hasAveragePosition(params);
   const collected: PerformanceRow[] = [];
-  const pageSize = params.rowLimit || 25000;
-  let startRow = 0;
 
   for (;;) {
+    const startRow = collected.length;
+    const requested = cap === undefined ? pageSize : Math.min(pageSize, cap - startRow + 1);
     const response = await client.searchanalytics.query({
-      siteUrl,
-      requestBody: requestBody(params, startRow, pageSize),
+      siteUrl, requestBody: requestBody(params, startRow, requested),
+    }).catch((error: unknown) => {
+      const failure = (error as { response?: { status?: number; data?: unknown } } | null)?.response;
+      if (typeof failure?.status === "number") {
+        throwForResponse(failure.status, "", failure.data, new Headers());
+      }
+      throw new GscError("UPSTREAM_ERROR", "Google did not return Search Analytics data.");
     });
-    const page = response.data.rows;
-    if (!page || page.length === 0) break;
-    for (const raw of page) collected.push(asRow(raw, ranked));
-
-    const reachedCap = params.maxTotalRows !== undefined && collected.length >= params.maxTotalRows;
-    const fullPage = page.length === pageSize;
-    if (reachedCap && fullPage) throw budgetExceeded(params.maxTotalRows as number);
-    if (reachedCap || !fullPage) break;
-    startRow += pageSize;
+    const page = parseLegacyAnalytics(response.data, ranked);
+    if (cap !== undefined && (startRow + page.length > cap ||
+        (startRow + page.length === cap && page.length >= requested))) {
+      throw budgetExceeded(cap);
+    }
+    collected.push(...page);
+    if (page.length < requested) return collected;
   }
-
-  return collected;
 }

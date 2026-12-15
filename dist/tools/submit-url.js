@@ -36,7 +36,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.submitUrl = submitUrl;
 exports.submitBatch = submitBatch;
 const auth_js_1 = require("../auth.js");
-const oauth_js_1 = require("../oauth.js");
+const auth_provider_js_1 = require("../auth-provider.js");
 const profiles_js_1 = require("../profiles.js");
 const errors_js_1 = require("../gsc/errors.js");
 const fs = __importStar(require("fs"));
@@ -44,11 +44,8 @@ function phrase(parts) {
     return parts.join("");
 }
 const SUCCESS_NOTE = phrase([
-    "Google has been notified. The Indexing ",
-    "API officially supports JobPosting and ",
-    "BroadcastEvent schema types, but processes ",
-    "requests for all page types. Priority is ",
-    "not guaranteed for non-job pages.",
+    "Google has been notified. The Indexing API supports JobPosting ",
+    "and BroadcastEvent embedded in VideoObject. Indexing is not guaranteed.",
 ]);
 const FAILURE_NOTE = phrase([
     "Submission failed. Ensure the Indexing ",
@@ -75,31 +72,17 @@ async function indexingClient() {
     (0, auth_js_1.assertWriteEnabled)("URL submission");
     // Deferred on purpose: startup and metadata requests must not load the Indexing SDK.
     const { google } = await import("googleapis");
-    const mode = (0, auth_js_1.getAuthMode)();
-    switch (mode) {
-        case "oauth": {
-            const oauth2Client = await (0, oauth_js_1.authenticateWithOAuth)();
-            return google.indexing({ version: "v3", auth: oauth2Client });
-        }
-        case "service_account": {
-            const keyFile = process.env.GSC_KEY_FILE;
-            if (!keyFile || !fs.existsSync(keyFile)) {
-                throw new Error(phrase([
-                    "GSC_KEY_FILE is required for indexing ",
-                    "API in service_account mode.",
-                ]));
-            }
-            const auth = new google.auth.GoogleAuth({
-                keyFile,
-                scopes: ["https://www.googleapis.com/auth/indexing"],
-            });
-            return google.indexing({ version: "v3", auth });
-        }
-        default: {
-            const unexpected = mode;
-            return unexpected;
-        }
+    const auth = (0, auth_js_1.getAuthMode)() === "oauth"
+        ? await (0, auth_js_1.getSessionOAuthClient)()
+        : await (0, auth_provider_js_1.serviceAccountClient)(indexingKeyFile(), ["https://www.googleapis.com/auth/indexing"]);
+    return google.indexing({ version: "v3", auth, retry: false, redirect: "error", timeout: 15_000 });
+}
+function indexingKeyFile() {
+    const file = process.env.GSC_KEY_FILE;
+    if (!file || !fs.existsSync(file)) {
+        throw new Error("GSC_KEY_FILE is required for indexing API in service_account mode.");
     }
+    return file;
 }
 function pace(count) {
     if (count <= PACE_AFTER)
@@ -110,15 +93,25 @@ async function submitUrl(url, action = "URL_UPDATED", clientOverride) {
     try {
         (0, auth_js_1.assertWriteEnabled)("URL submission");
         assertUrlAllowed(url);
+    }
+    catch (error) {
+        return failed(url, action, error);
+    }
+    try {
         const indexing = clientOverride ?? (await indexingClient());
         const response = await indexing.urlNotifications.publish({
             requestBody: { url, type: action },
         });
-        const notifyTime = response.data.urlNotificationMetadata?.latestUpdate?.notifyTime || null;
+        const metadata = response.data.urlNotificationMetadata;
+        const update = action === "URL_DELETED" ? metadata?.latestRemove : metadata?.latestUpdate;
+        const notifyTime = update?.notifyTime ?? null;
         return { url, type: action, notifyTime, success: true, error: null, note: SUCCESS_NOTE };
     }
     catch (error) {
-        return failed(url, action, error);
+        const disabled = error instanceof Error && error.message === "indexing API disabled";
+        const detail = error instanceof errors_js_1.GscError ? error.message :
+            disabled ? "indexing API disabled" : "Indexing notification was not confirmed.";
+        return failed(url, action, detail);
     }
 }
 async function submitBatch(urls, action = "URL_UPDATED", clientOverride) {
@@ -131,16 +124,25 @@ async function submitBatch(urls, action = "URL_UPDATED", clientOverride) {
         ]));
     }
     const results = [];
+    let client = clientOverride;
     for (const url of urls) {
         try {
+            (0, auth_js_1.assertWriteEnabled)("URL submission");
             assertUrlAllowed(url);
         }
         catch (error) {
             results.push(failed(url, action, error));
             continue;
         }
-        results.push(await submitUrl(url, action, clientOverride));
-        await pace(urls.length);
+        try {
+            if (client && results.length)
+                await pace(urls.length);
+            client ??= await indexingClient();
+            results.push(await submitUrl(url, action, client));
+        }
+        catch {
+            results.push(failed(url, action, "Could not authorize Indexing API access."));
+        }
     }
     const succeeded = results.filter((item) => item.success).length;
     const failedCount = results.length - succeeded;

@@ -1,16 +1,16 @@
-import type { AnalyticsRow, PerformanceRow } from "./client.js";
+import type { PerformanceRow, AnalyticsRow, ObservedRow } from "./client.js";
 export type Observation = "observed_in_both" | "not_observed_in_current" | "not_observed_in_baseline";
-export interface Metrics {
+export interface Metrics<Position extends number | null = number> {
     clicks: number;
     impressions: number;
     ctr: number;
-    position: number;
+    position: Position;
 }
-export interface ComparedRow {
+export interface ComparedRow<Position extends number | null = number> {
     key: string;
     observation: Observation;
-    current: Metrics | null;
-    baseline: Metrics | null;
+    current: Metrics<Position> | null;
+    baseline: Metrics<Position> | null;
     deltaClicks: number | null;
     deltaClicksPct: number | null;
     deltaClicksPctReason?: "ZERO_BASELINE";
@@ -21,17 +21,18 @@ export interface ComparedRow {
     deltaPosition: number | null;
     positionImprovement: number | null;
 }
-export interface Comparison {
-    compared: ComparedRow[];
-    notObservedInCurrent: ComparedRow[];
-    notObservedInBaseline: ComparedRow[];
+export interface Comparison<Position extends number | null = number> {
+    compared: ComparedRow<Position>[];
+    notObservedInCurrent: ComparedRow<Position>[];
+    notObservedInBaseline: ComparedRow<Position>[];
 }
 export type CompareOrder = "deltaClicks" | "deltaImpressions" | "deltaCtrPp" | "positionImprovement";
-export declare function comparePeriods(currentRows: AnalyticsRow[], baselineRows: AnalyticsRow[], orderBy?: CompareOrder, direction?: "asc" | "desc"): Comparison;
+export declare function comparePeriods<P extends number | null = number>(currentRows: AnalyticsRow<P>[], baselineRows: AnalyticsRow<P>[], orderBy?: CompareOrder, direction?: "asc" | "desc"): Comparison<P>;
 export interface Totals {
     clicks: number;
     impressions: number;
     ctr: number | null;
     position: number | null;
 }
-export declare function sumTotals(rows: PerformanceRow[]): Totals;
+export declare function addPositionWeight(weight: number | null, row: ObservedRow | PerformanceRow): number | null;
+export declare function sumTotals(rows: (PerformanceRow | ObservedRow)[]): Totals;

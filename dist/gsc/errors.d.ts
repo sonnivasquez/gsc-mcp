@@ -11,5 +11,6 @@ export declare class GscError extends Error {
     });
 }
 export declare function propertyNotAllowed(siteUrl: string, count: number): GscError;
+export declare function forbiddenError(detail: unknown, reason?: string, retryAfterMs?: number): GscError;
 export declare function throwForResponse(status: number, reason: string, detail: unknown, headers: Headers): never;
 export declare function throwForTransport(err: unknown): never;

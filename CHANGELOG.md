@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.3.2
+
+- Se mantienen las 34 herramientas MCP y los tres prompts. Las lecturas
+  distinguen datos ausentes de valores cero y evitan paginar de más.
+- La renovación OAuth se comparte entre solicitudes simultáneas de la
+  misma sesión. Una respuesta tardía respeta los cambios de sesión.
+- Las auditorías web comprueban los destinos de las redirecciones,
+  limitan las descargas y reutilizan imágenes repetidas.
+- Se actualizan las dependencias y se amplían las pruebas de instalación,
+  autenticación, transporte y compatibilidad con Node y Bun.
+
 ## 1.3.1
 
 - El README y la skill incluidos en npm explican cómo calcular la proporción de

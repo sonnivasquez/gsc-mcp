@@ -23,11 +23,11 @@ export interface QueryParams {
     scope?: AnalyticsScope;
     aggregationType?: string;
 }
-export declare function getDateRange(days: number): {
+export declare function getDateRange(days: number, now?: Date): {
     startDate: string;
     endDate: string;
 };
-export declare function getPriorDateRange(days: number): {
+export declare function getPriorDateRange(days: number, now?: Date): {
     startDate: string;
     endDate: string;
 };

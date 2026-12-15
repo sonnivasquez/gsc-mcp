@@ -14,6 +14,7 @@ import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 import { CLI_VERSION } from "./version.js";
+import { serviceAccountClient } from "./auth-provider.js";
 import { terminalPromptAdapter, type PromptAdapter } from "./setup/flow.js";
 import {
   authenticateWithOAuth,
@@ -805,10 +806,10 @@ export async function runSetup(argv: string[], deps: RunSetupDeps = {}): Promise
 
       const { google } = await import("googleapis");
       const auth = decision.mode === "service-account"
-        ? new google.auth.GoogleAuth({ keyFile: keyFile!, scopes: scopesForTier(scopes) })
+        ? await serviceAccountClient(keyFile!, scopesForTier(scopes))
         : await authenticateWithOAuth({ interactive: true, force: opts.reauth });
 
-      const sc = google.searchconsole({ version: "v1", auth });
+      const sc = google.searchconsole({ version: "v1", auth, timeout: 15_000, redirect: "error" });
       searchConsole = sc;
       // One sites.list call only: the raw response is validated by the
       // shared shape gate (malformed members fail here, before client

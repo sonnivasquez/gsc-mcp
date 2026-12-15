@@ -33,6 +33,20 @@ const { getAuthProvider } = await import("../dist/auth-provider.js");
 const { fetchAllRows } = await import("../dist/analytics.js");
 const { printClientConfig } = await import("../dist/client-config.js");
 
+test("profile aliases stay within the configured directory on every platform", () => {
+  const invalid = ["../team", "team\\test", "", "a\0b"];
+  if (process.platform === "win32") invalid.push("C:team", "sc-domain:example.com");
+  else {
+    const alias = "sc-domain:example.com";
+    writeFileSync(join(dataDir, "profiles", alias + ".json"),
+      JSON.stringify({ version: 1, allowedSites: [alias] }));
+    assert.deepEqual(loadProfile(alias).allowedSites, [alias]);
+  }
+  for (const alias of invalid) {
+    assert.throws(() => loadProfile(alias), /single file name/);
+  }
+});
+
 test("loadProfile reads and trims a stored profile", () => {
   assert.deepEqual(loadProfile("work"), {
     alias: "work",

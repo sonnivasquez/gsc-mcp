@@ -34,4 +34,5 @@ export declare function getInstanceAlias(): string | null;
  */
 export declare function isInstanceAllowAll(): boolean;
 export declare function isPageUrlAllowedByAllowlist(pageUrl: string, allowlist: string[]): boolean;
+export declare function isInspectionUrlForProperty(pageUrl: string, siteUrl: string): boolean;
 export declare function assertSiteAllowed(siteUrl: string): void;

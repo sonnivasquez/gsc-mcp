@@ -16,7 +16,7 @@ export type RegistryLatestResult = {
 export declare function isStableVersion(value: unknown): value is string;
 /** Strict numeric semver core, or null when the string is not a version. */
 export declare function parseSemver(version: string): [number, number, number] | null;
-/** Numeric semver comparison, or null when either side is unparseable. */
+/** SemVer precedence including pre-release identifiers. Ignore build metadata. */
 export declare function compareSemver(a: string, b: string): -1 | 0 | 1 | null;
 /** Stable safe classification for a registry transport failure. */
 export declare function classifyRegistryError(err: unknown): "timeout" | "network_error";

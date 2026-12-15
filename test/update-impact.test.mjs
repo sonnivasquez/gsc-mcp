@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 
 const ui = await import("../dist/tools/update-impact.js");
@@ -13,6 +16,44 @@ const provider = {
   describe: () => ({ mode: "oauth", scopeTier: "readonly" }),
   getAccessToken: async () => "tok",
 };
+
+test("official incident history uses Pacific rollout windows and excludes outages and preannouncements", async () => {
+  const core = {
+    service_name: "Ranking", external_desc: "March 2024 core update",
+    uri: "incidents/testCore", begin: "2024-03-06T01:00:00Z", end: "2024-04-20T05:00:00Z",
+  };
+  const history = [
+    core,
+    { ...core, service_name: "Serving", external_desc: "Serving issue" },
+    { ...core, external_desc: "March spam update", end: undefined,
+      updates: [{ text: "Preannounced the March spam update. It is scheduled to be released later." }] },
+    { ...core, external_desc: "Ranking outage" },
+  ];
+  let url;
+  const out = await ui.checkUpdateImpact({ siteUrl: SITE, ...WINDOW }, {
+    dropEngine: dropStub([]), useCache: false,
+    feedFetch: async (endpoint) => {
+      url = endpoint;
+      return { status: 200, text: JSON.stringify(history) };
+    },
+  });
+  assert.equal(url, "https://status.search.google.com/incidents.json");
+  assert.equal(out.data.feed.source, "live");
+  assert.equal(out.data.overlapsTotal, 1);
+  const [entry] = out.data.overlaps;
+  assert.deepEqual([entry.startDate, entry.endDate, entry.overlapDays], ["2024-03-05", "2024-04-19", 27]);
+  assert.equal(entry.url, "https://status.search.google.com/incidents/testCore");
+});
+
+test("failed or malformed feed responses cannot be presented as a live zero", async () => {
+  for (const response of [{ status: 503, text: "<html>busy</html>" }, { status: 200, text: "<html>busy</html>" }, {status: 200, text: "[{}]"}]) {
+    const out = await ui.checkUpdateImpact({ siteUrl: SITE, ...WINDOW }, {
+      dropEngine: dropStub([]), useCache: false, feedFetch: async () => response,
+    });
+    assert.equal(out.data.feed.source, "snapshot");
+    assert.ok(out.meta.warnings.some(w => w.code === "FEED_FALLBACK"));
+  }
+});
 
 function rss(items) {
   return (
@@ -42,6 +83,23 @@ const OLD_ITEM = item(
   "Wed, 04 Oct 2023 12:00:00 GMT"
 );
 
+test("omitting dates uses the same 28 Pacific days for Google and the dashboard", async () => {
+  const requests = [];
+  const result = await ui.checkUpdateImpact({ siteUrl: SITE }, {
+    provider, allowlist: [SITE], useCache: false,
+    fetchImpl: async (_, init) => {
+      requests.push(JSON.parse(init.body));
+      return Response.json({ rows: [] });
+    },
+    feedFetch: async () => ({ status: 200, text: rss([OLD_ITEM]) }),
+  });
+  assert.equal(result.status, "ok");
+  assert.equal(requests.length, 2);
+  const { startDate, endDate } = result.data.dropWindow;
+  assert.deepEqual([requests[0].startDate, requests[0].endDate], [startDate, endDate]);
+  assert.equal(Date.parse(endDate) - Date.parse(startDate), 27 * 86400000);
+});
+
 function dropStub(calls, drops = [{ key: "https://example.com/a" }]) {
   return async (input, toolDeps) => {
     calls.push({ input, toolDeps });
@@ -58,6 +116,20 @@ function gscFetch(rows) {
   return async () =>
     new Response(JSON.stringify({ rows }), { status: 200 });
 }
+
+test("a missing key is counted separately from an observed drop above the threshold", async () => {
+  const result = await ui.checkUpdateImpact({ siteUrl: SITE, ...WINDOW, minAbsLoss: 100 }, {
+    provider, allowlist: [SITE], useCache: false,
+    fetchImpl: async (_, init) => {
+      const current = JSON.parse(init.body).startDate === WINDOW.startDate;
+      return Response.json({ rows: current ? [] : [{ keys: ["/absent"], clicks: 6, impressions: 60, ctr: 0.1, position: 7 }] });
+    },
+    feedFetch: async () => ({ status: 200, text: rss([CORE_ITEM]) }),
+  });
+  assert.equal(result.data.dropsAnalyzed, 1);
+  assert.equal(result.data.observedDrops, 0);
+  assert.equal(result.data.notObservedInCurrent, 1);
+});
 
 test("reports overlaps with coincidence language, confidence and links", async () => {
   const calls = [];
@@ -151,6 +223,34 @@ test("honest empty state when nothing overlaps the window", async () => {
   assert.equal(env.data.overlapsTotal, 0);
   assert.ok(env.meta.warnings.some((w) => w.code === "NO_OVERLAP"));
   assert.ok(env.data.disclaimer.length > 0);
+});
+
+test("a failed feed may reuse only a fresh, structurally valid cache", async () => {
+  const cacheDir = mkdtempSync(join(tmpdir(), "gsc-feed-"));
+  const input = { siteUrl: SITE, ...WINDOW };
+  const load = feedFetch => ui.checkUpdateImpact(input, { cacheDir, dropEngine: dropStub([]), feedFetch });
+  const unavailable = () => load(async () => { throw new Error("offline"); });
+  try {
+    const live = await load(async () => ({ status: 200, text: rss([CORE_ITEM]) }));
+    const cached = await unavailable();
+    assert.equal(live.meta.cacheHit, false);
+    assert.equal(cached.meta.cacheHit, true);
+    assert.equal(cached.data.feed.source, "cache");
+    assert.deepEqual(cached.data.overlaps, live.data.overlaps);
+    const item = ui.CURATED_UPDATES[1];
+    for (const [offset, items] of [
+      [0, [null]], [0, [{ ...item, startDate: "2024-02-31" }]],
+      [0, [{ ...item, endDate: "2024-01-01" }]], [0, [{ ...item, url: "bad" }]],
+      [-ui.UPDATE_FEED_CACHE_TTL_MS - 5000, [item]], [60000, [item]],
+    ]) {
+      const fetchedAt = new Date(Date.now() + offset).toISOString();
+      writeFileSync(join(cacheDir, ui.UPDATE_FEED_CACHE_FILE), JSON.stringify({ fetchedAt, items }));
+      const fallback = await unavailable();
+      assert.equal(fallback.data?.feed.source, "snapshot");
+    }
+  } finally {
+    rmSync(cacheDir, { recursive: true, force: true });
+  }
 });
 
 test("feed failure falls back to the curated snapshot", async () => {

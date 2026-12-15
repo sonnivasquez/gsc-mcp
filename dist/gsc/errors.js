@@ -5,6 +5,7 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.GscError = void 0;
 exports.propertyNotAllowed = propertyNotAllowed;
+exports.forbiddenError = forbiddenError;
 exports.throwForResponse = throwForResponse;
 exports.throwForTransport = throwForTransport;
 class GscError extends Error {
@@ -17,83 +18,108 @@ class GscError extends Error {
         this.name = "GscError";
         this.code = code;
         this.retryable = opts.retryable ?? false;
-        this.suggestedAction = opts.suggestedAction;
+        this.suggestedAction = opts.suggestedAction ?? DEFAULT_ACTION[code];
         this.retryAfterMs = opts.retryAfterMs;
     }
 }
 exports.GscError = GscError;
+const DEFAULT_ACTION = {
+    INVALID_ARGUMENT: "correct the inputs before retrying",
+    UPSTREAM_SCHEMA_CHANGED: "check the response format and client version before retrying",
+    UPSTREAM_TIMEOUT: "retry later with a smaller request",
+    INSUFFICIENT_DATA: "review the period, filters and available observations",
+    REQUEST_BUDGET_EXCEEDED: "narrow the scope before retrying",
+    UPSTREAM_ERROR: "review the request and service status before retrying",
+};
 // allowlist decisions surface with the same envelope as provider denials.
 function propertyNotAllowed(siteUrl, count) {
     return new GscError("PROPERTY_NOT_ALLOWED", `"${siteUrl}" is not in this instance's allowlist (${count} properties). Change the instance profile explicitly.`, { suggestedAction: "serve with a profile that includes the property, or add it to GSC_SITE_URLS" });
 }
-function summarizeDetail(detail) {
+// Inspect only the fields used for classification. Provider text stays local.
+function errorSignals(detail) {
     if (typeof detail === "string")
-        return detail.slice(0, 300);
-    try {
-        return JSON.stringify(detail).slice(0, 300);
+        return detail.slice(0, 500);
+    if (typeof detail !== "object" || detail === null)
+        return "";
+    const nested = "error" in detail ? detail.error : detail;
+    if (!nested || typeof nested !== "object")
+        return "";
+    const error = nested;
+    const signals = [error.status, error.message, error.reason];
+    for (const list of [error.errors, error.details]) {
+        if (Array.isArray(list)) {
+            for (const item of list.slice(0, 8))
+                signals.push(item?.reason);
+        }
     }
-    catch {
-        return "unparseable provider error";
-    }
+    return signals.map((value) => typeof value === "string" ? value.slice(0, 500) : "").join(" ");
 }
 function parseRetryAfterMs(value) {
-    if (value === null)
+    if (!value?.trim())
         return undefined;
     const seconds = Number(value);
-    if (Number.isFinite(seconds) && seconds >= 0)
-        return seconds * 1000;
+    if (Number.isFinite(seconds))
+        return seconds >= 0 && Number.isFinite(seconds * 1000) ? seconds * 1000 : undefined;
     const date = Date.parse(value);
     if (!Number.isNaN(date))
         return Math.max(0, date - Date.now());
     return undefined;
 }
+// A generic permission failure alone does not identify an OAuth scope error.
+function forbiddenError(detail, reason = "", retryAfterMs) {
+    const signals = `${reason} ${errorSignals(detail)}`.toLowerCase();
+    if (/quota|rate.?limit|resource_exhausted/.test(signals)) {
+        return new GscError("QUOTA_EXCEEDED", "Google quota exceeded.", {
+            retryAfterMs, retryable: true, suggestedAction: "reduce load and retry later",
+        });
+    }
+    if (/access_token_scope_insufficient|insufficient authentication scopes/.test(signals)) {
+        return new GscError("MISSING_SCOPE", "The Google session lacks a required scope.", {
+            suggestedAction: "check the configured access mode and authorize the required scopes",
+        });
+    }
+    if (/accessnotconfigured|service_disabled|api.*not enabled/.test(signals)) {
+        return new GscError("API_DISABLED", "The Search Console API is unavailable for this project.", {
+            suggestedAction: "check that the Search Console API is enabled for this Google Cloud project",
+        });
+    }
+    return new GscError("PROPERTY_PERMISSION_DENIED", "Google denied access to this resource.", {
+        suggestedAction: "check account and property permissions",
+    });
+}
 // Maps an HTTP response to the error it means. Never returns: always throws.
 function throwForResponse(status, reason, detail, headers) {
-    const summary = summarizeDetail(detail);
-    const lowered = `${reason} ${summary}`.toLowerCase();
+    const retryAfterMs = parseRetryAfterMs(headers.get("retry-after"));
     if (status === 400) {
-        throw new GscError("INVALID_ARGUMENT", summary, { suggestedAction: "correct parameters and retry" });
+        throw new GscError("INVALID_ARGUMENT", "Google rejected one or more request parameters.", { suggestedAction: "correct parameters and retry" });
     }
     if (status === 401) {
         throw new GscError("AUTH_EXPIRED", "Google rejected the credentials.", {
             suggestedAction: "run `gsc auth login` in a terminal",
         });
     }
-    if (status === 403) {
-        if (lowered.includes("quota") || lowered.includes("ratelimit") || lowered.includes("rate limit")) {
-            throw new GscError("QUOTA_EXCEEDED", summary, {
-                retryable: true,
-                suggestedAction: "reduce load and retry later",
-            });
-        }
-        if (lowered.includes("accessnotconfigured") || lowered.includes("api") && lowered.includes("not enabled")) {
-            throw new GscError("API_DISABLED", summary, {
-                suggestedAction: "enable the Search Console API on the project's Google Cloud project",
-            });
-        }
-        throw new GscError("PROPERTY_PERMISSION_DENIED", summary, {
-            suggestedAction: "check account and property permissions",
-        });
-    }
+    if (status === 403)
+        throw forbiddenError(detail, reason, retryAfterMs);
     if (status === 404) {
-        throw new GscError("PROPERTY_PERMISSION_DENIED", summary || "not found", {
+        throw new GscError("PROPERTY_PERMISSION_DENIED", "The requested property or resource was not found.", {
             suggestedAction: "check the exact GSC property identifier",
         });
     }
     if (status === 429) {
-        throw new GscError("RATE_LIMITED", summary || "rate limited", {
+        throw new GscError("RATE_LIMITED", "Google rate limited this request.", {
             retryable: true,
-            retryAfterMs: parseRetryAfterMs(headers.get("retry-after")),
+            retryAfterMs,
             suggestedAction: "reduce load and retry",
         });
     }
     if (status >= 500) {
         throw new GscError("UPSTREAM_ERROR", `Google answered ${status}`, {
+            retryAfterMs,
             retryable: true,
             suggestedAction: "retry in a controlled way",
         });
     }
-    throw new GscError("UPSTREAM_ERROR", `unexpected status ${status}: ${summary}`, {
+    throw new GscError("UPSTREAM_ERROR", `unexpected status ${status}`, {
         suggestedAction: "retry later",
     });
 }
@@ -101,13 +127,12 @@ function throwForTransport(err) {
     if (err instanceof GscError)
         throw err;
     const name = err instanceof Error ? err.name : "";
-    const message = err instanceof Error ? err.message : String(err);
     if (name === "AbortError") {
         throw new GscError("CANCELLED", "the request was cancelled", {
             suggestedAction: "do not resume automatically",
         });
     }
-    throw new GscError("UPSTREAM_TIMEOUT", message || "no response from Google", {
+    throw new GscError("UPSTREAM_TIMEOUT", "No response from Google.", {
         retryable: true,
         suggestedAction: "retry in a controlled way",
     });

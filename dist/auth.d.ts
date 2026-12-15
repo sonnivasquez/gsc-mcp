@@ -8,4 +8,5 @@ export declare function getConfig(): {
     siteUrls: string[];
 };
 export declare function resolveSiteUrl(siteUrlOverride?: string): string;
+export declare function getSessionOAuthClient(): Promise<import("google-auth-library").OAuth2Client>;
 export declare function getSearchConsoleClient(): Promise<searchconsole_v1.Searchconsole>;

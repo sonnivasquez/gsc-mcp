@@ -1,6 +1,7 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.comparePeriods = comparePeriods;
+exports.addPositionWeight = addPositionWeight;
 exports.sumTotals = sumTotals;
 function pct(current, baseline) {
     if (baseline <= 0)
@@ -23,8 +24,8 @@ function comparePair(key, current, baseline) {
             deltaImpressionsPct: impressions.value,
             ...(impressions.zeroBaseline ? { deltaImpressionsPctReason: "ZERO_BASELINE" } : {}),
             deltaCtrPp: 100 * (current.ctr - baseline.ctr),
-            deltaPosition: current.position - baseline.position,
-            positionImprovement: baseline.position - current.position,
+            deltaPosition: current.position === null || baseline.position === null ? null : current.position - baseline.position,
+            positionImprovement: current.position === null || baseline.position === null ? null : baseline.position - current.position,
         };
     }
     const empty = {
@@ -73,13 +74,24 @@ function comparePeriods(currentRows, baselineRows, orderBy = "deltaClicks", dire
     }
     const dir = direction === "asc" ? 1 : -1;
     compared.sort((a, b) => {
-        const av = a[orderBy] ?? Number.POSITIVE_INFINITY;
-        const bv = b[orderBy] ?? Number.POSITIVE_INFINITY;
-        if (av !== bv)
+        const av = a[orderBy];
+        const bv = b[orderBy];
+        if (av !== bv) {
+            if (av === null)
+                return 1;
+            if (bv === null)
+                return -1;
             return (av - bv) * dir;
-        return a.key < b.key ? -1 : 1;
+        }
+        return a.key === b.key ? 0 : a.key < b.key ? -1 : 1;
     });
     return { compared, notObservedInCurrent, notObservedInBaseline };
+}
+// A positive number of impressions without a position makes the average unknown.
+function addPositionWeight(weight, row) {
+    if (weight === null || row.impressions === 0)
+        return weight;
+    return row.position == null ? null : weight + row.position * row.impressions;
 }
 // Totals come from sums, never from averaging ratios: CTR is sum(clicks) /
 // sum(impressions), position is impression-weighted. Null denominator → null.
@@ -87,19 +99,15 @@ function sumTotals(rows) {
     let clicks = 0;
     let impressions = 0;
     let posWeight = 0;
-    let ranked = true;
     for (const r of rows) {
         clicks += r.clicks;
         impressions += r.impressions;
-        if (r.position === undefined)
-            ranked = false;
-        else
-            posWeight += r.position * r.impressions;
+        posWeight = addPositionWeight(posWeight, r);
     }
     return {
         clicks,
         impressions,
         ctr: impressions > 0 ? clicks / impressions : null,
-        position: ranked && impressions > 0 ? posWeight / impressions : null,
+        position: impressions > 0 && posWeight !== null ? posWeight / impressions : null,
     };
 }

@@ -8,6 +8,9 @@ export interface IndexingClientLike {
         }) => Promise<{
             data: {
                 urlNotificationMetadata?: {
+                    latestRemove?: {
+                        notifyTime?: string | null;
+                    } | null;
                     latestUpdate?: {
                         notifyTime?: string | null;
                     } | null;

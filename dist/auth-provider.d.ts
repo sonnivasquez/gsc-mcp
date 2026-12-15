@@ -4,13 +4,16 @@ export interface AuthDescription {
 }
 export interface AuthProvider {
     describe(): AuthDescription;
-    getAccessToken(): Promise<string>;
+    getAccessToken(onRenewal?: () => void): Promise<string>;
 }
+export declare function tokenForRequest(provider: AuthProvider, timeoutMs?: number, onRenewal?: () => void): Promise<string>;
 export declare class OAuthTokenProvider implements AuthProvider {
     describe(): AuthDescription;
-    getAccessToken(): Promise<string>;
+    getAccessToken(onRenewal?: () => void): Promise<string>;
 }
+export declare function serviceAccountClient(keyFile: string, scopes: string[]): Promise<import("google-auth-library").JWT>;
 export declare class ServiceAccountProvider implements AuthProvider {
+    private account?;
     describe(): AuthDescription;
     getAccessToken(): Promise<string>;
 }
@@ -33,6 +36,7 @@ export interface SitesListEntry {
     permissionLevel: string;
 }
 export interface SitesListSnapshot {
+    denial?: string;
     status: number;
     /** Raw siteEntry array length, exactly as Google returned it. */
     sites: number;

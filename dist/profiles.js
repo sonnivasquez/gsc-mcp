@@ -45,6 +45,7 @@ exports.getInstanceAllowlist = getInstanceAllowlist;
 exports.getInstanceAlias = getInstanceAlias;
 exports.isInstanceAllowAll = isInstanceAllowAll;
 exports.isPageUrlAllowedByAllowlist = isPageUrlAllowedByAllowlist;
+exports.isInspectionUrlForProperty = isInspectionUrlForProperty;
 exports.assertSiteAllowed = assertSiteAllowed;
 const fs = __importStar(require("node:fs"));
 const os = __importStar(require("node:os"));
@@ -65,6 +66,10 @@ function dataDir() {
     return process.env.GSC_DATA_DIR ?? path.join(os.homedir(), ".gsc-mcp");
 }
 function profilePath(alias) {
+    if (!alias.trim() || alias === "." || alias === ".." || /[\\/\0]/.test(alias) ||
+        (process.platform === "win32" && alias.includes(":"))) {
+        throw new Error("A profile alias must be a single file name.");
+    }
     return path.join(dataDir(), "profiles", `${alias}.json`);
 }
 function isStringList(value) {
@@ -240,6 +245,11 @@ function getInstanceAlias() {
 function isInstanceAllowAll() {
     return isAllowAllAllowlist(instanceAllowlist);
 }
+function matchesPrefix(url, prefix) {
+    if (!url.startsWith(prefix))
+        return false;
+    return /[/?#]$/.test(prefix) || url.length === prefix.length || /[/?#]/.test(url[prefix.length]);
+}
 // Page allowlist matcher for the image audit. sc-domain:d matches the page
 // host itself or any subdomain (case-insensitive); http(s) entries match by
 // exact-string prefix of the full page URL with an origin boundary: the next
@@ -252,6 +262,8 @@ function isPageUrlAllowedByAllowlist(pageUrl, allowlist) {
     try {
         parsed = new URL(pageUrl);
         if (parsed.protocol !== "http:" && parsed.protocol !== "https:")
+            return false;
+        if (parsed.username || parsed.password)
             return false;
     }
     catch {
@@ -270,20 +282,21 @@ function isPageUrlAllowedByAllowlist(pageUrl, allowlist) {
             if (host === domain || host.endsWith(`.${domain}`))
                 return true;
         }
-        else if (pageUrl.startsWith(entry)) {
-            // Entries that already end at a boundary (e.g. `https://example.com/`)
-            // keep plain prefix semantics; otherwise require the next character
-            // to be `/`, `?`, `#`, or end-of-string.
-            const last = entry.slice(-1);
-            if (last === "/" || last === "?" || last === "#")
+        else if (matchesPrefix(pageUrl, entry) && URL.canParse(entry)) {
+            // Keep the exact property boundary and check the URL the client will actually send.
+            if (matchesPrefix(parsed.href, new URL(entry).href))
                 return true;
-            const next = pageUrl.slice(entry.length);
-            if (next === "" || next.startsWith("/") || next.startsWith("?") || next.startsWith("#")) {
-                return true;
-            }
         }
     }
     return false;
+}
+// Inspection uses one selected property even on an allow-all instance.
+// Normalize only for comparison. Send the original URL to Search Console.
+function isInspectionUrlForProperty(pageUrl, siteUrl) {
+    if (!(0, properties_js_1.isPropertyIdentifier)(siteUrl) || !URL.canParse(pageUrl))
+        return false;
+    const property = siteUrl.startsWith("sc-domain:") ? siteUrl : new URL(siteUrl).href;
+    return isPageUrlAllowedByAllowlist(new URL(pageUrl).href, [property]);
 }
 // before any Google request. Uninitialized (null) means unenforced.
 // The explicit allow-all sentinel (`["all"]`) allows every property,

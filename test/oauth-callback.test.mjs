@@ -92,6 +92,25 @@ test("default callback window is ten minutes", () => {
   assert.equal(oauth.OAUTH_CALLBACK_TIMEOUT_MS, 600000);
 });
 
+test("only the matching state may complete a browser login or report a denial", async () => {
+  const listener = oauth.createLocalCallbackListener(0, {
+    host: LOOPBACK, timeoutMs: 5000, expectedState: "this-login",
+  });
+  const port = await listener.ready;
+  for (const path of [
+    "/?code=unused", "/?state=previous-login&error=access_denied",
+    "/?state=this-login&state=other&code=unused", "/other?state=this-login&code=unused",
+  ]) {
+    const response = await fetchCallback(port, path);
+    assert.equal(response.status, 400);
+    assert.equal(response.headers["cache-control"], "no-store");
+    assert.doesNotMatch(response.body, /this-login|previous-login|unused/);
+  }
+  const valid = await fetchCallback(port, "/?code=confirmed&state=this-login");
+  assert.equal(valid.status, 200);
+  assert.equal(await listener.code, "confirmed");
+});
+
 test("loopback success renders English confirmation without echoing the code", async () => {
   const sentinel = "loopback-sentinel-code-9f8a1c-en";
   const listener = oauth.createLocalCallbackListener(0, { host: LOOPBACK, timeoutMs: 5000 });

@@ -11,6 +11,9 @@ function cleanMessage(err) {
 }
 function ok(data, provenance, opts = {}) {
     const warnings = [...(opts.warnings ?? [])];
+    if (opts.coverage?.apiPaginationComplete === false && !warnings.some((w) => w.code === "SOURCE_LIMIT")) {
+        warnings.push({ code: "SOURCE_LIMIT", message: "The retrieval limit was reached. More rows may exist." });
+    }
     const envelope = {
         schemaVersion: "1.0",
         status: warnings.some((w) => w.code === "PARTIAL") ? "partial" : "ok",
@@ -21,8 +24,9 @@ function ok(data, provenance, opts = {}) {
             coverage: opts.coverage,
             sources: opts.sources,
             googleDataAttempts: opts.attempts ?? 0,
-            oauthAttempts: 0,
-            cacheHit: false,
+            oauthAttempts: opts.oauthAttempts ?? 0,
+            cacheHit: opts.cacheHit ?? false,
+            ...(warnings.some(w => w.code === "SECTION_UNAVAILABLE" || w.code === "CATEGORY_UNAVAILABLE") && { incomplete: true }),
             datasetId: opts.datasetId,
             datasetExpiresAt: opts.datasetExpiresAt,
             warnings,
@@ -45,10 +49,10 @@ function ok(data, provenance, opts = {}) {
     }
     return envelope;
 }
-function fail(err, opts = {}) {
+function fail(err, attempts = 0, oauthAttempts = 0) {
     const block = err instanceof errors_js_1.GscError
         ? { code: err.code, message: cleanMessage(err), retryable: err.retryable, suggestedAction: err.suggestedAction }
-        : { code: "UPSTREAM_ERROR", message: String(err), retryable: false, suggestedAction: undefined };
+        : { code: "UPSTREAM_ERROR", message: "The operation could not be completed.", retryable: false, suggestedAction: undefined };
     return {
         schemaVersion: "1.0",
         status: "error",
@@ -56,8 +60,8 @@ function fail(err, opts = {}) {
         meta: {
             requestId: (0, node_crypto_1.randomUUID)(),
             provenance: { source: "google_search_console", fetchedAt: null, servedAt: new Date().toISOString() },
-            googleDataAttempts: opts.attempts ?? 0,
-            oauthAttempts: 0,
+            googleDataAttempts: typeof attempts === "number" ? attempts : attempts.attempts ?? 0,
+            oauthAttempts,
             cacheHit: false,
             warnings: [],
         },

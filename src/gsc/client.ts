@@ -1,8 +1,9 @@
 import { isPlatformProperty } from "../setup/properties.js";
 import { z } from "zod";
 import { withAbort } from "../fetch-guard.js";
+import { tokenForRequest } from "../auth-provider.js";
 import type { AuthProvider, SitesListEntry } from "../auth-provider.js";
-import { isAllowAllAllowlist } from "../profiles.js";
+import { isAllowAllAllowlist, isInspectionUrlForProperty } from "../profiles.js";
 import { RequestBudget } from "./budget.js";
 import { assertSearchAnalyticsRules, hasAveragePosition, type AnalyticsFilterList, type AnalyticsScope } from "./analytics-rules.js";
 import { GscError, propertyNotAllowed, throwForResponse, throwForTransport } from "./errors.js";
@@ -30,12 +31,12 @@ export interface AnalyticsQuery {
   aggregationType?: string;
 }
 
-export interface AnalyticsRow {
+export interface AnalyticsRow<Position extends number | null = number> {
   keys: string[];
   clicks: number;
   impressions: number;
   ctr: number;
-  position: number;
+  position: Position;
 }
 
 // AI, Discover and Google News omit position. Ranking analyses require it.
@@ -47,6 +48,12 @@ export interface QueryResult<Row extends PerformanceRow = AnalyticsRow> {
   upstreamAggregationType?: string;
   metadata?: { first_incomplete_date?: string; first_incomplete_hour?: string };
 }
+
+// Composed analyses represent a missing ranking explicitly. Raw analytics
+// rows continue to omit the field for reports that have no average position.
+export type ObservedRow = AnalyticsRow<number | null>;
+export type ObservedResult = Omit<QueryResult, "rows"> & { rows: ObservedRow[] };
+export type PositionlessSearch = { searchType: "discover" | "googleNews" } | { scope: "generativeAi" };
 
 export type SiteEntry = SitesListEntry;
 
@@ -64,12 +71,15 @@ const MAX_PAGE = 25_000;
 
 // Provider responses are parsed once, here, with zod. Parse failures carry
 // field paths only — never received values, which may hold user queries.
+// Accept actual numbers and the numeric strings returned by some Google
+// endpoints. Coercing null, booleans or blank strings invents observations.
+const metric = z.union([z.number(), z.string().trim().min(1).pipe(z.coerce.number())]);
 const AnalyticsRowSchema = z.object({
   keys: z.array(z.string()).default([]),
-  clicks: z.coerce.number(),
-  impressions: z.coerce.number(),
-  ctr: z.coerce.number(),
-  position: z.coerce.number(),
+  clicks: metric,
+  impressions: metric,
+  ctr: metric,
+  position: metric,
 });
 
 const SearchAnalyticsResponse = z.object({
@@ -82,10 +92,29 @@ const UnrankedAnalyticsResponse = SearchAnalyticsResponse.extend({
   rows: z.array(AnalyticsRowSchema.omit({ position: true })).default([]),
 });
 
+// Keep the complete inspection payload, including future Google fields.
+const InspectionResponse = z.looseObject({ inspectionResult: z.looseObject({}) });
+
+const resourceId = z.string().refine(value => value.trim().length > 0);
+
+// Legacy calls allow omitted fields. Explicit malformed metrics must never
+// be coerced to zero, and unranked responses omit the position altogether.
+const legacyRow = AnalyticsRowSchema.partial();
+const legacyRanked = z.object({ rows: z.array(legacyRow).default([]) });
+const legacyUnranked = z.object({ rows: z.array(legacyRow.omit({ position: true })).default([]) });
+
+export function parseLegacyAnalytics(body: unknown, ranked: boolean): PerformanceRow[] {
+  const { rows } = parseOrThrow(ranked ? legacyRanked : legacyUnranked, body, "searchAnalytics.query");
+  return rows.map(row => ({
+    keys: row.keys ?? [], clicks: row.clicks ?? 0, impressions: row.impressions ?? 0, ctr: row.ctr ?? 0,
+    ...(ranked ? { position: "position" in row && typeof row.position === "number" ? row.position : 0 } : {}),
+  }));
+}
+
 const SitesResponse = z.object({
   siteEntry: z
     .array(z.object({
-      siteUrl: z.string().default(""),
+      siteUrl: resourceId,
       permissionLevel: z.string().default(""),
       platformProperty: z.object({ platform: z.string(), handle: z.string().optional() }).optional(),
     }))
@@ -96,10 +125,10 @@ const SitemapsResponse = z.object({
   sitemap: z
     .array(
       z.object({
-        path: z.string().default(""),
+        path: resourceId,
         lastSubmitted: z.string().optional(),
-        warnings: z.coerce.number().default(0),
-        errors: z.coerce.number().default(0),
+        warnings: metric.default(0),
+        errors: metric.default(0),
       })
     )
     .default([]),
@@ -108,18 +137,8 @@ const SitemapsResponse = z.object({
 function parseOrThrow<S extends z.ZodTypeAny>(schema: S, body: unknown, op: string): z.output<S> {
   const parsed = schema.safeParse(body);
   if (parsed.success) return parsed.data;
-  const paths = parsed.error.issues.map((i) => i.path.join(".")).join(", ");
+  const paths = parsed.error.issues.slice(0, 8).map((i) => i.path.join(".")).join(", ");
   throw new GscError("UPSTREAM_SCHEMA_CHANGED", `${op} response shape changed (fields: ${paths || "root"})`);
-}
-
-function errorDetail(body: unknown): string {
-  if (typeof body === "object" && body !== null && "error" in body) {
-    const nested = body.error;
-    if (typeof nested === "object" && nested !== null && "message" in nested && typeof nested.message === "string") {
-      return nested.message.slice(0, 300);
-    }
-  }
-  return "provider error";
 }
 
 // The AuthProvider surfaces plain Errors with a CODE prefix; the envelope
@@ -132,7 +151,7 @@ function authFailure(err: unknown): never {
     });
   }
   const expired = message.startsWith("REAUTH_REQUIRED");
-  throw new GscError(expired ? "AUTH_EXPIRED" : "AUTH_REQUIRED", message, {
+  throw new GscError(expired ? "AUTH_EXPIRED" : "AUTH_REQUIRED", "No usable Google session.", {
     suggestedAction: "run `gsc auth login` in a terminal",
   });
 }
@@ -195,6 +214,7 @@ export class FetchGscDataSource {
       return await this.fetchImpl(path, {
         ...init,
         headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", ...(init.headers ?? {}) },
+        redirect: "error",
         signal,
       });
     } catch (err) {
@@ -204,14 +224,15 @@ export class FetchGscDataSource {
 
   private async call(path: string, init: RequestInit, op: string): Promise<unknown> {
     if (this.deadline !== undefined && Date.now() >= this.deadline) throw new GscError("REQUEST_BUDGET_EXCEEDED", "call deadline reached");
+    this.budget.assertAvailable();
+    if (this.signal?.aborted) throw new GscError("CANCELLED", "operation aborted");
     let token: string;
     try {
-      token = this.signal
-        ? await withAbort(this.provider.getAccessToken(), this.signal)
-        : await this.provider.getAccessToken();
+      const timeout = this.deadline === undefined ? this.timeoutMs : Math.min(this.timeoutMs ?? 15000, this.deadline - Date.now());
+      token = await withAbort(tokenForRequest(this.provider, timeout, () => this.budget.recordRenewal()), this.signal);
     } catch (err) {
+      if (err instanceof GscError && ["UPSTREAM_TIMEOUT", "CANCELLED", "REQUEST_BUDGET_EXCEEDED"].includes(err.code)) throw err;
       authFailure(err);
-      throw new GscError("AUTH_REQUIRED", "unreachable");
     }
     return this.budget.run(async (_attempt, signal) => {
       this.dataAttempts++;
@@ -223,7 +244,7 @@ export class FetchGscDataSource {
         body = null;
       }
       if (!response.ok) {
-        throwForResponse(response.status, response.statusText, errorDetail(body), response.headers);
+        throwForResponse(response.status, response.statusText, body, response.headers);
       }
       if (body === null) {
         throw new GscError("UPSTREAM_SCHEMA_CHANGED", `${op} returned no JSON body`);
@@ -255,7 +276,7 @@ export class FetchGscDataSource {
 
   private async fetchAnalytics<Row extends PerformanceRow>(
     siteUrl: string, q: AnalyticsQuery,
-    schema: z.ZodType<Pick<QueryResult<Row>, "rows" | "metadata"> & { responseAggregationType?: string }, z.ZodTypeDef, unknown>,
+    schema: z.ZodType<Pick<QueryResult<Row>, "rows" | "metadata"> & { responseAggregationType?: string }>,
   ): Promise<QueryResult<Row>> {
     this.checkSite(siteUrl);
     assertSearchAnalyticsRules(q);
@@ -271,12 +292,21 @@ export class FetchGscDataSource {
       : undefined;
     const pageSize = Math.min(q.rowLimit ?? MAX_PAGE, MAX_PAGE);
     const maxFetch = q.maxFetchRows ?? 5_000;
+    if (!Number.isInteger(pageSize) || pageSize < 1) {
+      throw new GscError("INVALID_ARGUMENT", "rowLimit must be a positive integer");
+    }
+    if (!Number.isInteger(maxFetch) || maxFetch < 1 || maxFetch > 50_000) {
+      throw new GscError("INVALID_ARGUMENT", "maxFetchRows must be an integer between 1 and 50000");
+    }
     const rows: Row[] = [];
     let startRow = 0;
     let pagesFetched = 0;
     let upstreamAggregationType: string | undefined;
     let metadata: QueryResult["metadata"];
     for (;;) {
+      // A single extra row distinguishes a short page ending exactly at the
+      // cap from a truncated result. Never store more than the requested cap.
+      const requested = Math.min(pageSize, maxFetch - rows.length + 1);
       const body = await this.call(
         `${WEBMASTERS}/${encodeURIComponent(siteUrl)}/searchAnalytics/query`,
         {
@@ -290,7 +320,7 @@ export class FetchGscDataSource {
             scope: q.scope,
             ...(q.aggregationType ? { aggregationType: q.aggregationType } : {}),
             dataState: q.dataState ?? "final",
-            rowLimit: pageSize,
+            rowLimit: requested,
             startRow,
           }),
         },
@@ -298,6 +328,9 @@ export class FetchGscDataSource {
       );
       const parsed = parseOrThrow(schema, body, "searchAnalytics.query");
       const page = parsed.rows;
+      if (q.dimensions.length && page.some(row => row.keys.length !== q.dimensions.length || row.keys.some(key => !key.trim()))) {
+        throw new GscError("UPSTREAM_SCHEMA_CHANGED", "searchAnalytics.query response has invalid dimension keys.");
+      }
       upstreamAggregationType = parsed.responseAggregationType ?? upstreamAggregationType;
       if (parsed.metadata) {
         metadata ??= {};
@@ -310,15 +343,18 @@ export class FetchGscDataSource {
       const room = maxFetch - rows.length;
       if (room <= 0) return { rows, pagesFetched, truncated: true, upstreamAggregationType, metadata };
       rows.push(...page.slice(0, room));
-      if (page.length < pageSize) return { rows, pagesFetched, truncated: page.length > room, upstreamAggregationType, metadata };
+      if (page.length < requested) return { rows, pagesFetched, truncated: page.length > room, upstreamAggregationType, metadata };
       if (rows.length >= maxFetch) return { rows, pagesFetched, truncated: true, upstreamAggregationType, metadata };
-      startRow += pageSize;
+      startRow += requested;
     }
   }
 
   async inspectUrl(siteUrl: string, inspectionUrl: string, languageCode?: string): Promise<unknown> {
     this.checkWebsite(siteUrl);
-    return this.call(
+    if (!isInspectionUrlForProperty(inspectionUrl, siteUrl)) {
+      throw new GscError("INVALID_ARGUMENT", "Inspection requires an HTTP(S) URL within the selected property.");
+    }
+    const result = await this.call(
       INSPECTION,
       {
         method: "POST",
@@ -326,6 +362,7 @@ export class FetchGscDataSource {
       },
       "urlInspection.index.inspect"
     );
+    return parseOrThrow(InspectionResponse, result, "urlInspection.index.inspect");
   }
 
   async listSitemaps(siteUrl: string): Promise<SitemapEntry[]> {

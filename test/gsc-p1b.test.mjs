@@ -203,15 +203,19 @@ test("T20 schedules first unique sites in input order with at most three active 
     { sites, startDate: "2026-08-01", endDate: "2026-08-28" },
     deps(fetchImpl, new DatasetStore())
   );
-  await Promise.resolve();
-  assert.deepEqual(started, sites.slice(0, 3));
-  assert.equal(active, 3);
+  // Allow all pending token checks to settle before inspecting the first
+  // wave. Keep the simulated requests blocked until we have the snapshot.
+  await new Promise((resolve) => setImmediate(resolve));
+  const firstWave = [...started];
+  const initialActive = active;
   while (pending.length) {
     pending.shift()();
     await new Promise((resolve) => setImmediate(resolve));
   }
   const env = await run;
   assert.equal(env.status, "ok");
+  assert.deepEqual(firstWave, sites.slice(0, 3));
+  assert.equal(initialActive, 3);
   assert.equal(peak, 3);
   assert.equal(started.length, 5);
   assert.deepEqual(env.data.sites.map((entry) => entry.siteUrl), [...sites].sort());

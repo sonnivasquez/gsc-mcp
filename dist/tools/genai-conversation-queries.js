@@ -3,6 +3,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.genaiConversationQueries = exports.GENAI_MAX_PULL_ROWS = void 0;
 exports.classifyQuery = classifyQuery;
 const analytics_js_1 = require("../analytics.js");
+const periods_js_1 = require("../gsc/periods.js");
 const errors_js_1 = require("../gsc/errors.js");
 exports.GENAI_MAX_PULL_ROWS = 50_000;
 function phrase(parts) {
@@ -151,6 +152,8 @@ function queryRequest(startDate, endDate, expression, dimensions) {
 }
 function remember(groups, row) {
     const [query, page] = row.keys;
+    if (!query || !page)
+        throw new errors_js_1.GscError("UPSTREAM_SCHEMA_CHANGED", "Expected query and page keys.");
     const current = groups.get(query) ?? { impressions: 0, clicks: 0, positionWeight: 0, pages: new Map() };
     current.impressions += row.impressions;
     current.clicks += row.clicks;
@@ -179,6 +182,8 @@ function toBucketRow(query, aggregate) {
 function monthlyTimeline(rows) {
     const months = new Map();
     for (const row of rows) {
+        if (!(0, periods_js_1.validDate)(row.keys[0]))
+            throw new errors_js_1.GscError("UPSTREAM_SCHEMA_CHANGED", "Expected a date key.");
         const month = row.keys[0].slice(0, 7);
         const current = months.get(month) ?? { impressions: 0, clicks: 0 };
         current.impressions += row.impressions;
@@ -190,6 +195,9 @@ function monthlyTimeline(rows) {
         .map(([month, totals]) => ({ month, ...totals }));
 }
 const genaiConversationQueries = async (days = 480, minImpressions = 1, maxRowsPerBucket = 50, includeTimeline = true, siteUrl, fetchRowsOverride) => {
+    if (![minImpressions, maxRowsPerBucket].every((n) => Number.isSafeInteger(n) && n >= 0)) {
+        throw new errors_js_1.GscError("INVALID_ARGUMENT", "min_impressions and max_rows_per_bucket must be non-negative integers.");
+    }
     const period = (0, analytics_js_1.getDateRange)(days);
     const startDate = period.startDate;
     const endDate = period.endDate;

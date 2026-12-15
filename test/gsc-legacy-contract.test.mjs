@@ -173,3 +173,74 @@ test("fetchAllRows aborts at maxTotalRows without fetching a third page", async 
   assert.equal(calls, 2);
   setInstanceAllowlist(null);
 });
+
+test("legacy pagination requests at most one extra row to distinguish a full result from truncation", async () => {
+  const limits = [];
+  const fake = { searchanalytics: { query: async ({ requestBody }) => {
+    limits.push(requestBody.rowLimit);
+    return { data: { rows: Array(requestBody.rowLimit).fill({ keys: ["q"], clicks: 0, impressions: 1, ctr: 0, position: 5 }) } };
+  } } };
+  await assert.rejects(fetchAllRows({ rowLimit: 5, maxTotalRows: 7 }, "sc-domain:selected.example", fake),
+    /REQUEST_BUDGET_EXCEEDED/);
+  assert.deepEqual(limits, [5, 3]);
+  await assert.rejects(fetchAllRows({ rowLimit: 0, maxTotalRows: 5 }, "sc-domain:selected.example", fake),
+    /INVALID_ARGUMENT/);
+});
+
+test("legacy windows are based on yesterday in Pacific time, including the DST transition", async () => {
+  const { getDateRange, getPriorDateRange } = await import("../dist/analytics.js");
+  const beforeMidnight = new Date("2026-03-09T06:30:00Z");
+  assert.deepEqual(getDateRange(7, beforeMidnight), { startDate: "2026-03-01", endDate: "2026-03-07" });
+  assert.deepEqual(getPriorDateRange(7, beforeMidnight), { startDate: "2026-02-22", endDate: "2026-02-28" });
+});
+
+test("legacy classification bounds are validated before either pull", async () => {
+  let calls = 0;
+  for (const params of [[0, 1, 1], [2.5, 1, 1], [Number.MAX_SAFE_INTEGER, 1, 1], [7, -1, 3], [7, 1, -1]]) {
+    await assert.rejects(genaiConversationQueries(...params, true, "sc-domain:example.com", async () => {
+      calls++;
+      return [];
+    }), /INVALID_ARGUMENT/);
+  }
+  assert.equal(calls, 0);
+});
+
+test("conversation timelines group days by month and reject malformed date keys", async () => {
+  const dates = ["2026-03-01", "2026-02-01", "2026-02-21"];
+  const collect = () => genaiConversationQueries(90, 1, 3, true, "sc-domain:example.com", async params =>
+    params.dimensions[0] === "date" ? dates.map(day => ({ keys: [day], impressions: 7, clicks: 1 })) : []);
+  const result = await collect();
+  assert.deepEqual(result.artefact_timeline_monthly, [
+    { month: "2026-02", impressions: 14, clicks: 2 }, { month: "2026-03", impressions: 7, clicks: 1 },
+  ]);
+  dates.push("2026-02-30");
+  await assert.rejects(collect(), /UPSTREAM_SCHEMA_CHANGED/);
+});
+
+test("legacy analytics normalizes numeric strings without inventing missing metrics", async () => {
+  const row = { keys: ["private sample"], clicks: "2", impressions: "50", ctr: "0.04", position: "3.5" };
+  const query = data => fetchAllRows(
+    { startDate: "2026-01-01", endDate: "2026-01-15", dimensions: ["query"] },
+    "sc-domain:example.com", { searchanalytics: { query: async () => ({ data }) } }
+  );
+  assert.deepEqual(await query({ rows: [row] }), [
+    { keys: ["private sample"], clicks: 2, impressions: 50, ctr: 0.04, position: 3.5 },
+  ]);
+  const [unranked] = await fetchAllRows(
+    { startDate: "2026-01-01", endDate: "2026-01-15", dimensions: ["page"], type: "discover" },
+    "sc-domain:example.com", { searchanalytics: { query: async () => ({
+      data: { rows: [{ ...row, keys: ["https://example.com/p"], position: undefined }] },
+    }) } }
+  );
+  assert.ok(!("position" in unranked));
+  for (const data of [null, { rows: "private sample" }, { rows: [{ ...row, clicks: null }] },
+    { rows: [{ ...row, impressions: " " }] }, { rows: [{ ...row, position: false }] }]) {
+    await assert.rejects(query(data), err => err.code === "UPSTREAM_SCHEMA_CHANGED" && !err.message.includes("private sample"));
+  }
+});
+
+test("legacy transport failures omit the SDK response text", async () => {
+  const client = { searchanalytics: { query: async () => { throw new Error("private diagnostic"); } } };
+  await assert.rejects(fetchAllRows({}, "sc-domain:selected.example", client),
+    err => err.code === "UPSTREAM_ERROR" && !err.message.includes("private diagnostic"));
+});

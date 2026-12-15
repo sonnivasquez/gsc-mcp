@@ -1,5 +1,6 @@
+import { addPositionWeight } from "./compare.js";
 import { GscError } from "./errors.js";
-import type { AnalyticsRow } from "./client.js";
+import type { AnalyticsRow, ObservedRow } from "./client.js";
 
 export const OPPORTUNITY_RULE_VERSION = "t11.1";
 
@@ -23,18 +24,22 @@ export interface OpportunityResult {
   limitation: string;
 }
 
+function ranked(row: ObservedRow): row is AnalyticsRow {
+  return row.position !== null;
+}
+
 function orderByImpressions(a: Opportunity, b: Opportunity): number {
   if (b.impressions !== a.impressions) return b.impressions - a.impressions;
   return a.key < b.key ? -1 : 1;
 }
 
-function asOpportunity(r: AnalyticsRow, reason: string, scenarioExtraClicks?: number): Opportunity {
+function asOpportunity(r: ObservedRow, reason: string, scenarioExtraClicks?: number): Opportunity {
   return {
     key: r.keys.join(" "),
     clicks: r.clicks,
     impressions: r.impressions,
     ctr: Math.round(r.ctr * 10000) / 100,
-    position: Math.round(r.position * 10) / 10,
+    position: r.position === null ? null : Math.round(r.position * 10) / 10,
     reason,
     ...(scenarioExtraClicks !== undefined ? { scenarioExtraClicks } : {}),
   };
@@ -51,12 +56,13 @@ export interface LowCtrOpts {
 // Rows with volume and visibility whose CTR trails a configurable bar.
 // No uplift is estimated unless targetCtr is given, and then only as a
 // conditional scenario — never a forecast.
-export function lowCtr(rows: AnalyticsRow[], opts: LowCtrOpts = {}): OpportunityResult {
+export function lowCtr(rows: ObservedRow[], opts: LowCtrOpts = {}): OpportunityResult {
   const minImpressions = opts.minImpressions ?? 200;
   const minPosition = opts.minPosition ?? 4;
   const maxPosition = opts.maxPosition ?? 15;
   const maxCtr = opts.maxCtr ?? 0.02;
   const candidates = rows
+    .filter(ranked)
     .filter((r) => r.impressions >= minImpressions && r.position >= minPosition && r.position <= maxPosition && r.ctr < maxCtr)
     .map((r) =>
       asOpportunity(
@@ -84,11 +90,12 @@ export interface StrikingDistanceOpts {
 }
 
 // Historical average position near page one — not a live SERP rank.
-export function strikingDistance(rows: AnalyticsRow[], opts: StrikingDistanceOpts = {}): OpportunityResult {
+export function strikingDistance(rows: ObservedRow[], opts: StrikingDistanceOpts = {}): OpportunityResult {
   const minPosition = opts.minPosition ?? 8;
   const maxPosition = opts.maxPosition ?? 20;
   const minImpressions = opts.minImpressions ?? 100;
   const candidates = rows
+    .filter(ranked)
     .filter((r) => r.position >= minPosition && r.position <= maxPosition && r.impressions >= minImpressions)
     .map((r) => asOpportunity(r, `average position ${r.position.toFixed(1)} with ${r.impressions} impressions`))
     .sort(orderByImpressions);
@@ -110,43 +117,43 @@ export interface DecliningOpts {
 // Three comparable windows, two consecutive qualifying drops. Anything less
 // is INSUFFICIENT_DATA, never a "sustained decline".
 export function declining(
-  windows: [AnalyticsRow[], AnalyticsRow[], AnalyticsRow[]],
+  windows: [ObservedRow[], ObservedRow[], ObservedRow[]],
   opts: DecliningOpts = {}
 ): OpportunityResult {
   const windowDays = opts.windowDays ?? 28;
   const minBaseClicks = opts.minBaseClicks ?? 50;
   const minDeclinePct = opts.minDeclinePct ?? 20;
-  const byKey = (rows: AnalyticsRow[]): Map<string, number> => {
+  const byKey = (rows: ObservedRow[]): Map<string, number> => {
     const m = new Map<string, number>();
     for (const r of rows) m.set(r.keys.join(" "), (m.get(r.keys.join(" ")) ?? 0) + r.clicks);
     return m;
   };
   const middle = byKey(windows[1]);
   const oldest = byKey(windows[2]);
-  const recentAcc = new Map<string, { clicks: number; impressions: number; positionWeight: number }>();
+  const recentAcc = new Map<string, { clicks: number; impressions: number; positionWeight: number | null }>();
   for (const r of windows[0]) {
     const key = r.keys.join(" ");
     const acc = recentAcc.get(key) ?? { clicks: 0, impressions: 0, positionWeight: 0 };
     acc.clicks += r.clicks;
     acc.impressions += r.impressions;
-    acc.positionWeight += r.position * r.impressions;
+    acc.positionWeight = addPositionWeight(acc.positionWeight, r);
     recentAcc.set(key, acc);
   }
   const candidates: Opportunity[] = [];
   for (const [key, oldClicks] of oldest) {
     const midClicks = middle.get(key);
     const acc = recentAcc.get(key);
-    if (midClicks === undefined || acc === undefined || oldClicks < minBaseClicks) continue;
+    if (midClicks === undefined || midClicks <= 0 || acc === undefined || oldClicks <= 0 || oldClicks < minBaseClicks) continue;
     const newClicks = acc.clicks;
     const drop1 = (100 * (midClicks - oldClicks)) / oldClicks;
-    const drop2 = midClicks > 0 ? (100 * (newClicks - midClicks)) / midClicks : -100;
-    if (drop1 <= -minDeclinePct && drop2 <= -minDeclinePct) {
+    const drop2 = (100 * (newClicks - midClicks)) / midClicks;
+    if (drop1 < 0 && drop2 < 0 && drop1 <= -minDeclinePct && drop2 <= -minDeclinePct) {
       candidates.push({
         key,
         clicks: newClicks,
         impressions: acc.impressions,
         ctr: acc.impressions > 0 ? Math.round((acc.clicks / acc.impressions) * 10000) / 100 : null,
-        position: acc.impressions > 0 ? Math.round((acc.positionWeight / acc.impressions) * 10) / 10 : null,
+        position: acc.impressions > 0 && acc.positionWeight !== null ? Math.round((acc.positionWeight / acc.impressions) * 10) / 10 : null,
         reason: `${windowDays}d windows: ${oldClicks} → ${midClicks} → ${newClicks} clicks`,
       });
     }
@@ -168,10 +175,14 @@ export interface BenchmarkOpts {
   minImpressions?: number;
 }
 
+function positionBucket(position: number): number {
+  return Math.min(10, Math.max(1, Math.floor(position)));
+}
+
 function bucketMedians(rows: AnalyticsRow[]): Array<{ maxPosition: number; expectedCtr: number }> {
   const buckets = new Map<number, number[]>();
   for (const r of rows) {
-    const b = Math.min(10, Math.max(1, Math.floor(r.position)));
+    const b = positionBucket(r.position);
     const list = buckets.get(b) ?? [];
     list.push(r.ctr);
     buckets.set(b, list);
@@ -179,20 +190,25 @@ function bucketMedians(rows: AnalyticsRow[]): Array<{ maxPosition: number; expec
   return [...buckets.entries()]
     .map(([maxPosition, ctrs]) => {
       const sorted = [...ctrs].sort((a, b) => a - b);
-      return { maxPosition, expectedCtr: sorted[Math.floor(sorted.length / 2)] };
+      const mid = Math.floor(sorted.length / 2);
+      const expectedCtr = sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+      return { maxPosition, expectedCtr };
     })
     .sort((a, b) => a.maxPosition - b.maxPosition);
 }
 
-export function ctrBenchmark(rows: AnalyticsRow[], opts: BenchmarkOpts = {}): OpportunityResult {
+export function ctrBenchmark(rows: ObservedRow[], opts: BenchmarkOpts = {}): OpportunityResult {
   const minImpressions = opts.minImpressions ?? 200;
-  const curve = opts.curve ?? bucketMedians(rows);
+  const rankedRows = rows.filter(ranked);
+  const curve = opts.curve
+    ? [...opts.curve].sort((a, b) => a.maxPosition - b.maxPosition)
+    : bucketMedians(rankedRows);
   const source = opts.curve ? "user_curve" : "site_observed_median";
   const refFor = (pos: number): number | null => {
-    const hit = curve.find((c) => pos <= c.maxPosition);
+    const hit = curve.find((c) => opts.curve ? pos <= c.maxPosition : positionBucket(pos) === c.maxPosition);
     return hit ? hit.expectedCtr : null;
   };
-  const candidates = rows
+  const candidates = rankedRows
     .filter((r) => r.impressions >= minImpressions)
     .map((r) => ({ r, ref: refFor(r.position) }))
     .filter((x): x is { r: AnalyticsRow; ref: number } => x.ref !== null && x.r.ctr < x.ref)
@@ -216,7 +232,7 @@ export interface LowClicksOpts {
   maxClicks?: number;
 }
 
-export function lowClicks(rows: AnalyticsRow[], opts: LowClicksOpts = {}): OpportunityResult {
+export function lowClicks(rows: ObservedRow[], opts: LowClicksOpts = {}): OpportunityResult {
   const minImpressions = opts.minImpressions ?? 500;
   const maxClicks = opts.maxClicks ?? 2;
   const candidates = rows
@@ -234,8 +250,8 @@ export function lowClicks(rows: AnalyticsRow[], opts: LowClicksOpts = {}): Oppor
 
 export function findOpportunities(
   kind: string,
-  rows: AnalyticsRow[],
-  opts: LowCtrOpts & StrikingDistanceOpts & DecliningOpts & BenchmarkOpts & LowClicksOpts & { windows?: [AnalyticsRow[], AnalyticsRow[], AnalyticsRow[]] } = {}
+  rows: ObservedRow[],
+  opts: LowCtrOpts & StrikingDistanceOpts & DecliningOpts & BenchmarkOpts & LowClicksOpts & { windows?: [ObservedRow[], ObservedRow[], ObservedRow[]] } = {}
 ): OpportunityResult {
   switch (kind) {
     case "low_ctr":

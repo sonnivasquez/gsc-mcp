@@ -6,6 +6,8 @@ import { assertWriteEnabled } from "../dist/auth.js";
 import { OAuthTokenProvider, ServiceAccountProvider } from "../dist/auth-provider.js";
 import { runDoctor } from "../dist/doctor.js";
 import { gscCapabilities } from "../dist/gsc/tools.js";
+import { withServiceAccountFiles } from "./helpers/service-account.mjs";
+import { readFileSync, writeFileSync } from "node:fs";
 
 async function withAccess(values, fn) {
   const keys = ["GSC_ACCESS_MODE", "GSC_SCOPES", "GSC_ENABLE_WRITE", "GSC_KEY_FILE"];
@@ -88,19 +90,70 @@ test("doctor reports canonical full and legacy full with writes disabled accurat
   });
 });
 
-test("service account token requests use canonical scopes without contacting Google", async () => {
-  const OriginalGoogleAuth = google.auth.GoogleAuth;
+test("service account token requests use canonical scopes without contacting Google", () => withServiceAccountFiles(async (file) => {
+  const original = google.auth.JWT.prototype.getAccessToken;
   const requested = [];
-  google.auth.GoogleAuth = class {
-    constructor(options) { requested.push(options.scopes); }
-    async getClient() { return { getAccessToken: async () => ({ token: "fixture" }) }; }
+  google.auth.JWT.prototype.getAccessToken = async function () {
+    requested.push(this.scopes);
+    return { token: "fixture" };
   };
   try {
     for (const mode of ["readonly", "full"]) {
-      await withAccess({ GSC_ACCESS_MODE: mode, GSC_KEY_FILE: "fixture-not-read.json" }, async () => {
+      await withAccess({ GSC_ACCESS_MODE: mode, GSC_KEY_FILE: file }, async () => {
         assert.equal(await new ServiceAccountProvider().getAccessToken(), "fixture");
         assert.deepEqual(requested.at(-1), scopesForTier(mode));
       });
     }
-  } finally { google.auth.GoogleAuth = OriginalGoogleAuth; }
-});
+  } finally { google.auth.JWT.prototype.getAccessToken = original; }
+}));
+
+test("service reads and indexing use typed clients, keep the key file intact and isolate scopes", () => withServiceAccountFiles(async (_, file) => {
+  const { submitUrl } = await import("../dist/tools/submit-url.js");
+  const { getSearchConsoleClient } = await import("../dist/auth.js");
+  const before = readFileSync(file);
+  const requests = [];
+  const warnings = [];
+  const request = google.auth.JWT.prototype.request;
+  const warn = console.warn;
+  google.auth.JWT.prototype.request = async function (options) {
+    requests.push({ scopes: this.scopes, email: this.email, project: this.projectId, method: options.method });
+    return { data: {} };
+  };
+  const mode = process.env.GSC_AUTH_MODE;
+  try {
+    process.env.GSC_AUTH_MODE = "service_account";
+    console.warn = message => warnings.push(String(message));
+    await withAccess({ GSC_ACCESS_MODE: "full", GSC_KEY_FILE: file }, async () => {
+      await (await getSearchConsoleClient()).sites.list({});
+      assert.equal((await submitUrl("https://example.com/p")).success, true);
+    });
+    assert.deepEqual(requests.map(r => r.scopes), [scopesForTier("full"), ["https://www.googleapis.com/auth/indexing"]]);
+    assert.ok(requests.every(r => r.email === "fixture1@example.test" && r.project === "test-project"));
+    assert.deepEqual(requests.map(r => r.method), ["GET", "POST"]);
+    assert.deepEqual(readFileSync(file), before);
+    assert.ok(!warnings.some(w => /keyFilename|deprecated/.test(w)));
+  } finally {
+    google.auth.JWT.prototype.request = request;
+    console.warn = warn;
+    if (mode === undefined) delete process.env.GSC_AUTH_MODE;
+    else process.env.GSC_AUTH_MODE = mode;
+  }
+}));
+
+test("service account failures keep local paths and file content private", () => withServiceAccountFiles(async file => {
+  const { getSearchConsoleClient } = await import("../dist/auth.js");
+  const original = process.env.GSC_AUTH_MODE;
+  process.env.GSC_AUTH_MODE = "service_account";
+  try {
+    for (const value of [null, "private sample", JSON.stringify({ type: "authorized_user", client_email: "private sample", private_key: "fake" })]) {
+      if (value) writeFileSync(file, value);
+      await withAccess({ GSC_ACCESS_MODE: "readonly", GSC_KEY_FILE: value ? file : file + ".missing" }, async () => {
+        await assert.rejects(getSearchConsoleClient(), e =>
+          e.code === "AUTH_REQUIRED" && !e.message.includes(file) && !e.message.includes("private sample"));
+      });
+    }
+  } finally {
+    if (original === undefined) delete process.env.GSC_AUTH_MODE;
+    else process.env.GSC_AUTH_MODE = original;
+  }
+}));

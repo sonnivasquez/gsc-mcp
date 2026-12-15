@@ -1,19 +1,19 @@
-import type { AnalyticsRow, PerformanceRow } from "./client.js";
+import type { PerformanceRow, AnalyticsRow, ObservedRow } from "./client.js";
 
 export type Observation = "observed_in_both" | "not_observed_in_current" | "not_observed_in_baseline";
 
-export interface Metrics {
+export interface Metrics<Position extends number | null = number> {
   clicks: number;
   impressions: number;
   ctr: number;
-  position: number;
+  position: Position;
 }
 
-export interface ComparedRow {
+export interface ComparedRow<Position extends number | null = number> {
   key: string;
   observation: Observation;
-  current: Metrics | null;
-  baseline: Metrics | null;
+  current: Metrics<Position> | null;
+  baseline: Metrics<Position> | null;
   deltaClicks: number | null;
   deltaClicksPct: number | null;
   deltaClicksPctReason?: "ZERO_BASELINE";
@@ -25,10 +25,10 @@ export interface ComparedRow {
   positionImprovement: number | null;
 }
 
-export interface Comparison {
-  compared: ComparedRow[];
-  notObservedInCurrent: ComparedRow[];
-  notObservedInBaseline: ComparedRow[];
+export interface Comparison<Position extends number | null = number> {
+  compared: ComparedRow<Position>[];
+  notObservedInCurrent: ComparedRow<Position>[];
+  notObservedInBaseline: ComparedRow<Position>[];
 }
 
 export type CompareOrder = "deltaClicks" | "deltaImpressions" | "deltaCtrPp" | "positionImprovement";
@@ -38,7 +38,7 @@ function pct(current: number, baseline: number): { value: number | null; zeroBas
   return { value: (100 * (current - baseline)) / baseline, zeroBaseline: false };
 }
 
-function comparePair(key: string, current: Metrics | null, baseline: Metrics | null): ComparedRow {
+function comparePair<P extends number | null>(key: string, current: Metrics<P> | null, baseline: Metrics<P> | null): ComparedRow<P> {
   if (current !== null && baseline !== null) {
     const clicks = pct(current.clicks, baseline.clicks);
     const impressions = pct(current.impressions, baseline.impressions);
@@ -54,8 +54,8 @@ function comparePair(key: string, current: Metrics | null, baseline: Metrics | n
       deltaImpressionsPct: impressions.value,
       ...(impressions.zeroBaseline ? { deltaImpressionsPctReason: "ZERO_BASELINE" as const } : {}),
       deltaCtrPp: 100 * (current.ctr - baseline.ctr),
-      deltaPosition: current.position - baseline.position,
-      positionImprovement: baseline.position - current.position,
+      deltaPosition: current.position === null || baseline.position === null ? null : current.position - baseline.position,
+      positionImprovement: current.position === null || baseline.position === null ? null : baseline.position - current.position,
     };
   }
   const empty: Pick<ComparedRow, "deltaClicks" | "deltaClicksPct" | "deltaImpressions" | "deltaImpressionsPct" | "deltaCtrPp" | "deltaPosition" | "positionImprovement"> = {
@@ -78,14 +78,14 @@ function comparePair(key: string, current: Metrics | null, baseline: Metrics | n
 
 // Full outer join on the complete dimension key. Absence is preserved as
 // absence with null metrics — never silently converted to zero.
-export function comparePeriods(
-  currentRows: AnalyticsRow[],
-  baselineRows: AnalyticsRow[],
+export function comparePeriods<P extends number | null = number>(
+  currentRows: AnalyticsRow<P>[],
+  baselineRows: AnalyticsRow<P>[],
   orderBy: CompareOrder = "deltaClicks",
   direction: "asc" | "desc" = "asc"
-): Comparison {
-  const keyOf = (r: AnalyticsRow): string => r.keys.join(String.fromCharCode(0));
-  const toMetrics = (r: AnalyticsRow): Metrics => ({
+): Comparison<P> {
+  const keyOf = (r: AnalyticsRow<P>): string => r.keys.join(String.fromCharCode(0));
+  const toMetrics = (r: AnalyticsRow<P>): Metrics<P> => ({
     clicks: r.clicks,
     impressions: r.impressions,
     ctr: r.ctr,
@@ -93,9 +93,9 @@ export function comparePeriods(
   });
   const current = new Map(currentRows.map((r) => [keyOf(r), toMetrics(r)]));
   const baseline = new Map(baselineRows.map((r) => [keyOf(r), toMetrics(r)]));
-  const compared: ComparedRow[] = [];
-  const notObservedInCurrent: ComparedRow[] = [];
-  const notObservedInBaseline: ComparedRow[] = [];
+  const compared: ComparedRow<P>[] = [];
+  const notObservedInCurrent: ComparedRow<P>[] = [];
+  const notObservedInBaseline: ComparedRow<P>[] = [];
   for (const [key, c] of current) {
     const b = baseline.get(key) ?? null;
     const row = comparePair(key, c, b);
@@ -107,10 +107,14 @@ export function comparePeriods(
   }
   const dir = direction === "asc" ? 1 : -1;
   compared.sort((a, b) => {
-    const av = a[orderBy] ?? Number.POSITIVE_INFINITY;
-    const bv = b[orderBy] ?? Number.POSITIVE_INFINITY;
-    if (av !== bv) return (av - bv) * dir;
-    return a.key < b.key ? -1 : 1;
+    const av = a[orderBy];
+    const bv = b[orderBy];
+    if (av !== bv) {
+      if (av === null) return 1;
+      if (bv === null) return -1;
+      return (av - bv) * dir;
+    }
+    return a.key === b.key ? 0 : a.key < b.key ? -1 : 1;
   });
   return { compared, notObservedInCurrent, notObservedInBaseline };
 }
@@ -122,23 +126,27 @@ export interface Totals {
   position: number | null;
 }
 
+// A positive number of impressions without a position makes the average unknown.
+export function addPositionWeight(weight: number | null, row: ObservedRow | PerformanceRow): number | null {
+  if (weight === null || row.impressions === 0) return weight;
+  return row.position == null ? null : weight + row.position * row.impressions;
+}
+
 // Totals come from sums, never from averaging ratios: CTR is sum(clicks) /
 // sum(impressions), position is impression-weighted. Null denominator → null.
-export function sumTotals(rows: PerformanceRow[]): Totals {
+export function sumTotals(rows: (PerformanceRow | ObservedRow)[]): Totals {
   let clicks = 0;
   let impressions = 0;
-  let posWeight = 0;
-  let ranked = true;
+  let posWeight: number | null = 0;
   for (const r of rows) {
     clicks += r.clicks;
     impressions += r.impressions;
-    if (r.position === undefined) ranked = false;
-    else posWeight += r.position * r.impressions;
+    posWeight = addPositionWeight(posWeight, r);
   }
   return {
     clicks,
     impressions,
     ctr: impressions > 0 ? clicks / impressions : null,
-    position: ranked && impressions > 0 ? posWeight / impressions : null,
+    position: impressions > 0 && posWeight !== null ? posWeight / impressions : null,
   };
 }

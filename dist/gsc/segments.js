@@ -17,6 +17,21 @@ function analyzeSegments(rows, dimensions, defs) {
         warnings.push("no query dimension: brand matching disabled");
     if (pi === -1 && defs.some((d) => d.pathPrefix))
         warnings.push("no page dimension: folder matching disabled");
+    // Search Analytics returns absolute page URLs. Parse at most once per row,
+    // and only when a caller actually supplies a root-relative prefix.
+    const paths = pi !== -1 && defs.some(d => d.pathPrefix?.startsWith("/"))
+        ? rows.map(row => {
+            const page = row.keys[pi] ?? "";
+            if (page.startsWith("/"))
+                return page;
+            try {
+                return new URL(page).pathname;
+            }
+            catch {
+                return "";
+            }
+        })
+        : undefined;
     const matched = new Set();
     const segments = defs.map((def) => {
         const hits = [];
@@ -27,7 +42,8 @@ function analyzeSegments(rows, dimensions, defs) {
             const dv = di === -1 ? "" : (r.keys[di] ?? "");
             if (def.brandTerms && !def.brandTerms.some((t) => q.includes(t.toLowerCase())))
                 return;
-            if (def.pathPrefix && !p.startsWith(def.pathPrefix))
+            if (def.pathPrefix && !p.startsWith(def.pathPrefix) &&
+                !(def.pathPrefix.startsWith("/") && paths?.[i].startsWith(def.pathPrefix)))
                 return;
             if (def.country && c.toUpperCase() !== def.country.toUpperCase())
                 return;

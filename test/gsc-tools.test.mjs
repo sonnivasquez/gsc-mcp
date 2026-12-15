@@ -238,6 +238,54 @@ test("gsc_inspect_urls rejects empty and oversized batches", async () => {
   assert.equal(calls, 0);
 });
 
+test("inspection deduplicates within one batch and never sends URLs outside the property", async () => {
+  const seen = [];
+  const fetchImpl = async (_path, init) => {
+    const body = JSON.parse(init.body);
+    seen.push(body.inspectionUrl);
+    assert.equal(body.languageCode, "es-PE");
+    return Response.json({ inspectionResult: { inspectionResultLink: body.inspectionUrl } });
+  };
+  const page = "https://news.example.com/a";
+  const second = "http://example.com/b";
+  const urls = [page, "https://outside.example/a", page, second, "https://outside.example/a", second];
+  const env = await tools.gscInspectUrls({ siteUrl: SITE, urls, languageCode: "es-PE" }, { provider, fetchImpl });
+  assert.equal(env.status, "partial");
+  assert.deepEqual(env.data.results.map(r => r.url), urls);
+  assert.deepEqual(env.data.results.map(r => r.status), ["ok", "error", "ok", "ok", "error", "ok"]);
+  assert.deepEqual(seen, [page, second]);
+  assert.equal(env.meta.googleDataAttempts, 2);
+  assert.equal(env.meta.coverage.fetchedRows, 2);
+  assert.equal(env.meta.coverage.returnedRows, urls.length);
+});
+
+test("inspection compares effective ports and paths and preserves the supplied URL", async () => {
+  const siteUrl = "https://example.com/blog/";
+  const original = "https://EXAMPLE.com:443/blog/Item?x=1";
+  const urls = [
+    original, "https://example.com/blogger/a", "http://example.com/blog/a", "https://example.com:8080/blog/a",
+    "https://reader@example.com/blog/a", "https://example.com/blog/../a", "ftp://example.com/blog/a", "invalid",
+  ];
+  const calls = [];
+  let tokens = 0;
+  const deps = {
+    provider: { getAccessToken: async () => (++tokens, "tok") },
+    fetchImpl: async (_path, init) => {
+      calls.push(JSON.parse(init.body).inspectionUrl);
+      return Response.json({ inspectionResult: {} });
+    },
+  };
+  const env = await tools.gscInspectUrls({ siteUrl, urls }, deps);
+  assert.equal(env.status, "partial");
+  assert.deepEqual(calls, [original]);
+  assert.equal(tokens, 1);
+  assert.ok(env.data.results.slice(1).every(r => r.error.code === "INVALID_ARGUMENT"));
+  const failed = await tools.gscInspectUrls({ siteUrl: SITE, urls: ["https://example.com.example.org/"] }, deps);
+  assert.equal(failed.status, "error");
+  assert.equal(failed.meta.googleDataAttempts, 0);
+  assert.equal(tokens, 1);
+});
+
 test("gsc_list_sitemaps succeeds with injected canonical deps", async () => {
   const calls = [];
   const fetchImpl = async (url, init) => {
@@ -334,4 +382,29 @@ test("gsc_capabilities answers over MCP without credentials", { timeout: CLI_TES
   assert.ok(list.includes("gsc_search_analytics"));
   assert.ok(list.includes("gsc_check_update_impact"));
   assert.equal(list.length, 34);
+});
+
+
+test("capabilities advertise the two working legacy reads on allowed profiles", () => {
+  for (const allowlist of [[SITE], ["all"]]) {
+    const disabled = tools.gscCapabilities({ provider, allowlist }).data.disabledCapabilities;
+    assert.equal(disabled.includes("gsc_image_page_audit"), false);
+    assert.equal(disabled.includes("gsc_genai_conversation_queries"), false);
+  }
+});
+
+test("error envelopes count Google attempts and do not echo diagnostics", async () => {
+  const { RequestBudget } = await import("../dist/gsc/budget.js");
+  const privateMessage = "private diagnostic text";
+  for (const [deps, code, count] of [
+    [{ provider, fetchImpl: async () => Response.json({ error: { message: privateMessage } }, { status: 403 }) }, "PROPERTY_PERMISSION_DENIED", 1],
+    [{ provider, fetchImpl: async () => { throw new Error(privateMessage); }, budget: new RequestBudget(1) }, "UPSTREAM_TIMEOUT", 1],
+    [{ provider: { getAccessToken: async () => { throw new Error(privateMessage); } } }, "AUTH_REQUIRED", 0],
+    [{ provider, fetchImpl: async () => Response.json({}, { status: 429, headers: { "retry-after": "0" } }), budget: new RequestBudget(2) }, "RATE_LIMITED", 2],
+  ]) {
+    const envelope = await tools.gscSearchAnalytics(baseQuery, deps);
+    assert.equal(envelope.error.code, code);
+    assert.equal(envelope.meta.googleDataAttempts, count);
+    assert.ok(!JSON.stringify(envelope).includes(privateMessage));
+  }
 });

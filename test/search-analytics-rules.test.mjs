@@ -185,7 +185,7 @@ test('brand grouping and exact filter preserve query grouping, key order and met
   assert.equal(result.status, 'ok');
   assert.deepEqual(calls, [{
     ...range, dimensions, dimensionFilterGroups: [{ filters, filterLists }], type: 'web',
-    dataState: 'final', rowLimit: 25000, startRow: 0,
+    dataState: 'final', rowLimit: 5001, startRow: 0,
   }]);
   assert.deepEqual(result.data.rows, [branded]);
   assert.deepEqual(result.data.dimensions, dimensions);
@@ -234,7 +234,7 @@ test('valid simple filters pass through and missing rows stay empty', async () =
   assert.equal(result.status, 'ok');
   assert.deepEqual(calls, [{
     ...range, dimensions: ['page'], dimensionFilterGroups: [{ filters }], type: 'webMultimodal',
-    dataState: 'final', rowLimit: 25000, startRow: 0,
+    dataState: 'final', rowLimit: 5001, startRow: 0,
   }]);
   assert.deepEqual(result.data.rows, []);
   assert.equal(result.data.responseAggregationType, 'by_row');
@@ -273,7 +273,7 @@ test('coverage distinguishes discarded rows from an exact limit at the end of pa
     const result = await gscSearchAnalytics({ ...range, siteUrl: SITE, dimensions: ['query'], maxFetchRows: 5000 }, deps);
     assert.equal(result.status, 'ok');
     assert.equal(calls.length, 1);
-    assert.equal(calls[0].rowLimit, 25000);
+    assert.equal(calls[0].rowLimit, 5001);
     assert.equal(result.meta.coverage.fetchedRows, 5000);
     assert.equal(result.meta.coverage.returnedRows, 50);
     assert.equal(result.meta.coverage.apiPaginationComplete, count === 5000);
@@ -484,7 +484,7 @@ test('AI totals request an ungrouped row directly and keep overall validation un
 });
 
 test('AI totals distinguish an aggregate from a top-row dataset without hiding history warnings', async () => {
-  const { deps } = fixture(() => ({ rows: [{ clicks: 0, impressions: 0, ctr: 0 }] }));
+  const { deps } = fixture(index => ({ rows: [{ ...(index && { keys: ['https://example.com/'] }), clicks: 0, impressions: 0, ctr: 0 }] }));
   const result = await gscSearchAnalytics({ ...aiInput, dimensions: [], startDate: '2026-05-01' }, deps);
   assert.equal(result.meta.coverage.sourceGuarantee, 'resource_response');
   assert.deepEqual(result.meta.warnings.map(w => w.code), ['AI_HISTORY_LIMIT']);

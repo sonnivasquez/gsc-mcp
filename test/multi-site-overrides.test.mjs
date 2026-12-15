@@ -71,6 +71,12 @@ test("every Search Console property-bound MCP tool exposes a property selector",
     const canonicalWithSite = new Set(["gsc_page_audit", "gsc_indexing_audit", "gsc_internal_link_audit", "gsc_change_impact", "gsc_search_analytics", "gsc_inspect_urls", "gsc_list_sitemaps", "gsc_performance_overview", "gsc_compare_periods", "gsc_page_queries", "gsc_query_pages", "gsc_find_opportunities", "gsc_detect_cannibalization", "gsc_analyze_segments", "gsc_analyze_traffic_drop", "gsc_content_decay", "gsc_check_alerts", "gsc_content_candidates", "gsc_content_recommendations", "gsc_verify_claim", "gsc_compare_web_image", "gsc_check_update_impact"]);
     for (const tool of tools) {
       const properties = schemas.get(tool.name);
+      if (Object.keys(properties).length > 0) {
+        assert.equal(tool.inputSchema.additionalProperties, false, tool.name);
+      }
+      for (const key of ["filters", "segments", "filterLists", "mappings"]) {
+        if (properties[key]) assert.equal(properties[key].items.additionalProperties, false, key);
+      }
       const required = new Set(tool.inputSchema.required ?? []);
       if (tool.name === "gsc_migration_audit") {
         assert.ok(required.has("sourceSiteUrl") && required.has("targetSiteUrl"));

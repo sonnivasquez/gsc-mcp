@@ -1,12 +1,12 @@
-import type { AnalyticsRow } from "./client.js";
+import type { AnalyticsRow, ObservedRow } from "./client.js";
 export declare const CANNIBALIZATION_RULE_VERSION = "t12.1";
-export interface CannibalizationCandidate {
+export interface CannibalizationCandidate<Position extends number | null = number> {
     query: string;
     pages: Array<{
         page: string;
         clicks: number;
         impressions: number;
-        position: number;
+        position: Position;
         sharePct: number;
     }>;
     totalImpressions: number;
@@ -27,6 +27,7 @@ export interface CannibalizationOpts {
     minSharePct?: number;
 }
 export declare function detectCannibalization(rows: AnalyticsRow[], opts?: CannibalizationOpts): CannibalizationCandidate[];
+export declare function detectCannibalization(rows: ObservedRow[], opts?: CannibalizationOpts): CannibalizationCandidate<number | null>[];
 export interface TemporalEvidence {
     status: "insufficient_data" | "analyzed";
     observedDays: number;

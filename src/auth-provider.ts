@@ -1,3 +1,4 @@
+import { forbiddenError, GscError } from "./gsc/errors.js";
 import * as fs from "node:fs";
 import { getAuthMode } from "./auth.js";
 import { dataDir, getActiveInstanceGeneration } from "./profiles.js";
@@ -6,6 +7,8 @@ import {
   clearCachedToken,
   getOAuthConfig,
   getScopeTier,
+  type ScopeTier,
+  sameSession,
   readSession,
   scopesForTier,
   sessionCredentials,
@@ -22,7 +25,21 @@ export interface AuthDescription {
 // returns the token to a tool: H3 adapters consume it internally.
 export interface AuthProvider {
   describe(): AuthDescription;
-  getAccessToken(): Promise<string>;
+  getAccessToken(onRenewal?: () => void): Promise<string>;
+}
+
+// Isolate waiting for credentials from the data-request timer and quota.
+// A late SDK response must not launch a Google data request after timeout.
+export async function tokenForRequest(provider: AuthProvider, timeoutMs = 15_000, onRenewal?: () => void): Promise<string> {
+  const timeout = Promise.withResolvers<never>();
+  const timer = setTimeout(() => timeout.reject(
+    new GscError("UPSTREAM_TIMEOUT", "Google authorization timed out.", { retryable: true })
+  ), timeoutMs);
+  try {
+    return await Promise.race([provider.getAccessToken(onRenewal), timeout.promise]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export class OAuthTokenProvider implements AuthProvider {
@@ -30,14 +47,36 @@ export class OAuthTokenProvider implements AuthProvider {
     return { mode: "oauth", scopeTier: getScopeTier() };
   }
 
-  async getAccessToken(): Promise<string> {
+  async getAccessToken(onRenewal?: () => void): Promise<string> {
     const { clientId, clientSecret } = getOAuthConfig();
-    const cached = await sessionCredentials(sessionKey(clientId), clientSecret);
+    const cached = await sessionCredentials(sessionKey(clientId), clientSecret, onRenewal);
     return cached.access_token!;
   }
 }
 
+// Only the service-account client consumes this locally configured JSON.
+// Read by content, as setup also accepts paths without a .json extension.
+export async function serviceAccountClient(keyFile: string, scopes: string[]) {
+  const { google } = await import("googleapis");
+  try {
+    const key = JSON.parse(await fs.promises.readFile(keyFile, "utf8"));
+    if (!key || (key.type !== undefined && key.type !== "service_account") ||
+        typeof key.client_email !== "string" || !key.client_email.trim() ||
+        typeof key.private_key !== "string" || !key.private_key.trim()) {
+      throw new Error("Invalid account");
+    }
+    const client = new google.auth.JWT({ scopes, transporterOptions: { timeout: 15_000, redirect: "error" } });
+    client.fromJSON(key);
+    return client;
+  } catch {
+    throw new GscError("AUTH_REQUIRED", "Check the service account JSON configured in GSC_KEY_FILE.");
+  }
+}
+
 export class ServiceAccountProvider implements AuthProvider {
+  // One SDK client per provider, so parallel reads share Google's token cache.
+  private account?: { keyFile: string; tier: ScopeTier; client: ReturnType<typeof serviceAccountClient> };
+
   describe(): AuthDescription {
     return { mode: "service_account", scopeTier: getScopeTier() };
   }
@@ -47,10 +86,15 @@ export class ServiceAccountProvider implements AuthProvider {
     if (!keyFile) {
       throw new Error("AUTH_REQUIRED: GSC_KEY_FILE is not set for service_account mode.");
     }
-    const scopes = scopesForTier(getScopeTier());
-    const { google } = await import("googleapis");
-    const auth = new google.auth.GoogleAuth({ keyFile, scopes });
-    const client = await auth.getClient();
+    const tier = getScopeTier();
+    if (this.account?.keyFile !== keyFile || this.account.tier !== tier) {
+      this.account = { keyFile, tier, client: serviceAccountClient(keyFile, scopesForTier(tier)) };
+    }
+    const account = this.account;
+    const client = await account.client.catch((error) => {
+      if (this.account === account) this.account = undefined;
+      throw error;
+    });
     const token = await client.getAccessToken();
     const access = typeof token === "string" ? token : token?.token;
     if (!access) throw new Error("AUTH_REQUIRED: the service account issued no access token.");
@@ -130,6 +174,7 @@ export interface SitesListEntry {
 }
 
 export interface SitesListSnapshot {
+  denial?: string;
   status: number;
   /** Raw siteEntry array length, exactly as Google returned it. */
   sites: number;
@@ -211,11 +256,20 @@ export async function fetchSitesList(
   provider: AuthProvider,
   fetchImpl: typeof fetch = fetch
 ): Promise<SitesListSnapshot> {
-  const token = await provider.getAccessToken();
+  const token = await tokenForRequest(provider);
   const res = await fetchImpl(SITES_LIST_URL, {
     headers: { Authorization: `Bearer ${token}` },
+    redirect: "error",
+    signal: AbortSignal.timeout(15_000),
   });
+  if (res.status === 403) {
+    let body: unknown;
+    try { body = await res.json(); } catch { /* The status still identifies a denial. */ }
+    const error = forbiddenError(body, res.statusText);
+    return { status: 403, sites: 0, entries: [], denial: `${error.message} (403). ${error.suggestedAction}` };
+  }
   if (res.status < 200 || res.status >= 300) {
+    void res.body?.cancel().catch(() => {});
     return { status: res.status, sites: 0, entries: [] };
   }
   let body: unknown;
@@ -269,7 +323,7 @@ export async function authStatusOnline(
     return { ...base, session: "none", detail: "Google rejected the credentials (401). Run `gsc auth login`." };
   }
   if (res.status === 403) {
-    return { ...base, detail: "Credentials valid but Search Console API is disabled or no property is shared (403)." };
+    return { ...base, detail: snapshot.denial ?? "Google denied access (403)." };
   }
   if (!res.ok) {
     return { ...base, detail: `Google answered ${res.status}; retry later.` };
@@ -298,13 +352,24 @@ export async function authRevoke(confirmed: boolean, fetchImpl: typeof fetch = f
   const session = readSession(key);
   if (session.state === "mismatch") throw new Error(SESSION_MISMATCH);
   if (!session.token) return "No cached OAuth session; nothing to revoke.";
-  const token = session.token.access_token || session.token.refresh_token!;
+  const token = session.token.refresh_token!;
   try {
-    const response = await fetchImpl(`https://oauth2.googleapis.com/revoke?token=${encodeURIComponent(token)}`, { method: "POST" });
-    if (!response.ok) throw new Error();
+    const result = await fetchImpl("https://oauth2.googleapis.com/revoke", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ token }).toString(),
+      redirect: "error",
+      signal: AbortSignal.timeout(15_000),
+    });
+    void result.body?.cancel().catch(() => {});
+    if (result.status !== 200) throw new Error("rejected");
   } catch {
     throw new Error("Google revocation failed. The local session was preserved.");
   }
-  if (readSession(key).token?.refresh_token === session.token.refresh_token) clearCachedToken(key);
+  const current = readSession(key);
+  if (session.file !== current.file || !sameSession(current.token, session.token)) {
+    return "Google confirmed revocation. The local session changed during the request and was left untouched.";
+  }
+  clearCachedToken(key);
   return "Session revoked at Google and removed locally. Other grants for this app may also be affected.";
 }

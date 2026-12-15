@@ -1,6 +1,8 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.shiftDays = shiftDays;
+exports.pacificDay = pacificDay;
+exports.validDate = validDate;
 exports.resolvePeriods = resolvePeriods;
 const errors_js_1 = require("./errors.js");
 const PRESET_DAYS = {
@@ -12,19 +14,19 @@ function shiftDays(range, days) {
     const shift = (iso) => {
         const [y, m, d] = iso.split("-").map(Number);
         const dt = new Date(Date.UTC(y, m - 1, d) + days * 86_400_000);
+        if (!Number.isFinite(dt.getTime()) || dt.getUTCFullYear() < 1000 || dt.getUTCFullYear() > 9999) {
+            throw new errors_js_1.GscError("INVALID_ARGUMENT", "The shifted period falls outside the supported calendar.");
+        }
         return fmt(dt.getUTCFullYear(), dt.getUTCMonth() + 1, dt.getUTCDate());
     };
     return { startDate: shift(range.startDate), endDate: shift(range.endDate) };
 }
-function ptParts(ref) {
-    const iso = new Intl.DateTimeFormat("en-CA", {
-        timeZone: "America/Los_Angeles",
-        year: "numeric",
-        month: "2-digit",
-        day: "2-digit",
-    }).format(ref);
-    const [y, m, d] = iso.split("-").map(Number);
-    return { y, m, d };
+const pacificFormatter = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/Los_Angeles", year: "numeric", month: "2-digit", day: "2-digit",
+});
+function pacificDay(ref) {
+    const parts = Object.fromEntries(pacificFormatter.formatToParts(ref).map(({ type, value }) => [type, value]));
+    return `${parts.year}-${parts.month}-${parts.day}`;
 }
 function fmt(y, m, d) {
     return `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
@@ -35,7 +37,7 @@ function rangeDays(range) {
     return Math.round((Date.UTC(ey, em - 1, ed) - Date.UTC(sy, sm - 1, sd)) / 86_400_000) + 1;
 }
 function validDate(value) {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(value))
+    if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value))
         return false;
     const [y, m, d] = value.split("-").map(Number);
     const dt = new Date(Date.UTC(y, m - 1, d));
@@ -52,8 +54,7 @@ function resolvePeriods(spec, refNow = new Date()) {
         const days = spec.preset === "last_7_days" ? 7 : spec.preset === "last_28_days" ? 28 : spec.preset === "last_90_days" ? 90 : undefined;
         if (days === undefined)
             throw new errors_js_1.GscError("INVALID_ARGUMENT", `preset must be ${Object.keys(PRESET_DAYS).join(", ")}`);
-        const { y, m, d } = ptParts(refNow);
-        const end = new Date(Date.UTC(y, m - 1, d) - 3 * 86_400_000);
+        const end = new Date(Date.parse(pacificDay(refNow)) - 3 * 86_400_000);
         const start = new Date(end.getTime() - (days - 1) * 86_400_000);
         const iso = (dt) => fmt(dt.getUTCFullYear(), dt.getUTCMonth() + 1, dt.getUTCDate());
         current = { startDate: iso(start), endDate: iso(end) };
@@ -93,7 +94,7 @@ function resolvePeriods(spec, refNow = new Date()) {
             }
         }
         else {
-            if (!validDate(mode.startDate) || !validDate(mode.endDate) || mode.startDate > mode.endDate) {
+            if (!mode || !validDate(mode.startDate) || !validDate(mode.endDate) || mode.startDate > mode.endDate) {
                 throw new errors_js_1.GscError("INVALID_ARGUMENT", "explicit baseline needs valid startDate/endDate in YYYY-MM-DD");
             }
             baseline = { startDate: mode.startDate, endDate: mode.endDate };

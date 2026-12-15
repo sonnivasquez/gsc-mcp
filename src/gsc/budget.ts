@@ -33,16 +33,38 @@ function backoffMs(attempt: number): number {
   return Math.min(1000 * 2 ** attempt, 8000) + Math.floor(Math.random() * 250);
 }
 
+export const MAX_OAUTH_RENEWALS = 3;
+
 // Shared request budget for one tool call (composed tools share the instance).
 // Retries transient failures with backoff+jitter, honors Retry-After, and
 // stops with an actionable error when attempts or time run out.
 export class RequestBudget {
   private used = 0;
+  private renewals = 0;
 
   constructor(private readonly maxAttempts: number = 12) {}
 
   get attemptsUsed(): number {
     return this.used;
+  }
+
+  get oauthAttemptsUsed(): number {
+    return this.renewals;
+  }
+
+  recordRenewal(): void {
+    if (this.renewals >= MAX_OAUTH_RENEWALS) {
+      throw new GscError("REQUEST_BUDGET_EXCEEDED", "OAuth renewal limit reached.");
+    }
+    this.renewals++;
+  }
+
+  assertAvailable(): void {
+    if (this.used >= this.maxAttempts) {
+      throw new GscError("REQUEST_BUDGET_EXCEEDED", `reached ${this.maxAttempts} Google attempts`, {
+        suggestedAction: "narrow the scope and keep the partial result",
+      });
+    }
   }
 
   async run<T>(fn: (attempt: number, signal: AbortSignal) => Promise<T>, opts: RunOpts = {}): Promise<T> {
@@ -54,13 +76,12 @@ export class RequestBudget {
           suggestedAction: "do not resume automatically",
         });
       }
-      if (this.used >= this.maxAttempts) {
-        throw new GscError("REQUEST_BUDGET_EXCEEDED", `reached ${this.maxAttempts} Google attempts`, {
-          suggestedAction: "narrow the scope and keep the partial result",
-        });
+      this.assertAvailable();
+      const timeoutMs = Math.min(opts.timeoutMs ?? 15_000, deadline - Date.now());
+      if (timeoutMs <= 0) {
+        throw new GscError("UPSTREAM_TIMEOUT", "request deadline elapsed", { retryable: true });
       }
       this.used++;
-      const timeoutMs = opts.timeoutMs ?? 15_000;
       const controller = new AbortController();
       const { promise: stopPromise, reject: rejectStop } = Promise.withResolvers<never>();
       let stopCause: GscError | null = null;
@@ -96,15 +117,16 @@ export class RequestBudget {
         clearTimeout(timer);
         return outcome;
       } catch (err) {
-        const gsc = stopCause ?? (err instanceof GscError ? err : new GscError("UPSTREAM_ERROR", String(err), { retryable: false }));
+        const gsc = stopCause ?? (err instanceof GscError ? err : new GscError("UPSTREAM_ERROR", "Google request failed."));
         opts.signal?.removeEventListener("abort", onExternalAbort);
         clearTimeout(timer);
         if (gsc.code === "CANCELLED") throw gsc;
-        if (!gsc.retryable || attempt + 1 >= this.maxAttempts) throw gsc;
+        if (!gsc.retryable || this.used >= this.maxAttempts) throw gsc;
         const wait = gsc.retryAfterMs ?? backoffMs(attempt);
-        if (wait > deadline - Date.now()) {
-          throw new GscError(gsc.code, gsc.message, {
+        if (wait >= deadline - Date.now()) {
+          throw new GscError(gsc.code, gsc.message.replace(/^[A-Z_]+: /, ""), {
             retryable: true,
+            retryAfterMs: wait,
             suggestedAction: `retry after ${Math.ceil(wait / 1000)}s`,
           });
         }

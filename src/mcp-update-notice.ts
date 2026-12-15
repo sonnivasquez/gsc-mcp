@@ -1,8 +1,17 @@
 import type { McpServer, ToolCallback } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { ElicitResultSchema, type CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import type { z } from "zod";
+import { z } from "zod";
 import { REGISTRY_VERSION_CACHE_TTL_MS } from "./registry-version.js";
 import { findAvailableUpdate, reserveUpdateNotice } from "./update-notice.js";
+
+// Enforce the closed schemas advertised through tools/list. Dropping an
+// unknown key silently can broaden a request or discard a filter.
+export function registerClosedTool<Shape extends z.ZodRawShape>(
+  server: McpServer, name: string, description: string, shape: Shape, callback: ToolCallback<z.ZodObject<Shape>>,
+): void {
+  const inputSchema = Object.keys(shape).length ? z.strictObject(shape) : z.object(shape);
+  server.registerTool<never, z.ZodObject<Shape>>(name, { description, inputSchema }, callback);
+}
 
 const RETRY_DELAY_MS = 60_000;
 
@@ -113,7 +122,6 @@ export function createReadToolRegistrar(
         throw error;
       }
     };
-    // Preserve the SDK's raw-shape conversion, including its Zod 4 empty schema.
-    server.registerTool(name, { description, inputSchema: schema }, wrapped as ToolCallback<typeof schema>);
+    registerClosedTool(server, name, description, schema, wrapped);
   };
 }

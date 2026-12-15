@@ -5,29 +5,25 @@ exports.getPriorDateRange = getPriorDateRange;
 exports.fetchAllRows = fetchAllRows;
 const auth_js_1 = require("./auth.js");
 const profiles_js_1 = require("./profiles.js");
+const client_js_1 = require("./gsc/client.js");
+const periods_js_1 = require("./gsc/periods.js");
 const errors_js_1 = require("./gsc/errors.js");
 const analytics_rules_js_1 = require("./gsc/analytics-rules.js");
 function phrase(parts) {
     return parts.join("");
 }
-function dayStamp(date) {
-    return date.toISOString().slice(0, 10);
+// The legacy tool ends yesterday in Search Console's time zone.
+// Shift calendar days in UTC so daylight-saving changes cannot skew a window.
+function getDateRange(days, now = new Date()) {
+    if (!Number.isSafeInteger(days) || days < 1) {
+        throw new errors_js_1.GscError("INVALID_ARGUMENT", "days must be a positive integer.");
+    }
+    const today = (0, periods_js_1.pacificDay)(now);
+    const day = { startDate: today, endDate: today };
+    return { startDate: (0, periods_js_1.shiftDays)(day, -days).startDate, endDate: (0, periods_js_1.shiftDays)(day, -1).endDate };
 }
-function moveDays(date, delta) {
-    const moved = new Date(date.getTime());
-    moved.setDate(moved.getDate() + delta);
-    return moved;
-}
-function windowEndingYesterday(days, extraShift) {
-    const end = moveDays(new Date(), -1 + extraShift);
-    const start = moveDays(end, 1 - days);
-    return { startDate: dayStamp(start), endDate: dayStamp(end) };
-}
-function getDateRange(days) {
-    return windowEndingYesterday(days, 0);
-}
-function getPriorDateRange(days) {
-    return windowEndingYesterday(days, -days);
+function getPriorDateRange(days, now = new Date()) {
+    return (0, periods_js_1.shiftDays)(getDateRange(days, now), -days);
 }
 function budgetExceeded(limit) {
     return new errors_js_1.GscError("REQUEST_BUDGET_EXCEEDED", phrase([
@@ -36,15 +32,6 @@ function budgetExceeded(limit) {
         " rows; narrow `days` and retry ",
         "(no partial data returned)",
     ]), { suggestedAction: phrase(["narrow `days` to a smaller window ", "and retry"]) });
-}
-function asRow(raw, ranked) {
-    return {
-        keys: raw.keys || [],
-        clicks: raw.clicks || 0,
-        impressions: raw.impressions || 0,
-        ctr: raw.ctr || 0,
-        ...(ranked ? { position: raw.position || 0 } : {}),
-    };
 }
 function requestBody(params, startRow, pageSize) {
     const body = {
@@ -66,30 +53,36 @@ function requestBody(params, startRow, pageSize) {
 }
 async function fetchAllRows(params, siteUrlOverride, clientOverride) {
     (0, analytics_rules_js_1.assertSearchAnalyticsRules)(params);
-    const client = clientOverride ?? (await (0, auth_js_1.getSearchConsoleClient)());
     const siteUrl = (0, auth_js_1.resolveSiteUrl)(siteUrlOverride);
     (0, profiles_js_1.assertSiteAllowed)(siteUrl);
+    const pageSize = params.rowLimit ?? 25000;
+    const cap = params.maxTotalRows;
+    if (!Number.isSafeInteger(pageSize) || pageSize < 1 || pageSize > 25000 ||
+        (cap !== undefined && (!Number.isSafeInteger(cap) || cap < 1))) {
+        throw new errors_js_1.GscError("INVALID_ARGUMENT", "rowLimit must be 1–25000 and maxTotalRows must be a positive integer.");
+    }
+    const client = clientOverride ?? (await (0, auth_js_1.getSearchConsoleClient)());
     const ranked = (0, analytics_rules_js_1.hasAveragePosition)(params);
     const collected = [];
-    const pageSize = params.rowLimit || 25000;
-    let startRow = 0;
     for (;;) {
+        const startRow = collected.length;
+        const requested = cap === undefined ? pageSize : Math.min(pageSize, cap - startRow + 1);
         const response = await client.searchanalytics.query({
-            siteUrl,
-            requestBody: requestBody(params, startRow, pageSize),
+            siteUrl, requestBody: requestBody(params, startRow, requested),
+        }).catch((error) => {
+            const failure = error?.response;
+            if (typeof failure?.status === "number") {
+                (0, errors_js_1.throwForResponse)(failure.status, "", failure.data, new Headers());
+            }
+            throw new errors_js_1.GscError("UPSTREAM_ERROR", "Google did not return Search Analytics data.");
         });
-        const page = response.data.rows;
-        if (!page || page.length === 0)
-            break;
-        for (const raw of page)
-            collected.push(asRow(raw, ranked));
-        const reachedCap = params.maxTotalRows !== undefined && collected.length >= params.maxTotalRows;
-        const fullPage = page.length === pageSize;
-        if (reachedCap && fullPage)
-            throw budgetExceeded(params.maxTotalRows);
-        if (reachedCap || !fullPage)
-            break;
-        startRow += pageSize;
+        const page = (0, client_js_1.parseLegacyAnalytics)(response.data, ranked);
+        if (cap !== undefined && (startRow + page.length > cap ||
+            (startRow + page.length === cap && page.length >= requested))) {
+            throw budgetExceeded(cap);
+        }
+        collected.push(...page);
+        if (page.length < requested)
+            return collected;
     }
-    return collected;
 }

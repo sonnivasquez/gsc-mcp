@@ -12,7 +12,7 @@ import { performance } from 'node:perf_hooks';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const LIMIT = 2 * 1024 * 1024;
 const CLEANUP_MS = 5_000;
-const EXPECTED_TESTS = 113;
+const EXPECTED_TESTS = 119;
 export const TESTS = ['cli-startup', 'cli', 'doctor-online', 'auth', 'setup-localized-flow', 'setup-finish'].map(name => `test/${name}.test.mjs`);
 const ENV_KEYS = new Set(['PATH', 'SYSTEMROOT', 'WINDIR', 'TEMP', 'TMP', 'TMPDIR', 'COMSPEC', 'PATHEXT', 'SYSTEMDRIVE', 'OS', 'NUMBER_OF_PROCESSORS', 'PROCESSOR_ARCHITECTURE', 'LANG', 'LC_ALL', 'TZ']);
 
