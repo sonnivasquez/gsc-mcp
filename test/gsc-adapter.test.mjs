@@ -445,6 +445,23 @@ test("bad metric values never become zero and schema diagnostics remain bounded"
   }
 });
 
+for (const limit of ["exhausted budget", "expired deadline"]) {
+  test("pre-cancellation takes precedence over an " + limit, async () => {
+    const budget = new RequestBudget(limit === "exhausted budget" ? 0 : 1);
+    let calls = 0;
+    const source = new FetchGscDataSource({ getAccessToken: async () => { calls++; return "test"; } }, {
+      signal: AbortSignal.abort(), budget, deadline: limit === "expired deadline" ? 0 : undefined,
+      fetchImpl: async () => { calls++; return Response.json({}); },
+    });
+    await assert.rejects(source.listSites(), {
+      code: "CANCELLED", retryable: false, suggestedAction: "do not resume automatically",
+    });
+    assert.equal(calls, 0);
+    assert.equal(budget.attemptsUsed, 0);
+    assert.equal(budget.oauthAttemptsUsed, 0);
+  });
+}
+
 test("a pre-cancelled request gives actionable guidance without acquiring credentials", async () => {
   let calls = 0;
   const source = new FetchGscDataSource({ getAccessToken: async () => { calls++; return "test"; } }, {

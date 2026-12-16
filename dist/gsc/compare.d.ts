@@ -27,6 +27,14 @@ export interface Comparison<Position extends number | null = number> {
     notObservedInBaseline: ComparedRow<Position>[];
 }
 export type CompareOrder = "deltaClicks" | "deltaImpressions" | "deltaCtrPp" | "positionImprovement";
+export declare function compareCounts(current: Totals, baseline: Totals): {
+    deltaImpressionsPctReason?: "ZERO_BASELINE" | undefined;
+    deltaImpressions: number;
+    deltaImpressionsPct: number | null;
+    deltaClicksPctReason?: "ZERO_BASELINE" | undefined;
+    deltaClicks: number;
+    deltaClicksPct: number | null;
+};
 export declare function comparePeriods<P extends number | null = number>(currentRows: AnalyticsRow<P>[], baselineRows: AnalyticsRow<P>[], orderBy?: CompareOrder, direction?: "asc" | "desc"): Comparison<P>;
 export interface Totals {
     clicks: number;

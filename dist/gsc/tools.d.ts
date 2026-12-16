@@ -25,8 +25,10 @@ export interface CompareTotalsData {
     baseline: Totals;
     deltaClicks: number | null;
     deltaClicksPct: number | null;
+    deltaClicksPctReason?: "ZERO_BASELINE";
     deltaImpressions: number | null;
     deltaImpressionsPct?: number | null;
+    deltaImpressionsPctReason?: "ZERO_BASELINE";
 }
 export interface CompareDimensionalData<Position extends number | null = number> {
     compared: ComparedRow<Position>[];

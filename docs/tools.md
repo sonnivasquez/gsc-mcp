@@ -20,15 +20,23 @@
 
 `status`: `ok` | `partial` (lote con fallos) | `error` (fallo total).
 
-En informes y recomendaciones, un resultado con secciones o categorías fallidas
-lleva `status: "partial"`, `meta.incomplete: true` y avisos por fuente. Si todas
-las fuentes fallan se devuelve `error`. Una consulta válida sin filas es distinta
+Los resultados parciales llevan `status: "partial"` y `meta.incomplete: true`.
+Los informes y las recomendaciones incluyen avisos por fuente. Si todas las
+fuentes fallan se devuelve `error`. Una consulta válida sin filas es distinta
 de un fallo de acceso.
+
+- Si una consulta de páginas falla después de recuperar candidatos,
+  `gsc_content_candidates` y la categoría `create` de `gsc_content_recommendations`
+  conservan los resultados válidos. El aviso `PARTIAL` incluye el código de
+  error y cuántas consultas se completaron. En la cobertura de candidatos,
+  `requestBudget` indica que se agotó el presupuesto y `expansionFailed`
+  señala un fallo al consultar páginas.
 
 - En las comparaciones de totales, si falta la fila de algún período,
   `changeObserved` es falso y las diferencias absolutas y porcentuales
-  son `null`. Un cero observado sí participa en el cálculo. Revisa
-  `NO_OBSERVATIONS` antes de interpretar los totales.
+  son `null`. Si se observó una base de cero, el porcentaje de esa métrica
+  es `null` y `deltaClicksPctReason` o `deltaImpressionsPctReason` indica
+  `ZERO_BASELINE`. Revisa `NO_OBSERVATIONS` antes de interpretar los totales.
 - `gsc_analyze_traffic_drop` distingue `dropsTotal` y `vanishedTotal` de las
   listas de ejemplos. `gsc_check_update_impact` usa esos totales antes de limitar
   las listas y señala si se alcanzó `maxFetchRows`. El calendario de referencia

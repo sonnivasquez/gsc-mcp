@@ -588,15 +588,9 @@ async function fetchWindows(siteUrl, dimensions, period, common, deps) {
 // A window can contain a genuine all-zero observation. Only the presence
 // of both aggregate rows establishes whether differences are measurable.
 function aggregateChanges(current, baseline, changeObserved) {
-    const deltaClicks = changeObserved ? current.clicks - baseline.clicks : null;
-    const deltaImpressions = changeObserved ? current.impressions - baseline.impressions : null;
-    return {
-        changeObserved,
-        deltaClicks,
-        deltaClicksPct: deltaClicks !== null && baseline.clicks > 0 ? 100 * deltaClicks / baseline.clicks : null,
-        deltaImpressions,
-        deltaImpressionsPct: deltaImpressions !== null && baseline.impressions > 0 ? 100 * deltaImpressions / baseline.impressions : null,
-    };
+    if (changeObserved)
+        return { changeObserved, ...(0, compare_js_1.compareCounts)(current, baseline) };
+    return { changeObserved, deltaClicks: null, deltaClicksPct: null, deltaImpressions: null, deltaImpressionsPct: null };
 }
 async function gscPerformanceOverview(input, deps = {}) {
     const fetchedAt = new Date().toISOString();
@@ -1247,6 +1241,7 @@ async function gscContentCandidates(input, deps = {}) {
         const candidates = [];
         const stats = { truncated: win.truncated, fetchedRows: win.fetchedRows };
         const warnings = [{ code: "CANDIDATE", message: "A query at position 25 may already have content. Review it before creating a page." }];
+        let stoppedBy;
         const common = queryOptions(input);
         const selected = queries.slice(0, Math.min(limit, maxExpand));
         for (const q of selected) {
@@ -1261,9 +1256,17 @@ async function gscContentCandidates(input, deps = {}) {
                 });
             }
             catch (err) {
-                if (!candidates.length || !(err instanceof errors_js_1.GscError) || err.code !== "REQUEST_BUDGET_EXCEEDED")
+                // Keep completed expansions, but never mask cancellation or an invalid session.
+                if (!candidates.length || !(err instanceof errors_js_1.GscError) || err.code === "CANCELLED" || err.code.startsWith("AUTH_"))
                     throw err;
-                warnings.push({ code: "PARTIAL", message: "The request budget ran out before every selected query could be expanded." });
+                stoppedBy = err.code === "REQUEST_BUDGET_EXCEEDED" ? "requestBudget" : "expansionFailed";
+                warnings.push({
+                    code: "PARTIAL",
+                    message: stoppedBy === "requestBudget"
+                        ? "The request budget ran out before every selected query could be expanded."
+                        : "A page lookup failed. Only completed queries are included.",
+                    details: { code: err.code, completed: candidates.length, selected: selected.length },
+                });
                 break;
             }
             stats.truncated ||= pages.truncated;
@@ -1281,8 +1284,8 @@ async function gscContentCandidates(input, deps = {}) {
         const coverage = analyticsCoverage(stats, candidates.length, limit < queries.length && limit <= maxExpand);
         if (maxExpand < queries.length && maxExpand < limit)
             coverage.stoppedBecause.push("maxExpand");
-        if (candidates.length < selected.length)
-            coverage.stoppedBecause.push("requestBudget");
+        if (stoppedBy)
+            coverage.stoppedBecause.push(stoppedBy);
         coverage.truncatedByProduct ||= candidates.length < queries.length;
         return (0, envelope_js_1.ok)({ candidates, candidatesTotal: queries.length }, { source: "google_search_console", fetchedAt, siteUrl: input.siteUrl }, {
             attempts: budget.attemptsUsed, coverage, warnings,

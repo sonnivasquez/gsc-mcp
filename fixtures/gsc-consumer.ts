@@ -37,6 +37,8 @@ export async function dynamicSearch(cmpInput: CompareInput, cannInput: Cannibali
     // @ts-expect-error The surface may be Discover or Google News.
     result.compared[0].current!.position.toFixed(1);
   } else {
+    const clicksReason: "ZERO_BASELINE" | undefined = result.deltaClicksPctReason;
+    const impressionsReason: "ZERO_BASELINE" | undefined = result.deltaImpressionsPctReason;
     // @ts-expect-error Missing periods have no measured change.
     result.deltaClicks.toFixed(1);
   }

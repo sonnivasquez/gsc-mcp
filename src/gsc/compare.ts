@@ -38,21 +38,28 @@ function pct(current: number, baseline: number): { value: number | null; zeroBas
   return { value: (100 * (current - baseline)) / baseline, zeroBaseline: false };
 }
 
+// Both inputs must be observed. A missing period cannot establish a zero baseline.
+export function compareCounts(current: Totals, baseline: Totals) {
+  const clicks = pct(current.clicks, baseline.clicks);
+  const impressions = pct(current.impressions, baseline.impressions);
+  return {
+    deltaClicks: current.clicks - baseline.clicks,
+    deltaClicksPct: clicks.value,
+    ...(clicks.zeroBaseline ? { deltaClicksPctReason: "ZERO_BASELINE" as const } : {}),
+    deltaImpressions: current.impressions - baseline.impressions,
+    deltaImpressionsPct: impressions.value,
+    ...(impressions.zeroBaseline ? { deltaImpressionsPctReason: "ZERO_BASELINE" as const } : {}),
+  };
+}
+
 function comparePair<P extends number | null>(key: string, current: Metrics<P> | null, baseline: Metrics<P> | null): ComparedRow<P> {
   if (current !== null && baseline !== null) {
-    const clicks = pct(current.clicks, baseline.clicks);
-    const impressions = pct(current.impressions, baseline.impressions);
     return {
       key,
       observation: "observed_in_both",
       current,
       baseline,
-      deltaClicks: current.clicks - baseline.clicks,
-      deltaClicksPct: clicks.value,
-      ...(clicks.zeroBaseline ? { deltaClicksPctReason: "ZERO_BASELINE" as const } : {}),
-      deltaImpressions: current.impressions - baseline.impressions,
-      deltaImpressionsPct: impressions.value,
-      ...(impressions.zeroBaseline ? { deltaImpressionsPctReason: "ZERO_BASELINE" as const } : {}),
+      ...compareCounts(current, baseline),
       deltaCtrPp: 100 * (current.ctr - baseline.ctr),
       deltaPosition: current.position === null || baseline.position === null ? null : current.position - baseline.position,
       positionImprovement: current.position === null || baseline.position === null ? null : baseline.position - current.position,

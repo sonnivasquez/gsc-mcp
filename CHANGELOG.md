@@ -2,6 +2,11 @@
 
 ## 1.3.2
 
+- Las recomendaciones conservan los resultados válidos si falla una consulta
+  de páginas posterior. Los resultados parciales incluyen `meta.incomplete`.
+- Los totales indican `ZERO_BASELINE` por métrica cuando la base observada
+  vale cero. Una cancelación previa prevalece aunque el plazo o el presupuesto
+  ya se hayan agotado.
 - Las comparaciones sin observaciones devuelven variaciones nulas. Los
   informes y las recomendaciones con fallos parciales indican `partial`.
   Las métricas requeridas ausentes devuelven `UPSTREAM_SCHEMA_CHANGED`.

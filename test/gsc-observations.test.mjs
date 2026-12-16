@@ -198,6 +198,67 @@ test("page expansion preserves filters, row limits and useful results at budget 
   assert.equal(second.calls.length, 2);
 });
 
+function expansionFixture(maxAttempts, denyFirst = false, status = 403) {
+  return fixture(q => {
+    if (q.dimensions[0] === "query") return [row("first"), row("second"), row("third")];
+    const query = q.dimensionFilterGroups[0].filters[0].expression;
+    if (denyFirst || query === "second") return Response.json({ error: "private detail" }, { status });
+    return [row("/" + query)];
+  }, maxAttempts);
+}
+
+for (const [reason, code, budget, attempts] of [
+  ["expansionFailed", "PROPERTY_PERMISSION_DENIED", 12, 3],
+  ["requestBudget", "REQUEST_BUDGET_EXCEEDED", 2, 2],
+]) {
+  test("create retains recommendations and their evidence after " + reason, async () => {
+    const { deps, calls } = expansionFixture(budget);
+    const result = await tools.gscContentRecommendations({ ...range, categories: ["create"] }, deps);
+    assert.equal(result.status, "partial");
+    assert.equal(result.meta.incomplete, true);
+    assert.equal(result.meta.googleDataAttempts, attempts);
+    assert.equal(calls.length, attempts);
+    const warning = result.meta.warnings.find(w => w.code === "PARTIAL");
+    assert.match(warning.message, /create/);
+    assert.deepEqual(warning.details, { code, completed: 1, selected: 3 });
+    assert.doesNotMatch(JSON.stringify(result), /private detail/);
+    assert.deepEqual(result.data.recommendations.map(r => r.entity), ["first"]);
+    const datasetId = result.data.recommendations[0].evidence[0];
+    const evidence = await tools.gscGetDataset({ datasetId }, deps);
+    assert.deepEqual(evidence.data.rows, [{ query: "first", impressions: 1000 }]);
+  });
+
+  test("candidate coverage distinguishes " + reason + " from other limits", async () => {
+    const { deps } = expansionFixture(budget);
+    const result = await tools.gscContentCandidates(range, deps);
+    assert.equal(result.status, "partial");
+    assert.equal(result.meta.incomplete, true);
+    assert.equal(result.data.candidatesTotal, 3);
+    assert.deepEqual(result.data.candidates.map(c => c.observedPages), [["/first"]]);
+    assert.deepEqual(result.meta.coverage.stoppedBecause, [reason]);
+    assert.equal(result.meta.coverage.fetchedRows, 4);
+    assert.equal(result.meta.coverage.returnedRows, 1);
+  });
+}
+
+test("a rejected session after an expansion still requires authentication", async () => {
+  const { deps, calls } = expansionFixture(12, false, 401);
+  const result = await tools.gscContentRecommendations({ ...range, categories: ["create"] }, deps);
+  assert.equal(result.status, "error");
+  assert.equal(result.error.code, "AUTH_EXPIRED");
+  assert.equal(result.data, null);
+  assert.equal(calls.length, 3);
+});
+
+test("a failure before any expansion succeeds remains an error", async () => {
+  const { deps, calls } = expansionFixture(12, true);
+  const result = await tools.gscContentRecommendations({ ...range, categories: ["create"] }, deps);
+  assert.equal(result.status, "error");
+  assert.equal(result.error.code, "PROPERTY_PERMISSION_DENIED");
+  assert.equal(result.data, null);
+  assert.equal(calls.length, 2);
+});
+
 test("Discover and Google News keep valid data without synthesizing a ranking", async () => {
   for (const searchType of ["discover", "googleNews"]) {
     const results = fixture(({ dimensions }) => [{
@@ -268,8 +329,28 @@ test("aggregate changes require both observations and preserve a measured drop t
       assert.equal(result.deltaClicks, observed ? -120 : null);
       assert.equal(result.deltaImpressions, observed ? -1200 : null);
       assert.equal(result.deltaClicksPct, observed ? -100 : null);
+      assert.equal(result.deltaClicksPctReason, undefined);
+      assert.equal(result.deltaImpressionsPctReason, undefined);
     }
     assert.equal(overview.data.comparison.deltaImpressionsPct, observed ? -100 : null);
+  }
+});
+
+test("aggregate zero baselines identify the affected metrics individually", async () => {
+  for (const impressions of [0, 500]) {
+    const { deps } = fixture(q => q.startDate === range.startDate
+      ? [row(null, 10)] : [{ ...row(null, 0), impressions }]);
+    const totals = await tools.gscComparePeriods({ ...range, dimension: "none" }, deps);
+    const overview = await tools.gscPerformanceOverview({ ...range, includeComparison: true, includeTimeline: false }, deps);
+    for (const result of [totals.data, overview.data.comparison]) {
+      assert.equal(result.changeObserved, true);
+      assert.equal(result.deltaClicks, 10);
+      assert.equal(result.deltaClicksPct, null);
+      assert.equal(result.deltaClicksPctReason, "ZERO_BASELINE");
+      assert.equal(result.deltaImpressions, 1000 - impressions);
+      assert.equal(result.deltaImpressionsPct, impressions ? 100 : null);
+      assert.equal(result.deltaImpressionsPctReason, impressions ? undefined : "ZERO_BASELINE");
+    }
   }
 });
 

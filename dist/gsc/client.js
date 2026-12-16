@@ -136,11 +136,11 @@ class FetchGscDataSource {
         }
     }
     async call(path, init, op) {
+        if (this.signal?.aborted)
+            throw new errors_js_1.GscError("CANCELLED", "operation aborted");
         if (this.deadline !== undefined && Date.now() >= this.deadline)
             throw new errors_js_1.GscError("REQUEST_BUDGET_EXCEEDED", "call deadline reached");
         this.budget.assertAvailable();
-        if (this.signal?.aborted)
-            throw new errors_js_1.GscError("CANCELLED", "operation aborted");
         let token;
         try {
             const timeout = this.deadline === undefined ? this.timeoutMs : Math.min(this.timeoutMs ?? 15000, this.deadline - Date.now());
