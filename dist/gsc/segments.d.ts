@@ -1,4 +1,4 @@
-import type { AnalyticsRow } from "./client.js";
+import type { ObservedRow } from "./client.js";
 export declare const SEGMENTS_RULE_VERSION = "t13.1";
 export interface SegmentDef {
     id: string;
@@ -25,4 +25,4 @@ export interface SegmentsAnalysis {
     classificationMode: "local_dataset";
     warnings: string[];
 }
-export declare function analyzeSegments(rows: AnalyticsRow[], dimensions: string[], defs: SegmentDef[]): SegmentsAnalysis;
+export declare function analyzeSegments(rows: ObservedRow[], dimensions: string[], defs: SegmentDef[]): SegmentsAnalysis;

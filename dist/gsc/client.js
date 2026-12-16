@@ -1,9 +1,11 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.FetchGscDataSource = void 0;
+exports.parseLegacyAnalytics = parseLegacyAnalytics;
 const properties_js_1 = require("../setup/properties.js");
 const zod_1 = require("zod");
 const fetch_guard_js_1 = require("../fetch-guard.js");
+const auth_provider_js_1 = require("../auth-provider.js");
 const profiles_js_1 = require("../profiles.js");
 const budget_js_1 = require("./budget.js");
 const analytics_rules_js_1 = require("./analytics-rules.js");
@@ -13,12 +15,15 @@ const INSPECTION = "https://searchconsole.googleapis.com/v1/urlInspection/index:
 const MAX_PAGE = 25_000;
 // Provider responses are parsed once, here, with zod. Parse failures carry
 // field paths only — never received values, which may hold user queries.
+// Accept actual numbers and the numeric strings returned by some Google
+// endpoints. Coercing null, booleans or blank strings invents observations.
+const metric = zod_1.z.union([zod_1.z.number(), zod_1.z.string().trim().min(1).pipe(zod_1.z.coerce.number())]);
 const AnalyticsRowSchema = zod_1.z.object({
     keys: zod_1.z.array(zod_1.z.string()).default([]),
-    clicks: zod_1.z.coerce.number(),
-    impressions: zod_1.z.coerce.number(),
-    ctr: zod_1.z.coerce.number(),
-    position: zod_1.z.coerce.number(),
+    clicks: metric,
+    impressions: metric,
+    ctr: metric,
+    position: metric,
 });
 const SearchAnalyticsResponse = zod_1.z.object({
     rows: zod_1.z.array(AnalyticsRowSchema).default([]),
@@ -28,10 +33,19 @@ const SearchAnalyticsResponse = zod_1.z.object({
 const UnrankedAnalyticsResponse = SearchAnalyticsResponse.extend({
     rows: zod_1.z.array(AnalyticsRowSchema.omit({ position: true })).default([]),
 });
+// Keep the complete inspection payload, including future Google fields.
+const InspectionResponse = zod_1.z.looseObject({ inspectionResult: zod_1.z.looseObject({}) });
+const resourceId = zod_1.z.string().refine(value => value.trim().length > 0);
+// An empty response is valid. An incomplete metric in a returned row is
+// not a measured zero. Use the same rules as the REST reader.
+function parseLegacyAnalytics(body, ranked) {
+    const schema = ranked ? SearchAnalyticsResponse : UnrankedAnalyticsResponse;
+    return parseOrThrow(schema, body, "searchAnalytics.query").rows;
+}
 const SitesResponse = zod_1.z.object({
     siteEntry: zod_1.z
         .array(zod_1.z.object({
-        siteUrl: zod_1.z.string().default(""),
+        siteUrl: resourceId,
         permissionLevel: zod_1.z.string().default(""),
         platformProperty: zod_1.z.object({ platform: zod_1.z.string(), handle: zod_1.z.string().optional() }).optional(),
     }))
@@ -40,10 +54,10 @@ const SitesResponse = zod_1.z.object({
 const SitemapsResponse = zod_1.z.object({
     sitemap: zod_1.z
         .array(zod_1.z.object({
-        path: zod_1.z.string().default(""),
+        path: resourceId,
         lastSubmitted: zod_1.z.string().optional(),
-        warnings: zod_1.z.coerce.number().default(0),
-        errors: zod_1.z.coerce.number().default(0),
+        warnings: metric.default(0),
+        errors: metric.default(0),
     }))
         .default([]),
 });
@@ -51,17 +65,8 @@ function parseOrThrow(schema, body, op) {
     const parsed = schema.safeParse(body);
     if (parsed.success)
         return parsed.data;
-    const paths = parsed.error.issues.map((i) => i.path.join(".")).join(", ");
+    const paths = parsed.error.issues.slice(0, 8).map((i) => i.path.join(".")).join(", ");
     throw new errors_js_1.GscError("UPSTREAM_SCHEMA_CHANGED", `${op} response shape changed (fields: ${paths || "root"})`);
-}
-function errorDetail(body) {
-    if (typeof body === "object" && body !== null && "error" in body) {
-        const nested = body.error;
-        if (typeof nested === "object" && nested !== null && "message" in nested && typeof nested.message === "string") {
-            return nested.message.slice(0, 300);
-        }
-    }
-    return "provider error";
 }
 // The AuthProvider surfaces plain Errors with a CODE prefix; the envelope
 // needs typed errors, so the adapter translates at its boundary.
@@ -73,7 +78,7 @@ function authFailure(err) {
         });
     }
     const expired = message.startsWith("REAUTH_REQUIRED");
-    throw new errors_js_1.GscError(expired ? "AUTH_EXPIRED" : "AUTH_REQUIRED", message, {
+    throw new errors_js_1.GscError(expired ? "AUTH_EXPIRED" : "AUTH_REQUIRED", "No usable Google session.", {
         suggestedAction: "run `gsc auth login` in a terminal",
     });
 }
@@ -122,6 +127,7 @@ class FetchGscDataSource {
             return await this.fetchImpl(path, {
                 ...init,
                 headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", ...(init.headers ?? {}) },
+                redirect: "error",
                 signal,
             });
         }
@@ -130,17 +136,20 @@ class FetchGscDataSource {
         }
     }
     async call(path, init, op) {
+        if (this.signal?.aborted)
+            throw new errors_js_1.GscError("CANCELLED", "operation aborted");
         if (this.deadline !== undefined && Date.now() >= this.deadline)
             throw new errors_js_1.GscError("REQUEST_BUDGET_EXCEEDED", "call deadline reached");
+        this.budget.assertAvailable();
         let token;
         try {
-            token = this.signal
-                ? await (0, fetch_guard_js_1.withAbort)(this.provider.getAccessToken(), this.signal)
-                : await this.provider.getAccessToken();
+            const timeout = this.deadline === undefined ? this.timeoutMs : Math.min(this.timeoutMs ?? 15000, this.deadline - Date.now());
+            token = await (0, fetch_guard_js_1.withAbort)((0, auth_provider_js_1.tokenForRequest)(this.provider, timeout, () => this.budget.recordRenewal()), this.signal);
         }
         catch (err) {
+            if (err instanceof errors_js_1.GscError && ["UPSTREAM_TIMEOUT", "CANCELLED", "REQUEST_BUDGET_EXCEEDED"].includes(err.code))
+                throw err;
             authFailure(err);
-            throw new errors_js_1.GscError("AUTH_REQUIRED", "unreachable");
         }
         return this.budget.run(async (_attempt, signal) => {
             this.dataAttempts++;
@@ -153,7 +162,7 @@ class FetchGscDataSource {
                 body = null;
             }
             if (!response.ok) {
-                (0, errors_js_1.throwForResponse)(response.status, response.statusText, errorDetail(body), response.headers);
+                (0, errors_js_1.throwForResponse)(response.status, response.statusText, body, response.headers);
             }
             if (body === null) {
                 throw new errors_js_1.GscError("UPSTREAM_SCHEMA_CHANGED", `${op} returned no JSON body`);
@@ -194,12 +203,21 @@ class FetchGscDataSource {
             : undefined;
         const pageSize = Math.min(q.rowLimit ?? MAX_PAGE, MAX_PAGE);
         const maxFetch = q.maxFetchRows ?? 5_000;
+        if (!Number.isInteger(pageSize) || pageSize < 1) {
+            throw new errors_js_1.GscError("INVALID_ARGUMENT", "rowLimit must be a positive integer");
+        }
+        if (!Number.isInteger(maxFetch) || maxFetch < 1 || maxFetch > 50_000) {
+            throw new errors_js_1.GscError("INVALID_ARGUMENT", "maxFetchRows must be an integer between 1 and 50000");
+        }
         const rows = [];
         let startRow = 0;
         let pagesFetched = 0;
         let upstreamAggregationType;
         let metadata;
         for (;;) {
+            // A single extra row distinguishes a short page ending exactly at the
+            // cap from a truncated result. Never store more than the requested cap.
+            const requested = Math.min(pageSize, maxFetch - rows.length + 1);
             const body = await this.call(`${WEBMASTERS}/${encodeURIComponent(siteUrl)}/searchAnalytics/query`, {
                 method: "POST",
                 body: JSON.stringify({
@@ -211,12 +229,15 @@ class FetchGscDataSource {
                     scope: q.scope,
                     ...(q.aggregationType ? { aggregationType: q.aggregationType } : {}),
                     dataState: q.dataState ?? "final",
-                    rowLimit: pageSize,
+                    rowLimit: requested,
                     startRow,
                 }),
             }, "searchAnalytics.query");
             const parsed = parseOrThrow(schema, body, "searchAnalytics.query");
             const page = parsed.rows;
+            if (q.dimensions.length && page.some(row => row.keys.length !== q.dimensions.length || row.keys.some(key => !key.trim()))) {
+                throw new errors_js_1.GscError("UPSTREAM_SCHEMA_CHANGED", "searchAnalytics.query response has invalid dimension keys.");
+            }
             upstreamAggregationType = parsed.responseAggregationType ?? upstreamAggregationType;
             if (parsed.metadata) {
                 metadata ??= {};
@@ -231,19 +252,23 @@ class FetchGscDataSource {
             if (room <= 0)
                 return { rows, pagesFetched, truncated: true, upstreamAggregationType, metadata };
             rows.push(...page.slice(0, room));
-            if (page.length < pageSize)
+            if (page.length < requested)
                 return { rows, pagesFetched, truncated: page.length > room, upstreamAggregationType, metadata };
             if (rows.length >= maxFetch)
                 return { rows, pagesFetched, truncated: true, upstreamAggregationType, metadata };
-            startRow += pageSize;
+            startRow += requested;
         }
     }
     async inspectUrl(siteUrl, inspectionUrl, languageCode) {
         this.checkWebsite(siteUrl);
-        return this.call(INSPECTION, {
+        if (!(0, profiles_js_1.isInspectionUrlForProperty)(inspectionUrl, siteUrl)) {
+            throw new errors_js_1.GscError("INVALID_ARGUMENT", "Inspection requires an HTTP(S) URL within the selected property.");
+        }
+        const result = await this.call(INSPECTION, {
             method: "POST",
             body: JSON.stringify({ inspectionUrl, siteUrl, ...(languageCode ? { languageCode } : {}) }),
         }, "urlInspection.index.inspect");
+        return parseOrThrow(InspectionResponse, result, "urlInspection.index.inspect");
     }
     async listSitemaps(siteUrl) {
         this.checkWebsite(siteUrl);

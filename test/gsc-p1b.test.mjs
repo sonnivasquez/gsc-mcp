@@ -203,15 +203,19 @@ test("T20 schedules first unique sites in input order with at most three active 
     { sites, startDate: "2026-08-01", endDate: "2026-08-28" },
     deps(fetchImpl, new DatasetStore())
   );
-  await Promise.resolve();
-  assert.deepEqual(started, sites.slice(0, 3));
-  assert.equal(active, 3);
+  // Allow all pending token checks to settle before inspecting the first
+  // wave. Keep the simulated requests blocked until we have the snapshot.
+  await new Promise((resolve) => setImmediate(resolve));
+  const firstWave = [...started];
+  const initialActive = active;
   while (pending.length) {
     pending.shift()();
     await new Promise((resolve) => setImmediate(resolve));
   }
   const env = await run;
   assert.equal(env.status, "ok");
+  assert.deepEqual(firstWave, sites.slice(0, 3));
+  assert.equal(initialActive, 3);
   assert.equal(peak, 3);
   assert.equal(started.length, 5);
   assert.deepEqual(env.data.sites.map((entry) => entry.siteUrl), [...sites].sort());
@@ -368,7 +372,9 @@ test("T19 retries the later category after a failed query and retains five expan
     { siteUrl: SITE, startDate: "2026-08-01", endDate: "2026-08-28", categories: ["update", "create"] },
     { ...deps(fetchImpl, new DatasetStore()), budget }
   );
-  assert.equal(env.status, "ok");
+  assert.equal(env.status, "partial");
+  assert.equal(env.meta.incomplete, true);
+  assert.ok(env.meta.warnings.some(w => w.code === "CATEGORY_UNAVAILABLE" && w.message.includes("update")));
   assert.equal(env.data.recommendationsTotal, 5);
   assert.ok(env.data.recommendations.every((r) => r.actionCandidate === "create" && r.evidence.length === 1));
   assert.equal(calls.filter(({ body }) => body.dimensions.join() === "query").length, 2);
@@ -484,7 +490,9 @@ test("T21 does not retain a failed page window or share one across reports", asy
   const input = { siteUrl: SITE, startDate: "2026-08-01", endDate: "2026-08-28", sections: ["movers", "alerts"] };
   const budget = new RequestBudget();
   const first = await tools.gscGenerateReport(input, { ...deps(fetchImpl, new DatasetStore()), budget });
-  assert.equal(first.status, "ok");
+  assert.equal(first.status, "partial");
+  assert.equal(first.meta.incomplete, true);
+  assert.ok(first.meta.warnings.some(w => w.code === "SECTION_UNAVAILABLE" && w.message.includes("Movers")));
   assert.match(first.data.content, /Movers unavailable\./);
   assert.match(first.data.content, /- \[warning\] \/page/);
   assert.equal(calls.length, 3);

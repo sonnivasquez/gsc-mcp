@@ -196,7 +196,7 @@ test("auth mode, site resolution, and write-gate messages stay exact", async () 
     );
   });
   await withEnv({ GSC_AUTH_MODE: undefined, GSC_KEY_FILE: join(root, "missing-key.json") }, () => {
-    assert.throws(() => getConfig(), /Service account key file not found at: /);
+    assert.throws(() => getConfig(), e => e.code === "AUTH_REQUIRED" && !e.message.includes(process.env.GSC_KEY_FILE));
   });
   assert.equal(resolveSiteUrl("  sc-domain:example.com  "), "sc-domain:example.com");
   assert.throws(
@@ -288,7 +288,7 @@ test("date windows end yesterday and the prior window sits immediately before", 
   }
 });
 
-test("fetchAllRows builds the Search Analytics request and maps missing metrics", async () => {
+test("fetchAllRows builds the Search Analytics request and preserves measured zeros", async () => {
   setInstanceAllowlist(null);
   const calls = [];
   const client = {
@@ -300,7 +300,7 @@ test("fetchAllRows builds the Search Analytics request and maps missing metrics"
             data: {
               rows: [
                 { keys: ["q"], clicks: 2, impressions: 4, ctr: 0.5, position: 3 },
-                {},
+                { keys: ["zero"], clicks: 0, impressions: 4, ctr: 0, position: 3 },
               ],
             },
           };
@@ -350,7 +350,7 @@ test("fetchAllRows builds the Search Analytics request and maps missing metrics"
     }
   );
   assert.deepEqual(plain, []);
-  assert.deepEqual(rows[1], { keys: [], clicks: 0, impressions: 0, ctr: 0, position: 0 });
+  assert.deepEqual(rows[1], { keys: ["zero"], clicks: 0, impressions: 4, ctr: 0, position: 3 });
   setInstanceAllowlist(null);
 });
 
@@ -396,7 +396,7 @@ test("submitSitemap builds property candidates, default feeds, and failure hints
     sitemaps: {
       submit: async (request) => {
         calls.push(request);
-        if (request.siteUrl === "sc-domain:example.com") throw new Error("domain denied");
+        if (request.siteUrl === "sc-domain:example.com") throw { response: { status: 403, data: { error: { errors: [{ reason: "insufficientPermissions" }] } } } };
       },
     },
   };
@@ -422,7 +422,7 @@ test("submitSitemap builds property candidates, default feeds, and failure hints
   const denied = {
     sitemaps: {
       submit: async () => {
-        throw new Error("no permission");
+        throw { response: { status: 403, data: { error: { errors: [{ reason: "forbidden" }] } } } };
       },
     },
   };
@@ -432,7 +432,7 @@ test("submitSitemap builds property candidates, default feeds, and failure hints
   assert.equal(failed.sitemapUrl, "https://cdn.example/map.xml");
   assert.equal(
     failed.error,
-    "no permission Tried: sc-domain:example.com, https://example.com/, https://www.example.com/. Check that the authenticated account has sitemap permission on the property in Search Console."
+    "Google rejected the selected property. Tried: sc-domain:example.com, https://example.com/, https://www.example.com/. Check that the authenticated account has sitemap permission on the property in Search Console."
   );
 
   const gated = await withEnv({ GSC_ACCESS_MODE: "readonly", GSC_SCOPES: undefined, GSC_ENABLE_WRITE: undefined }, () =>
@@ -450,7 +450,7 @@ test("submitUrl and submitBatch build Indexing API arguments and quota notes", a
     urlNotifications: {
       publish: async (args) => {
         calls.push(args);
-        return { data: { urlNotificationMetadata: { latestUpdate: { notifyTime: "2026-02-02T00:00:00Z" } } } };
+        return { data: { urlNotificationMetadata: { latestRemove: { notifyTime: "2026-02-02T00:00:00Z" } } } };
       },
     },
   };
@@ -460,7 +460,7 @@ test("submitUrl and submitBatch build Indexing API arguments and quota notes", a
   assert.equal(one.notifyTime, "2026-02-02T00:00:00Z");
   assert.equal(
     one.note,
-    "Google has been notified. The Indexing API officially supports JobPosting and BroadcastEvent schema types, but processes requests for all page types. Priority is not guaranteed for non-job pages."
+    "Google has been notified. The Indexing API supports JobPosting and BroadcastEvent embedded in VideoObject. Indexing is not guaranteed."
   );
   const failed = await withEnv(WRITE, () =>
     submitUrl("https://example.com/b", "URL_UPDATED", {
@@ -544,7 +544,7 @@ test("image page audit classifies markup and reports the same finding fields", a
       true,
       0,
       20,
-      { resolveHost: async () => ["93.184.216.34"] }
+      { resolveHost: async () => ["93.184.216.34"], fetchImpl: globalThis.fetch }
     );
     assert.equal(audited.audits.length, 5);
     assert.equal(audited.audits[0].status, "ok");
@@ -597,7 +597,7 @@ test("image page audit classifies markup and reports the same finding fields", a
       }
       throw new Error(String(url));
     };
-    const pixels = await imagePageAudit([pixelPage], true, 2, 5, { resolveHost: async () => ["93.184.216.34"] });
+    const pixels = await imagePageAudit([pixelPage], true, 2, 5, { resolveHost: async () => ["93.184.216.34"], fetchImpl: globalThis.fetch });
     const pixel = pixels.audits[0].images[0];
     assert.equal(pixel.fetched, true);
     assert.equal(pixel.format, "image/png");
@@ -614,7 +614,7 @@ test("image page audit classifies markup and reports the same finding fields", a
       iptc_caption: false,
       digital_source_type: null,
     });
-    assert.ok(pixel.issues.includes("below Google's ~250x200 indexing minimum"));
+    assert.ok(pixel.issues.includes("small image dimensions (local heuristic)"));
   } finally {
     globalThis.fetch = realFetch;
     setInstanceAllowlist(null);
@@ -640,7 +640,7 @@ test("genai conversation queries aggregate, rank, and timeline the fixture rows"
       { keys: ["yes", "https://example.com/b"], clicks: 1, impressions: 6, ctr: 0, position: 8 },
       { keys: ["go on", "https://example.com/a"], clicks: 0, impressions: 0, ctr: 0, position: 1 },
       { keys: ["what about resend", "https://example.com/c"], clicks: 0, impressions: 3, ctr: 0, position: 5 },
-      { keys: ["best crm software"], clicks: 9, impressions: 90, ctr: 0.1, position: 2 },
+      { keys: ["best crm software", "https://example.com/b"], clicks: 9, impressions: 90, ctr: 0.1, position: 2 },
     ];
   };
   const out = await genaiConversationQueries(14, 2, 1, true, "sc-domain:example.com", fetchRows);

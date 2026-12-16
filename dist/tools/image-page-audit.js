@@ -9,6 +9,7 @@ const image_size_1 = require("image-size");
 const version_js_1 = require("../version.js");
 const exifr_1 = __importDefault(require("exifr"));
 const profiles_js_1 = require("../profiles.js");
+const catalog_js_1 = require("../gsc/catalog.js");
 const fetch_guard_js_1 = require("../fetch-guard.js");
 const errors_js_1 = require("../gsc/errors.js");
 function phrase(parts) {
@@ -20,6 +21,7 @@ const IMAGE_TIMEOUT_MS = 12_000;
 const MAX_PAGE_BYTES = 2 * 1024 * 1024;
 const MAX_IMAGE_BYTES = 20_971_520;
 const PAGE_LIMIT = 5;
+const SMALL_IMAGE = "small image dimensions (local heuristic)";
 const INDEX_MIN_WIDTH = 250;
 const INDEX_MIN_HEIGHT = 200;
 const INDEX_MIN_AREA = 50_000;
@@ -124,15 +126,17 @@ function readMetadata(meta) {
         digital_source_type: source,
     };
 }
-async function inspectImage(src, fetchMetadata, resolveHost) {
+async function inspectImage(src, fetchMetadata, opts) {
     const measured = { fetched: false };
     const { response } = await (0, fetch_guard_js_1.guardedFetch)(src, {
         timeoutMs: IMAGE_TIMEOUT_MS,
         headers: requestHeaders(),
-        resolveHost,
+        resolveHost: opts.resolveHost, fetchImpl: opts.fetchImpl,
     });
-    if (!response.ok)
+    if (!response.ok) {
+        (0, fetch_guard_js_1.discardBody)(response);
         return measured;
+    }
     let buffer;
     try {
         buffer = await (0, fetch_guard_js_1.readBoundedBody)(response, { maxBytes: MAX_IMAGE_BYTES, timeoutMs: IMAGE_TIMEOUT_MS });
@@ -188,10 +192,7 @@ function findingIssues(finding) {
         "no width/height attributes ",
         "(layout shift)",
     ]));
-    pushIssue(issues, Boolean(finding.below_indexing_minimum), phrase([
-        "below Google's ~250x200 ",
-        "indexing minimum",
-    ]));
+    pushIssue(issues, Boolean(finding.below_indexing_minimum), SMALL_IMAGE);
     pushIssue(issues, finding.weight_status === "oversized", "over 500KB");
     pushIssue(issues, Boolean(finding.png_likely_photo), phrase([
         "photo shipped as PNG ",
@@ -310,12 +311,12 @@ function topFixes(issueCounts, lcpLazy, imageObjectCount, previewSet) {
             " image(s) to describe what the image shows",
         ]));
     }
-    const tooSmall = issueCounts["below Google's ~250x200 indexing minimum"] ?? 0;
+    const tooSmall = issueCounts[SMALL_IMAGE] ?? 0;
     if (tooSmall) {
         fixes.push(phrase([
-            "Re-export ",
+            "Review ",
             String(tooSmall),
-            " image(s) above 250x200; below that Google skips them",
+            " small image(s) for their intended use.",
         ]));
     }
     const heavy = (issueCounts["over 500KB"] ?? 0) + (issueCounts["photo shipped as PNG (use WebP/AVIF)"] ?? 0);
@@ -351,7 +352,7 @@ function countIssues(findings) {
     }
     return counts;
 }
-async function auditPage(rawUrl, fetchMetadata, maxImagesPerPage, maxImagesReported, resolveHost, allowUrl) {
+async function auditPage(rawUrl, fetchMetadata, maxImagesPerPage, maxImagesReported, opts, budget, allowUrl) {
     const audit = {
         url: rawUrl,
         status: "ok",
@@ -363,7 +364,7 @@ async function auditPage(rawUrl, fetchMetadata, maxImagesPerPage, maxImagesRepor
         const fetched = await (0, fetch_guard_js_1.guardedFetch)(rawUrl, {
             timeoutMs: PAGE_TIMEOUT_MS,
             headers: requestHeaders(),
-            resolveHost,
+            resolveHost: opts.resolveHost, fetchImpl: opts.fetchImpl,
             allowUrl,
         });
         response = fetched.response;
@@ -376,6 +377,7 @@ async function auditPage(rawUrl, fetchMetadata, maxImagesPerPage, maxImagesRepor
     }
     audit.http_status = response.status;
     if (!response.ok) {
+        (0, fetch_guard_js_1.discardBody)(response);
         audit.status = "fetch_failed";
         audit.error = "HTTP " + String(response.status);
         return audit;
@@ -413,20 +415,31 @@ async function auditPage(rawUrl, fetchMetadata, maxImagesPerPage, maxImagesRepor
         candidates.push({ el, src: resolved, jsLazy: picked.jsLazy });
     }
     const contentImages = candidates.filter((candidate) => !iconLike(candidate));
-    const fetchable = new Set(contentImages.filter((candidate) => !/\.svg(\?|$)/i.test(candidate.src)).map((candidate) => candidate.src));
+    const fetchable = new Set(contentImages.filter((candidate) => !/\.svg([?#]|$)/i.test(candidate.src)).map((candidate) => candidate.src));
     const lcpCandidate = contentImages.length === 0 ? null : contentImages[0];
     const duplicates = duplicateAlts(contentImages);
     const findings = contentImages.map((candidate) => blankFinding(candidate, duplicates));
     const toFetch = findings.filter((finding) => fetchable.has(finding.src)).slice(0, maxImagesPerPage);
     const policyBlocked = new Set();
     for (const finding of toFetch) {
-        try {
-            Object.assign(finding, await inspectImage(finding.src, fetchMetadata, resolveHost));
+        const key = finding.src.split("#")[0];
+        if (!budget.results.has(key)) {
+            if (budget.results.size >= catalog_js_1.MAX_IMAGE_DOWNLOADS) {
+                budget.skipped++;
+                continue;
+            }
+            try {
+                budget.results.set(key, await inspectImage(key, fetchMetadata, opts));
+            }
+            catch (error) {
+                budget.results.set(key, error instanceof errors_js_1.GscError ? null : { fetched: false });
+            }
         }
-        catch (error) {
-            if (error instanceof errors_js_1.GscError)
-                policyBlocked.add(finding.src);
-        }
+        const measured = budget.results.get(key);
+        if (measured)
+            Object.assign(finding, measured);
+        else
+            policyBlocked.add(finding.src);
     }
     for (const finding of findings) {
         finding.issues = findingIssues(finding);
@@ -448,7 +461,7 @@ async function auditPage(rawUrl, fetchMetadata, maxImagesPerPage, maxImagesRepor
     audit.page_checks = {
         total_img_tags: imgElements.length,
         content_images: contentImages.length,
-        images_fetched: toFetch.length,
+        images_fetched: toFetch.filter(item => item.fetched).length,
         lcp_candidate_src: lcpCandidate ? lcpCandidate.src : null,
         lcp_candidate_lazy_loaded: lcpLazy,
         lcp_candidate_fetchpriority: lcpPriority,
@@ -479,11 +492,17 @@ async function imagePageAudit(urls, fetchMetadata = true, maxImagesPerPage = 12,
     const allowUrl = allowlist !== null
         ? (hopUrl) => (0, profiles_js_1.isPageUrlAllowedByAllowlist)(hopUrl, allowlist)
         : undefined;
+    if (![maxImagesPerPage, maxImagesReported].every(n => Number.isSafeInteger(n) && n >= 0)) {
+        throw new errors_js_1.GscError("INVALID_ARGUMENT", "Image count limits must be non-negative integers.");
+    }
+    const budget = { results: new Map(), skipped: 0 };
+    const reportLimit = Math.min(maxImagesReported, catalog_js_1.MAX_IMAGE_ROWS_PER_PAGE);
     const audits = [];
     for (const rawUrl of selected) {
-        audits.push(await auditPage(rawUrl, fetchMetadata, maxImagesPerPage, maxImagesReported, opts.resolveHost, allowUrl));
+        audits.push(await auditPage(rawUrl, fetchMetadata, maxImagesPerPage, reportLimit, opts, budget, allowUrl));
     }
     const overall = {
+        downloads_skipped_by_budget: budget.skipped,
         pages_audited: audits.filter((audit) => audit.status === "ok").length,
         pages_failed: audits.filter((audit) => audit.status !== "ok").length,
         total_issues: audits.reduce((sum, audit) => (sum + Object.values(audit.issue_counts ?? {}).reduce((inner, count) => inner + count, 0)), 0),

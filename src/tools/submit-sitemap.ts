@@ -1,6 +1,7 @@
 import { isPlatformProperty } from "../setup/properties.js";
 import { assertWriteEnabled, getSearchConsoleClient, resolveSiteUrl } from "../auth.js";
-import { assertSiteAllowed } from "../profiles.js";
+import { forbiddenError } from "../gsc/errors.js";
+import { assertSiteAllowed, getInstanceAllowlist, isAllowAllAllowlist } from "../profiles.js";
 
 export interface SitemapSubmitResult {
   siteUrl: string;
@@ -25,13 +26,27 @@ function domainOf(property: string): string {
 function propertyAttempts(configured: string): string[] {
   if (!configured.startsWith(DOMAIN_PREFIX)) return [configured];
   const domain = domainOf(configured);
-  return [configured, `https://${domain}/`, `https://www.${domain}/`];
+  const allowed = getInstanceAllowlist();
+  return [configured, `https://${domain}/`, `https://www.${domain}/`].filter(
+    site => allowed === null || isAllowAllAllowlist(allowed) || allowed.includes(site)
+  );
 }
 
 function feedFor(property: string, explicit?: string): string {
   if (explicit) return explicit;
   if (property.startsWith(DOMAIN_PREFIX)) return `https://${domainOf(property)}/sitemap.xml`;
-  return `${property}sitemap.xml`;
+  return `${property.replace(/\/?$/, "/")}sitemap.xml`;
+}
+
+function propertyRejected(error: unknown): boolean {
+  const response = (error as {
+    response?: { status?: number; data?: { error?: { errors?: { reason?: string }[] } } };
+  } | null)?.response;
+  if (response?.status === 404) return true;
+  if (response?.status !== 403 || forbiddenError(response.data).code !== "PROPERTY_PERMISSION_DENIED") return false;
+  const reasons = response.data?.error?.errors;
+  return Array.isArray(reasons) && reasons.length > 0 &&
+    reasons.every((e) => e?.reason === "insufficientPermissions" || e?.reason === "forbidden");
 }
 
 function propertyNote(used: string, configured: string): string | undefined {
@@ -83,7 +98,6 @@ export async function submitSitemap(
   }
   const client = clientOverride ?? (await getSearchConsoleClient());
   const attempts = propertyAttempts(configured);
-  let firstFailure: { message?: string } | null = null;
 
   for (const property of attempts) {
     const feedpath = feedFor(property, sitemapUrl);
@@ -91,7 +105,7 @@ export async function submitSitemap(
       await client.sitemaps.submit({
         siteUrl: property,
         feedpath,
-      });
+      }, { retry: false });
       const note = propertyNote(property, configured);
       return {
         siteUrl: property,
@@ -101,15 +115,17 @@ export async function submitSitemap(
         ...(note ? { note } : {}),
       };
     } catch (error) {
-      if (!firstFailure) firstFailure = error as { message?: string };
+      if (!propertyRejected(error)) return {
+        siteUrl: property, sitemapUrl: feedpath, success: false,
+        error: "Sitemap submission was not confirmed. Check its status in Search Console before retrying.",
+      };
     }
   }
 
-  const reason = firstFailure?.message || String(firstFailure);
   return {
     siteUrl: configured,
     sitemapUrl: sitemapUrl || feedFor(configured),
     success: false,
-    error: reason + permissionSuffix(attempts),
+    error: "Google rejected the selected property." + permissionSuffix(attempts),
   };
 }

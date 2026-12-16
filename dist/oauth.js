@@ -52,6 +52,7 @@ exports.createLocalCallbackListener = createLocalCallbackListener;
 exports.startLocalCallbackServer = startLocalCallbackServer;
 exports.generateCodeVerifier = generateCodeVerifier;
 exports.codeChallenge = codeChallenge;
+exports.sameSession = sameSession;
 exports.sessionCredentials = sessionCredentials;
 exports.authenticateWithOAuth = authenticateWithOAuth;
 const fs = __importStar(require("fs"));
@@ -299,7 +300,20 @@ function createLocalCallbackListener(port, options) {
         }
         const origin = "http://" + host + ":" + String(port);
         const requestPath = req.url || "/";
-        const url = new URL(requestPath, origin);
+        // The URL constructor is available on the entire supported Node 22 line.
+        let url;
+        try {
+            url = new URL(requestPath, origin);
+        }
+        catch {
+            // Reject a malformed request without settling the pending login.
+        }
+        if (!url || (options?.expectedState !== undefined && (req.method !== "GET" || !requestPath.startsWith("/?") ||
+            url.searchParams.getAll("state").length !== 1 || url.searchParams.get("state") !== options.expectedState))) {
+            res.writeHead(400, plainHeaders());
+            res.end("Invalid OAuth callback");
+            return;
+        }
         if (url.searchParams.has("error")) {
             settled = true;
             stopTimer();
@@ -383,14 +397,16 @@ async function runBrowserAuth(client, key) {
     }
     const pending = (async () => {
         const codeVerifier = generateCodeVerifier();
+        const state = (0, node_crypto_1.randomBytes)(32).toString("base64url");
         const authUrl = client.generateAuthUrl({
+            state,
             access_type: "offline",
             scope: scopesForTier(key.tier),
             prompt: "consent",
             code_challenge_method: "S256",
             code_challenge: codeChallenge(codeVerifier),
         });
-        const listener = createLocalCallbackListener(LOOPBACK_PORT);
+        const listener = createLocalCallbackListener(LOOPBACK_PORT, { expectedState: state });
         await listener.ready;
         await openBrowser(authUrl);
         const code = await listener.code;
@@ -408,14 +424,27 @@ async function runBrowserAuth(client, key) {
         browserLogin = undefined;
     }
 }
+// Keep the session that initiated a renewal alongside the shared promise.
+// A new sign-in under the same client and access mode gets its own renewal.
 const refreshes = new Map();
+function sameSession(a, b) {
+    return a !== null && a.refresh_token === b.refresh_token && a.access_token === b.access_token &&
+        a.expiry_date === b.expiry_date && a.scope === b.scope && a.gsc_client_id === b.gsc_client_id;
+}
 async function refreshSession(key, clientSecret, cached) {
     const { google } = await googleAuthLibrary();
-    const client = new google.auth.OAuth2(key.clientId, clientSecret);
+    const client = new google.auth.OAuth2({ clientId: key.clientId, clientSecret, transporterOptions: { timeout: 15_000, redirect: "error" } });
     client.setCredentials(credentialsOnly(cached));
     let credentials;
     try {
-        ({ credentials } = await client.refreshAccessToken());
+        const timeout = Promise.withResolvers();
+        const timer = setTimeout(() => timeout.reject(new Error(exports.SESSION_EXPIRED)), 15_000);
+        try {
+            ({ credentials } = await Promise.race([client.refreshAccessToken(), timeout.promise]));
+        }
+        finally {
+            clearTimeout(timer);
+        }
     }
     catch {
         throw new Error(exports.SESSION_EXPIRED);
@@ -430,13 +459,13 @@ async function refreshSession(key, clientSecret, cached) {
         gsc_client_id: key.clientId,
     };
     // A logout or replacement while Google was responding must win.
-    if (readSession(key).token?.refresh_token !== cached.refresh_token)
+    if (!sameSession(readSession(key).token, cached))
         throw new Error(exports.SESSION_REQUIRED);
     saveCachedToken(merged, key);
     return merged;
 }
 // Shared by the REST adapter and SDK clients. A cache hit never loads googleapis.
-async function sessionCredentials(key, clientSecret) {
+async function sessionCredentials(key, clientSecret, onRenewal) {
     const session = readSession(key);
     if (session.state === "mismatch")
         throw new Error(exports.SESSION_MISMATCH);
@@ -446,15 +475,17 @@ async function sessionCredentials(key, clientSecret) {
     if (cached.access_token && cached.expiry_date && cached.expiry_date > Date.now() + 60_000)
         return cached;
     const existing = refreshes.get(key.file);
-    if (existing)
-        return existing;
+    if (existing && sameSession(existing.token, cached))
+        return existing.pending;
+    onRenewal?.();
     const pending = refreshSession(key, clientSecret, cached);
-    refreshes.set(key.file, pending);
+    refreshes.set(key.file, { token: cached, pending });
     try {
         return await pending;
     }
     finally {
-        refreshes.delete(key.file);
+        if (refreshes.get(key.file)?.pending === pending)
+            refreshes.delete(key.file);
     }
 }
 async function authenticateWithOAuth(options = {}) {

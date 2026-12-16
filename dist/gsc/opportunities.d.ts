@@ -1,4 +1,4 @@
-import type { AnalyticsRow } from "./client.js";
+import type { ObservedRow } from "./client.js";
 export declare const OPPORTUNITY_RULE_VERSION = "t11.1";
 export type OpportunityKind = "low_ctr" | "striking_distance" | "declining" | "ctr_benchmark" | "low_clicks";
 export interface Opportunity {
@@ -24,19 +24,19 @@ export interface LowCtrOpts {
     maxCtr?: number;
     targetCtr?: number;
 }
-export declare function lowCtr(rows: AnalyticsRow[], opts?: LowCtrOpts): OpportunityResult;
+export declare function lowCtr(rows: ObservedRow[], opts?: LowCtrOpts): OpportunityResult;
 export interface StrikingDistanceOpts {
     minPosition?: number;
     maxPosition?: number;
     minImpressions?: number;
 }
-export declare function strikingDistance(rows: AnalyticsRow[], opts?: StrikingDistanceOpts): OpportunityResult;
+export declare function strikingDistance(rows: ObservedRow[], opts?: StrikingDistanceOpts): OpportunityResult;
 export interface DecliningOpts {
     windowDays?: number;
     minBaseClicks?: number;
     minDeclinePct?: number;
 }
-export declare function declining(windows: [AnalyticsRow[], AnalyticsRow[], AnalyticsRow[]], opts?: DecliningOpts): OpportunityResult;
+export declare function declining(windows: [ObservedRow[], ObservedRow[], ObservedRow[]], opts?: DecliningOpts): OpportunityResult;
 export interface BenchmarkOpts {
     curve?: Array<{
         maxPosition: number;
@@ -44,12 +44,12 @@ export interface BenchmarkOpts {
     }>;
     minImpressions?: number;
 }
-export declare function ctrBenchmark(rows: AnalyticsRow[], opts?: BenchmarkOpts): OpportunityResult;
+export declare function ctrBenchmark(rows: ObservedRow[], opts?: BenchmarkOpts): OpportunityResult;
 export interface LowClicksOpts {
     minImpressions?: number;
     maxClicks?: number;
 }
-export declare function lowClicks(rows: AnalyticsRow[], opts?: LowClicksOpts): OpportunityResult;
-export declare function findOpportunities(kind: string, rows: AnalyticsRow[], opts?: LowCtrOpts & StrikingDistanceOpts & DecliningOpts & BenchmarkOpts & LowClicksOpts & {
-    windows?: [AnalyticsRow[], AnalyticsRow[], AnalyticsRow[]];
+export declare function lowClicks(rows: ObservedRow[], opts?: LowClicksOpts): OpportunityResult;
+export declare function findOpportunities(kind: string, rows: ObservedRow[], opts?: LowCtrOpts & StrikingDistanceOpts & DecliningOpts & BenchmarkOpts & LowClicksOpts & {
+    windows?: [ObservedRow[], ObservedRow[], ObservedRow[]];
 }): OpportunityResult;

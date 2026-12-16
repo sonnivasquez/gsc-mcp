@@ -2,11 +2,12 @@ export { CANONICAL_TOOLS } from "./catalog.js";
 export type { CapabilityKind, CapabilityInfo } from "./catalog.js";
 import type { AuthProvider } from "../auth-provider.js";
 import { RequestBudget } from "./budget.js";
-import type { PerformanceRow } from "./client.js";
+import type { PerformanceRow, SearchType } from "./client.js";
 import type { ToolEnvelope } from "./envelope.js";
 import { type AnalyticsFilterList, type AnalyticsScope } from "./analytics-rules.js";
 import type { DatasetStore } from "./datasets.js";
 import type { DateRange } from "./periods.js";
+import { type DecliningOpts } from "./opportunities.js";
 import type { OpportunityResult } from "./opportunities.js";
 import type { ComparedRow, Totals } from "./compare.js";
 import type { CannibalizationCandidate } from "./cannibalization.js";
@@ -19,29 +20,35 @@ export interface ToolDeps {
     store?: DatasetStore;
 }
 export interface CompareTotalsData {
+    changeObserved?: boolean;
     current: Totals;
     baseline: Totals;
-    deltaClicks: number;
+    deltaClicks: number | null;
     deltaClicksPct: number | null;
-    deltaImpressions: number;
+    deltaClicksPctReason?: "ZERO_BASELINE";
+    deltaImpressions: number | null;
+    deltaImpressionsPct?: number | null;
+    deltaImpressionsPctReason?: "ZERO_BASELINE";
 }
-export interface CompareDimensionalData {
-    compared: ComparedRow[];
+export interface CompareDimensionalData<Position extends number | null = number> {
+    compared: ComparedRow<Position>[];
     comparedTotal: number;
-    notObservedInCurrent: ComparedRow[];
+    notObservedInCurrent: ComparedRow<Position>[];
     notObservedInCurrentTotal: number;
-    notObservedInBaseline: ComparedRow[];
+    notObservedInBaseline: ComparedRow<Position>[];
     notObservedInBaselineTotal: number;
+    notObservedDatasetId?: string;
+    notObservedDatasetExpiresAt?: string;
 }
-export interface CannibalizationData {
-    candidates: CannibalizationCandidate[];
-    candidatesTotal: number;
-    ruleVersion: string;
+export interface CannibalizationData<Position extends number | null = number> {
+    candidates: CannibalizationCandidate<Position>[];
     evidencePreview?: {
         storedCandidates: number;
         encoding: string;
         instructions: string;
     };
+    candidatesTotal: number;
+    ruleVersion: string;
 }
 export interface AlertsData {
     alerts: Alert[];
@@ -101,6 +108,7 @@ export interface UrlResult {
         code: string;
         message: string;
         retryable: boolean;
+        suggestedAction?: string;
     };
 }
 export declare function gscInspectUrls(input: InspectInput, deps?: ToolDeps): Promise<ToolEnvelope<unknown>>;
@@ -150,12 +158,17 @@ export interface OverviewData {
     resolution: string;
 }
 export declare function gscPerformanceOverview(input: OverviewInput, deps?: ToolDeps): Promise<ToolEnvelope<OverviewData>>;
+type RankedWindow = {
+    searchType?: Exclude<SearchType, "discover" | "googleNews" | "webMultimodal">;
+};
 export interface CompareInput extends PeriodInput, SearchCommon {
+    scope?: never;
     dimension: string;
     orderBy?: string;
     sortDirection?: string;
 }
-export declare function gscComparePeriods(input: CompareInput, deps?: ToolDeps): Promise<ToolEnvelope<CompareTotalsData | CompareDimensionalData>>;
+export declare function gscComparePeriods(input: CompareInput & RankedWindow, deps?: ToolDeps): Promise<ToolEnvelope<CompareTotalsData | CompareDimensionalData>>;
+export declare function gscComparePeriods(input: CompareInput, deps?: ToolDeps): Promise<ToolEnvelope<CompareTotalsData | CompareDimensionalData<number | null>>>;
 export interface PageQueriesInput extends PeriodInput, SearchCommon {
     pageUrl: string;
 }
@@ -164,7 +177,7 @@ export interface QueryPagesInput extends PeriodInput, SearchCommon {
 }
 export declare function gscPageQueries(input: PageQueriesInput, deps?: ToolDeps): Promise<ToolEnvelope<unknown>>;
 export declare function gscQueryPages(input: QueryPagesInput, deps?: ToolDeps): Promise<ToolEnvelope<unknown>>;
-export interface OpportunitiesInput extends PeriodInput, SearchCommon {
+export interface OpportunitiesInput extends PeriodInput, SearchCommon, DecliningOpts {
     kind: string;
     dimension?: string;
     minImpressions?: number;
@@ -172,9 +185,6 @@ export interface OpportunitiesInput extends PeriodInput, SearchCommon {
     maxPosition?: number;
     maxCtr?: number;
     targetCtr?: number;
-    minBaseClicks?: number;
-    minDeclinePct?: number;
-    windowDays?: number;
     maxClicks?: number;
     benchmarkCurve?: Array<{
         maxPosition: number;
@@ -183,6 +193,7 @@ export interface OpportunitiesInput extends PeriodInput, SearchCommon {
 }
 export declare function gscFindOpportunities(input: OpportunitiesInput, deps?: ToolDeps): Promise<ToolEnvelope<OpportunityResult>>;
 export interface CannibalizationInput extends PeriodInput, SearchCommon {
+    scope?: never;
     includeTimeline?: boolean;
     timelineQueryLimit?: number;
     minDailyImpressions?: number;
@@ -190,7 +201,8 @@ export interface CannibalizationInput extends PeriodInput, SearchCommon {
     minImpressionsPerPage?: number;
     minSharePct?: number;
 }
-export declare function gscDetectCannibalization(input: CannibalizationInput, deps?: ToolDeps): Promise<ToolEnvelope<CannibalizationData>>;
+export declare function gscDetectCannibalization(input: CannibalizationInput & RankedWindow, deps?: ToolDeps): Promise<ToolEnvelope<CannibalizationData>>;
+export declare function gscDetectCannibalization(input: CannibalizationInput, deps?: ToolDeps): Promise<ToolEnvelope<CannibalizationData<number | null>>>;
 export interface SegmentsInput extends PeriodInput, SearchCommon {
     segments: Array<{
         id: string;
@@ -222,11 +234,8 @@ export interface DropAnalysis {
     missingEvidence: string[];
 }
 export declare function gscAnalyzeTrafficDrop(input: TrafficDropInput, deps?: ToolDeps): Promise<ToolEnvelope<unknown>>;
-export interface DecayInput extends PeriodInput, SearchCommon {
+export interface DecayInput extends PeriodInput, SearchCommon, DecliningOpts {
     dimension?: string;
-    windowDays?: number;
-    minBaseClicks?: number;
-    minDeclinePct?: number;
 }
 export declare function gscContentDecay(input: DecayInput, deps?: ToolDeps): Promise<ToolEnvelope<unknown>>;
 export declare const ALERT_RULES_VERSION = "t17.1";

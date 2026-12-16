@@ -45,7 +45,12 @@
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.1.1",
     "typescript": "5.9.3",
-    "vite": "8.3.2",
+    "vite": "8.3.8",
     "wrangler": "4.147.0"
+  },
+  "overrides": {
+    "sharp": "0.35.5",
+    "undici": "7.30.5",
+    "ws": "8.23.2"
   }
 }

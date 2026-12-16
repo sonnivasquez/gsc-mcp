@@ -1,13 +1,14 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { z } from "zod";
 import type { AuthProvider } from "../auth-provider.js";
-import { guardedFetch } from "../fetch-guard.js";
+import { guardedFetch, readBoundedBody } from "../fetch-guard.js";
 import { RequestBudget } from "../gsc/budget.js";
 import type { DatasetStore } from "../gsc/datasets.js";
 import { fail, ok } from "../gsc/envelope.js";
 import type { ToolEnvelope } from "../gsc/envelope.js";
 import { GscError, propertyNotAllowed } from "../gsc/errors.js";
-import { resolvePeriods } from "../gsc/periods.js";
+import { pacificDay, resolvePeriods } from "../gsc/periods.js";
 import { gscAnalyzeTrafficDrop } from "../gsc/tools.js";
 import { dataDir, getInstanceAllowlist, isAllowAllAllowlist } from "../profiles.js";
 
@@ -30,7 +31,7 @@ import { dataDir, getInstanceAllowlist, isAllowAllAllowlist } from "../profiles.
  * and the snapshot, and the output says so.
  */
 
-export const UPDATE_FEED_URL = "https://status.search.google.com/en/rss";
+export const UPDATE_FEED_URL = "https://status.search.google.com/incidents.json";
 export const UPDATE_HISTORY_FLOOR = "2022-12-14";
 export const UPDATE_FEED_TIMEOUT_MS = 10_000;
 export const UPDATE_FEED_MAX_BYTES = 512 * 1024;
@@ -38,7 +39,7 @@ export const UPDATE_FEED_CACHE_TTL_MS = 6 * 3600 * 1000;
 export const UPDATE_FEED_CACHE_FILE = "update-feed-cache.json";
 
 export const NON_CAUSALITY_DISCLAIMER =
-  "Temporal coincidence only: an overlap means a confirmed ranking update rolled out " +
+  "Temporal coincidence only: an overlap matches a dashboard interval or announcement " +
   "during the drop window. It is not evidence that the update caused the drop. " +
   "Causes stay unverified without page-level inspection and change history " +
   "(consistent with gsc_verify_claim: external causes are out of scope).";
@@ -89,6 +90,8 @@ export interface UpdateImpactData {
   dropWindow: { startDate: string; endDate: string };
   baselinePeriod: { startDate: string; endDate: string } | null;
   dropsAnalyzed: number;
+  observedDrops?: number;
+  notObservedInCurrent?: number;
   updateTypeFilter: UpdateTypeFilter;
   feed: {
     source: "live" | "cache" | "snapshot";
@@ -226,17 +229,66 @@ export function parseUpdateFeed(xml: string): RankingUpdate[] {
   return updates;
 }
 
-interface FeedCache {
-  fetchedAt: string;
-  items: RankingUpdate[];
+const incidentHistory = z.array(z.object({
+  service_name: z.string(),
+  external_desc: z.string(),
+  uri: z.string().regex(/^incidents\/[A-Za-z0-9_-]+$/),
+  begin: z.string(),
+  end: z.string().nullish(),
+  updates: z.array(z.object({ text: z.string(), when: z.string().optional() })).optional(),
+})).min(1);
+
+// The dashboard includes service incidents and preannouncements. Only an
+// actual rollout interval is comparable with Search Console calendar days.
+function parseDashboard(text: string): RankingUpdate[] {
+  if (text.trimStart().startsWith("<")) {
+    // Retain support for existing RSS providers and fixtures.
+    const items = parseUpdateFeed(text);
+    if (!items.length) throw new Error("invalid dashboard feed");
+    return items.filter(item => item.type !== "other");
+  }
+  const incidents = incidentHistory.parse(JSON.parse(text));
+  const updates: RankingUpdate[] = [];
+  for (const incident of incidents) {
+    if (incident.service_name !== "Ranking") continue;
+    const messages = incident.updates ?? [];
+    const released = messages.find(m => /^\s*(?:we )?(?:released|started rolling out)\b/i.test(m.text));
+    const preannounced = messages.some(m => /\bpre[- ]?announced\b/i.test(m.text));
+    const type = classifyUpdateType(incident.external_desc, released?.text);
+    const begin = preannounced ? released?.when : incident.begin;
+    if (!begin || type === "other" || (!incident.end && !released)) continue;
+    const startDate = pacificDay(new Date(begin));
+    const endDate = pacificDay(incident.end ? new Date(incident.end) : new Date());
+    if (startDate > endDate) throw new Error("invalid dashboard dates");
+    updates.push({
+      name: incident.external_desc, type, startDate, endDate,
+      status: incident.end ? "completed" : "ongoing",
+      url: new URL(incident.uri, UPDATE_FEED_URL).href,
+    });
+  }
+  return updates;
 }
+
+const feedCache = z.object({
+  fetchedAt: z.iso.datetime(),
+  items: z.array(z.object({
+    name: z.string().min(1),
+    type: z.enum(["core", "spam", "reviews", "other"]),
+    startDate: z.iso.date(),
+    endDate: z.iso.date(),
+    status: z.string().min(1),
+    url: z.url({ protocol: /^https$/ }),
+  }).refine(update => update.startDate <= update.endDate)),
+});
+
+type FeedCache = z.infer<typeof feedCache>;
 
 function readFeedCache(cacheDir: string): FeedCache | null {
   try {
-    const raw = fs.readFileSync(path.join(cacheDir, UPDATE_FEED_CACHE_FILE), "utf8");
-    const parsed = JSON.parse(raw) as Partial<FeedCache>;
-    if (typeof parsed.fetchedAt !== "string" || !Array.isArray(parsed.items)) return null;
-    return { fetchedAt: parsed.fetchedAt, items: parsed.items };
+    const file = path.join(cacheDir, UPDATE_FEED_CACHE_FILE);
+    const stat = fs.lstatSync(file);
+    if (!stat.isFile() || stat.size > UPDATE_FEED_MAX_BYTES) return null;
+    return feedCache.parse(JSON.parse(fs.readFileSync(file, "utf8")));
   } catch {
     return null;
   }
@@ -255,20 +307,10 @@ function writeFeedCache(cacheDir: string, items: RankingUpdate[]): void {
 async function defaultFeedFetch(url: string): Promise<{ status: number; text: string }> {
   const { response } = await guardedFetch(url, {
     timeoutMs: UPDATE_FEED_TIMEOUT_MS,
-    headers: { Accept: "application/rss+xml, application/xml, text/xml" },
+    headers: { Accept: "application/json" },
   });
-  const text = await response.text();
-  if (text.length > UPDATE_FEED_MAX_BYTES) {
-    throw new GscError("UPSTREAM_ERROR", `dashboard feed exceeded ${UPDATE_FEED_MAX_BYTES} bytes`, {
-      suggestedAction: "retry later; the curated snapshot covers known updates",
-    });
-  }
-  if (!response.ok) {
-    throw new GscError("UPSTREAM_ERROR", `dashboard feed answered ${response.status}`, {
-      suggestedAction: "retry later; the curated snapshot covers known updates",
-    });
-  }
-  return { status: response.status, text };
+  const bytes = await readBoundedBody(response, { maxBytes: UPDATE_FEED_MAX_BYTES, timeoutMs: UPDATE_FEED_TIMEOUT_MS });
+  return { status: response.status, text: bytes.toString("utf8") };
 }
 
 interface LoadedUpdates {
@@ -284,14 +326,16 @@ async function loadRankingUpdates(deps: UpdateImpactDeps): Promise<LoadedUpdates
   const cacheDir = deps.cacheDir ?? dataDir();
   const cacheTtlMs = deps.cacheTtlMs ?? UPDATE_FEED_CACHE_TTL_MS;
   try {
-    const { text } = await feedFetch(UPDATE_FEED_URL);
-    const updates = parseUpdateFeed(text);
+    const { status, text } = await feedFetch(UPDATE_FEED_URL);
+    if (status !== 200 || Buffer.byteLength(text) > UPDATE_FEED_MAX_BYTES) throw new Error("invalid dashboard response");
+    const updates = parseDashboard(text);
     if (useCache) writeFeedCache(cacheDir, updates);
     return { updates, source: "live", fetchedAt: new Date().toISOString(), feedFailed: false };
   } catch {
     if (useCache) {
       const cached = readFeedCache(cacheDir);
-      if (cached && Date.now() - Date.parse(cached.fetchedAt) <= cacheTtlMs) {
+      const age = cached ? Date.now() - Date.parse(cached.fetchedAt) : NaN;
+      if (cached && age >= 0 && age <= cacheTtlMs) {
         return { updates: cached.items, source: "cache", fetchedAt: cached.fetchedAt, feedFailed: true };
       }
     }
@@ -345,6 +389,10 @@ export async function checkUpdateImpact(
   deps: UpdateImpactDeps = {}
 ): Promise<ToolEnvelope<UpdateImpactData>> {
   const fetchedAt = new Date().toISOString();
+  // One shared budget for the whole call: the drop engine reuses this
+  // instance, so its Google attempts count against the same ceiling.
+  // The public dashboard feed never consumes Google data attempts.
+  const budget = deps.budget ?? new RequestBudget();
   try {
     if (typeof input.siteUrl !== "string" || input.siteUrl.trim() === "") {
       throw new GscError("INVALID_ARGUMENT", "siteUrl is required: the exact GSC property identifier");
@@ -387,17 +435,11 @@ export async function checkUpdateImpact(
     );
     const window = periods.current;
 
-    // One shared budget for the whole call: the drop engine reuses this
-    // instance, so its Google attempts count against the same ceiling.
-    // The public dashboard feed never consumes Google data attempts.
-    const budget = deps.budget ?? new RequestBudget();
     const dropEngine = deps.dropEngine ?? gscAnalyzeTrafficDrop;
     const dropEnv = await dropEngine(
       {
         siteUrl: input.siteUrl,
-        preset: input.preset,
-        startDate: input.startDate,
-        endDate: input.endDate,
+        ...window,
         baseline: input.baseline,
         dimension: dimension as "page" | "query",
         minAbsLoss,
@@ -422,12 +464,17 @@ export async function checkUpdateImpact(
     }
     const dropData = dropEnv.data as {
       drops?: unknown;
+      dropsTotal?: number;
       vanished?: unknown;
+      vanishedTotal?: number;
       baselinePeriod?: { startDate: string; endDate: string } | null;
     };
-    const dropsAnalyzed =
-      (Array.isArray(dropData.drops) ? dropData.drops.length : 0) +
-      (Array.isArray(dropData.vanished) ? dropData.vanished.length : 0);
+    // The traffic tool returns bounded previews. Its totals precede that
+    // display limit, but are still limited by the source retrieval budget.
+    const observedDrops = dropData.dropsTotal ?? (Array.isArray(dropData.drops) ? dropData.drops.length : 0);
+    const notObservedInCurrent = dropData.vanishedTotal ?? (Array.isArray(dropData.vanished) ? dropData.vanished.length : 0);
+    const sourceLimited = dropEnv.meta.coverage?.apiPaginationComplete === false;
+    const dropsAnalyzed = observedDrops + notObservedInCurrent;
     const baselinePeriod = dropData.baselinePeriod ?? null;
 
     const loaded = await loadRankingUpdates(deps);
@@ -456,7 +503,7 @@ export async function checkUpdateImpact(
     if (overlaps.length === 0) {
       warnings.push({
         code: "NO_OVERLAP",
-        message: "No confirmed ranking updates coincide with this drop window.",
+        message: "No matching update was found in the available records. Coverage may be incomplete.",
       });
     }
 
@@ -466,6 +513,8 @@ export async function checkUpdateImpact(
         dropWindow: window,
         baselinePeriod,
         dropsAnalyzed,
+        observedDrops,
+        notObservedInCurrent,
         updateTypeFilter: updateType,
         feed: {
           source: loaded.source,
@@ -473,8 +522,7 @@ export async function checkUpdateImpact(
           fetchedAt: loaded.fetchedAt,
           historyFloor: UPDATE_HISTORY_FLOOR,
           note:
-            "Dashboard incident history starts in December 2022; earlier updates are " +
-            "outside both the live feed and the snapshot.",
+            "The dashboard history starts in December 2022. The live feed and snapshot each cover a subset of that history.",
         },
         overlaps: overlaps.slice(0, resultLimit),
         overlapsTotal: overlaps.length,
@@ -483,18 +531,24 @@ export async function checkUpdateImpact(
       { source: "google_search_console", fetchedAt, siteUrl: input.siteUrl, period: window },
       {
         attempts: budget.attemptsUsed,
+        oauthAttempts: budget.oauthAttemptsUsed,
+        cacheHit: loaded.source === "cache",
         coverage: {
           sourceGuarantee: "resource_response",
-          apiPaginationComplete: true,
+          apiPaginationComplete: !sourceLimited,
           fetchedRows: considered.length,
           returnedRows: Math.min(resultLimit, overlaps.length),
-          truncatedByProduct: overlaps.length > resultLimit,
-          stoppedBecause: updateType === "all" ? [] : ["type_filter"],
+          truncatedByProduct: sourceLimited || overlaps.length > resultLimit,
+          stoppedBecause: [
+            ...(sourceLimited ? ["maxFetchRows"] : []),
+            ...(updateType === "all" ? [] : ["type_filter"]),
+            ...(overlaps.length > resultLimit ? ["resultLimit"] : []),
+          ],
         },
         warnings,
       }
     );
   } catch (err) {
-    return fail(err);
+    return fail(err, budget.attemptsUsed, budget.oauthAttemptsUsed);
   }
 }

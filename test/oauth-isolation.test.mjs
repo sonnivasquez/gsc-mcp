@@ -169,7 +169,8 @@ isolated("revoke preserves unrelated sessions and never reports a failed Google 
   assert.equal(await provider.getAccessToken(), "write");
   await authRevoke(true, async (url, init) => {
     assert.equal(init.method, "POST");
-    assert.ok(url.endsWith("token=write"));
+    assert.equal(url, "https://oauth2.googleapis.com/revoke");
+    assert.equal(new URLSearchParams(init.body).get("token"), "refresh-write");
     return new Response("");
   });
   assert.equal(oauth.loadCachedToken(), null);

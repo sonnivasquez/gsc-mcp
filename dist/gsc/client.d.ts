@@ -21,12 +21,12 @@ export interface AnalyticsQuery {
     maxFetchRows?: number;
     aggregationType?: string;
 }
-export interface AnalyticsRow {
+export interface AnalyticsRow<Position extends number | null = number> {
     keys: string[];
     clicks: number;
     impressions: number;
     ctr: number;
-    position: number;
+    position: Position;
 }
 export type PerformanceRow = Omit<AnalyticsRow, "position"> & {
     position?: number;
@@ -41,6 +41,15 @@ export interface QueryResult<Row extends PerformanceRow = AnalyticsRow> {
         first_incomplete_hour?: string;
     };
 }
+export type ObservedRow = AnalyticsRow<number | null>;
+export type ObservedResult = Omit<QueryResult, "rows"> & {
+    rows: ObservedRow[];
+};
+export type PositionlessSearch = {
+    searchType: "discover" | "googleNews";
+} | {
+    scope: "generativeAi";
+};
 export type SiteEntry = SitesListEntry;
 export interface SitemapEntry {
     path: string;
@@ -48,6 +57,7 @@ export interface SitemapEntry {
     warnings: number;
     errors: number;
 }
+export declare function parseLegacyAnalytics(body: unknown, ranked: boolean): PerformanceRow[];
 export interface DataSourceOpts {
     budget?: RequestBudget;
     fetchImpl?: typeof fetch;

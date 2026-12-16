@@ -1,25 +1,29 @@
-# Keep the desktop bundle to runtime files only:
-# dist/, production node_modules, package.json, manifest.json, LICENSE, NOTICE
-src/
-screenshots/
-demo-mock/
-docs/
-article.md
-README-v2.3-DRAFT.md
-gsc-mcp-build-spec.md
-probe-platform-properties.mjs
-tsconfig.json
-package-lock.json
-.gitignore
-.git/
-.claude/
-*.mcpb
-.gsc-mcp/
-oauth-token.json
-oauth-token.*.json*
+# Only ship known root entries. A local backup, .atl/, or a newly added
+# workspace must stay out of the bundle even if it is absent from .gitignore.
+/*
+!/dist
+!/node_modules
+!/manifest.json
+!/package.json
+!/LICENSE
+!/NOTICE
+!/README.md
+!/PRIVACY.md
+!/skills
+/skills/*
+!/skills/google-search-console-mcp
 
-# dev dependencies (not needed at runtime)
-node_modules/typescript/
-node_modules/@types/
-node_modules/.bin/
-node_modules/.package-lock.json
+# Development dependencies and local state within the allowed directories.
+/node_modules/typescript
+/node_modules/@types
+/node_modules/.bin
+/node_modules/.package-lock.json
+.env*
+*.log
+*.mcpb
+*.pem
+*.key
+client_secret*.json
+credentials.json
+oauth-token*.json
+service-account*.json

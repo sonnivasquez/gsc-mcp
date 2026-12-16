@@ -1,9 +1,17 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.registerClosedTool = registerClosedTool;
 exports.createReadToolRegistrar = createReadToolRegistrar;
 const types_js_1 = require("@modelcontextprotocol/sdk/types.js");
+const zod_1 = require("zod");
 const registry_version_js_1 = require("./registry-version.js");
 const update_notice_js_1 = require("./update-notice.js");
+// Enforce the closed schemas advertised through tools/list. Dropping an
+// unknown key silently can broaden a request or discard a filter.
+function registerClosedTool(server, name, description, shape, callback) {
+    const inputSchema = Object.keys(shape).length ? zod_1.z.strictObject(shape) : zod_1.z.object(shape);
+    server.registerTool(name, { description, inputSchema }, callback);
+}
 const RETRY_DELAY_MS = 60_000;
 function text(text) {
     return { type: "text", text };
@@ -103,7 +111,6 @@ function createReadToolRegistrar(server, lookup = () => (0, update_notice_js_1.f
                 throw error;
             }
         };
-        // Preserve the SDK's raw-shape conversion, including its Zod 4 empty schema.
-        server.registerTool(name, { description, inputSchema: schema }, wrapped);
+        registerClosedTool(server, name, description, schema, wrapped);
     };
 }

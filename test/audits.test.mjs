@@ -17,7 +17,7 @@ import { temporalEvidence } from '../dist/gsc/cannibalization.js';
 const SITE = 'https://example.com/';
 const row = (keys = [], clicks = 10, impressions = 1000) => ({ keys, clicks, impressions, ctr: clicks / impressions, position: 5 });
 const html = (title, body = '', extra = '') => `<html><head><title>${title}</title><meta name="description" content="description"><link rel="canonical" href="/${title}">${extra}</head><body><main><h1>${title}</h1>${body}</main></body></html>`;
-function transport(pages = {}, query = () => ({ rows: [row()] }), inspect = url => ({ inspectionResult: { indexStatusResult: { verdict: 'PASS', googleCanonical: url, userCanonical: url } } })) {
+function transport(pages = {}, query = body => ({ rows: [row(body.dimensions.map(name => name === "date" ? body.startDate : "sample"))] }), inspect = url => ({ inspectionResult: { indexStatusResult: { verdict: 'PASS', googleCanonical: url, userCanonical: url } } })) {
   const calls = [];
   const fetchImpl = async (url, init = {}) => {
     url = String(url); const body = init.body ? JSON.parse(init.body) : undefined; calls.push({ url, body, headers: init.headers });

@@ -21,7 +21,7 @@ import { gscAnalyzeTrafficDrop } from "../gsc/tools.js";
  * (UPDATE_HISTORY_FLOOR): earlier updates are outside both the live feed
  * and the snapshot, and the output says so.
  */
-export declare const UPDATE_FEED_URL = "https://status.search.google.com/en/rss";
+export declare const UPDATE_FEED_URL = "https://status.search.google.com/incidents.json";
 export declare const UPDATE_HISTORY_FLOOR = "2022-12-14";
 export declare const UPDATE_FEED_TIMEOUT_MS = 10000;
 export declare const UPDATE_FEED_MAX_BYTES: number;
@@ -79,6 +79,8 @@ export interface UpdateImpactData {
         endDate: string;
     } | null;
     dropsAnalyzed: number;
+    observedDrops?: number;
+    notObservedInCurrent?: number;
     updateTypeFilter: UpdateTypeFilter;
     feed: {
         source: "live" | "cache" | "snapshot";

@@ -92,6 +92,25 @@ test("expired datasets report DATASET_EXPIRED", () => {
   assert.throws(() => store.page(ds.id, "work"), /DATASET_EXPIRED/);
 });
 
+test("dataset byte accounting includes multibyte text and cursors are bound to the result", () => {
+  const store = new DatasetStore();
+  const rows = [{ q: "México" }, { q: "東京" }];
+  const ds = store.create("work", ["q"], rows);
+  assert.equal(ds.byteSize, Buffer.byteLength(JSON.stringify(rows)));
+  const { nextCursor } = store.page(ds.id, "work", { limit: 1 });
+  const other = store.create("work", ["q"], rows);
+  assert.throws(() => store.page(other.id, "work", { cursor: nextCursor }), /INVALID_ARGUMENT/);
+  const old = Buffer.from('{"offset":1}').toString("base64url");
+  assert.deepEqual(store.page(ds.id, "work", { cursor: old }).rows, [rows[1]]);
+});
+
+test("a foreign profile cannot expire another profile's dataset", () => {
+  const store = new DatasetStore();
+  const ds = store.create("work", ["q"], sampleRows(), Date.now() - 20 * 60_000);
+  assert.throws(() => store.page(ds.id, "other"), /DATASET_NOT_FOUND/);
+  assert.throws(() => store.page(ds.id, "work"), /DATASET_EXPIRED/);
+});
+
 // --- Compare engine (spec section 12 reference numbers) ---
 
 const BASE = [{ keys: ["p"], clicks: 100, impressions: 1000, ctr: 0.1, position: 10 }];

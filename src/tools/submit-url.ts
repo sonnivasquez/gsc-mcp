@@ -1,7 +1,7 @@
-import { assertWriteEnabled, getAuthMode } from "../auth.js";
-import { authenticateWithOAuth } from "../oauth.js";
+import { assertWriteEnabled, getAuthMode, getSessionOAuthClient } from "../auth.js";
+import { serviceAccountClient } from "../auth-provider.js";
 import { getInstanceAllowlist, isPageUrlAllowedByAllowlist } from "../profiles.js";
-import { propertyNotAllowed } from "../gsc/errors.js";
+import { GscError, propertyNotAllowed } from "../gsc/errors.js";
 import * as fs from "fs";
 
 export interface IndexingClientLike {
@@ -11,6 +11,7 @@ export interface IndexingClientLike {
     }) => Promise<{
       data: {
         urlNotificationMetadata?: {
+          latestRemove?: { notifyTime?: string | null } | null;
           latestUpdate?: { notifyTime?: string | null } | null;
         } | null;
       };
@@ -34,11 +35,8 @@ function phrase(parts: readonly string[]): string {
 }
 
 const SUCCESS_NOTE = phrase([
-  "Google has been notified. The Indexing ",
-  "API officially supports JobPosting and ",
-  "BroadcastEvent schema types, but processes ",
-  "requests for all page types. Priority is ",
-  "not guaranteed for non-job pages.",
+  "Google has been notified. The Indexing API supports JobPosting ",
+  "and BroadcastEvent embedded in VideoObject. Indexing is not guaranteed.",
 ]);
 
 const FAILURE_NOTE = phrase([
@@ -69,31 +67,18 @@ async function indexingClient(): Promise<IndexingClientLike> {
   assertWriteEnabled("URL submission");
   // Deferred on purpose: startup and metadata requests must not load the Indexing SDK.
   const { google } = await import("googleapis");
-  const mode = getAuthMode();
-  switch (mode) {
-    case "oauth": {
-      const oauth2Client = await authenticateWithOAuth();
-      return google.indexing({ version: "v3", auth: oauth2Client }) as unknown as IndexingClientLike;
-    }
-    case "service_account": {
-      const keyFile = process.env.GSC_KEY_FILE;
-      if (!keyFile || !fs.existsSync(keyFile)) {
-        throw new Error(phrase([
-          "GSC_KEY_FILE is required for indexing ",
-          "API in service_account mode.",
-        ]));
-      }
-      const auth = new google.auth.GoogleAuth({
-        keyFile,
-        scopes: ["https://www.googleapis.com/auth/indexing"],
-      });
-      return google.indexing({ version: "v3", auth }) as unknown as IndexingClientLike;
-    }
-    default: {
-      const unexpected: never = mode;
-      return unexpected;
-    }
+  const auth = getAuthMode() === "oauth"
+    ? await getSessionOAuthClient()
+    : await serviceAccountClient(indexingKeyFile(), ["https://www.googleapis.com/auth/indexing"]);
+  return google.indexing({ version: "v3", auth, retry: false, redirect: "error", timeout: 15_000 }) as unknown as IndexingClientLike;
+}
+
+function indexingKeyFile(): string {
+  const file = process.env.GSC_KEY_FILE;
+  if (!file || !fs.existsSync(file)) {
+    throw new Error("GSC_KEY_FILE is required for indexing API in service_account mode.");
   }
+  return file;
 }
 
 function pace(count: number): Promise<void> {
@@ -109,14 +94,23 @@ export async function submitUrl(
   try {
     assertWriteEnabled("URL submission");
     assertUrlAllowed(url);
+  } catch (error) {
+    return failed(url, action, error);
+  }
+  try {
     const indexing = clientOverride ?? (await indexingClient());
     const response = await indexing.urlNotifications.publish({
       requestBody: { url, type: action },
     });
-    const notifyTime = response.data.urlNotificationMetadata?.latestUpdate?.notifyTime || null;
+    const metadata = response.data.urlNotificationMetadata;
+    const update = action === "URL_DELETED" ? metadata?.latestRemove : metadata?.latestUpdate;
+    const notifyTime = update?.notifyTime ?? null;
     return { url, type: action, notifyTime, success: true, error: null, note: SUCCESS_NOTE };
   } catch (error) {
-    return failed(url, action, error);
+    const disabled = error instanceof Error && error.message === "indexing API disabled";
+    const detail = error instanceof GscError ? error.message :
+      disabled ? "indexing API disabled" : "Indexing notification was not confirmed.";
+    return failed(url, action, detail);
   }
 }
 
@@ -138,15 +132,22 @@ export async function submitBatch(
   }
 
   const results: SubmitResult[] = [];
+  let client = clientOverride;
   for (const url of urls) {
     try {
+      assertWriteEnabled("URL submission");
       assertUrlAllowed(url);
     } catch (error) {
       results.push(failed(url, action, error));
       continue;
     }
-    results.push(await submitUrl(url, action, clientOverride));
-    await pace(urls.length);
+    try {
+      if (client && results.length) await pace(urls.length);
+      client ??= await indexingClient();
+      results.push(await submitUrl(url, action, client));
+    } catch {
+      results.push(failed(url, action, "Could not authorize Indexing API access."));
+    }
   }
 
   const succeeded = results.filter((item) => item.success).length;

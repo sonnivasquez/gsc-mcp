@@ -454,12 +454,8 @@ test("online doctor caches the registry version for an hour", async () => {
   assert.equal(second.checks.find((c) => c.id === "version").detail, first.checks.find((c) => c.id === "version").detail);
 });
 
-test("online doctor bypasses a stale registry cache", async () => {
+test("online doctor bypasses a stale, invalid or future registry cache", async () => {
   const cacheDir = mkdtempSync(join(tmpdir(), "gsc-reg-stale-"));
-  writeFileSync(
-    join(cacheDir, doctor.REGISTRY_VERSION_CACHE_FILE),
-    JSON.stringify({ fetchedAt: new Date(Date.now() - 2 * 3600 * 1000).toISOString(), latest: "0.0.1" })
-  );
   let registryCalls = 0;
   const fetchImpl = async (url) => {
     if (String(url).includes("registry.npmjs.org")) {
@@ -467,9 +463,13 @@ test("online doctor bypasses a stale registry cache", async () => {
     }
     return sitesResponse([{ siteUrl: "sc-domain:a.example", permissionLevel: "siteOwner" }])();
   };
-  const report = await withEnv({ GSC_SITE_URLS: allowlistEnv }, () =>
-    doctor.runDoctorOnline({ provider: tokenProvider(), fetchImpl, toolCount: 34, cacheDir })
-  );
-  assert.equal(registryCalls, 1);
-  assert.ok(report.checks.find((c) => c.id === "version").detail.includes(`up to date (${CLI_VERSION})`));
+  for (const [hours, latest] of [[-2, "0.0.1"], [1, "0.0.1"], [0, "not-a-version"]]) {
+    writeFileSync(join(cacheDir, doctor.REGISTRY_VERSION_CACHE_FILE),
+      JSON.stringify({ fetchedAt: new Date(Date.now() + hours * 3600 * 1000).toISOString(), latest }));
+    const report = await withEnv({ GSC_SITE_URLS: allowlistEnv }, () =>
+      doctor.runDoctorOnline({ provider: tokenProvider(), fetchImpl, toolCount: 34, cacheDir })
+    );
+    assert.ok(report.checks.find((c) => c.id === "version").detail.includes(`up to date (${CLI_VERSION})`));
+  }
+  assert.equal(registryCalls, 3);
 });

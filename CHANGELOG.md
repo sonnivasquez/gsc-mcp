@@ -1,5 +1,29 @@
 # Changelog
 
+## 1.3.2
+
+- Las recomendaciones conservan los resultados válidos si falla una consulta
+  de páginas posterior. Los resultados parciales incluyen `meta.incomplete`.
+- Los totales indican `ZERO_BASELINE` por métrica cuando la base observada
+  vale cero. Una cancelación previa prevalece aunque el plazo o el presupuesto
+  ya se hayan agotado.
+- Las comparaciones sin observaciones devuelven variaciones nulas. Los
+  informes y las recomendaciones con fallos parciales indican `partial`.
+  Las métricas requeridas ausentes devuelven `UPSTREAM_SCHEMA_CHANGED`.
+- El análisis de actualizaciones cuenta las caídas antes de recortar las
+  listas. La canibalización conserva la cobertura al incluir la serie temporal.
+- Los tipos distinguen posiciones que pueden ser nulas. Las comparaciones
+  rechazan un `scope` que antes podía ignorarse. Se restaura la compatibilidad
+  del retorno de OAuth con Node 22.0 y se aclara cómo actuar ante una cancelación.
+- Se mantienen las 34 herramientas MCP y los tres prompts. Las lecturas
+  distinguen datos ausentes de valores cero y evitan paginar de más.
+- La renovación OAuth se comparte entre solicitudes simultáneas de la
+  misma sesión. Una respuesta tardía respeta los cambios de sesión.
+- Las auditorías web comprueban los destinos de las redirecciones,
+  limitan las descargas y reutilizan imágenes repetidas.
+- Se actualizan las dependencias y se amplían las pruebas de instalación,
+  autenticación, transporte y compatibilidad con Node y Bun.
+
 ## 1.3.1
 
 - El README y la skill incluidos en npm explican cómo calcular la proporción de

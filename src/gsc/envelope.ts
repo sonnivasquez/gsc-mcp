@@ -26,6 +26,7 @@ export interface Provenance {
   siteUrl?: string;
   period?: { startDate: string; endDate: string };
   searchType?: string;
+  responseAggregationType?: string;
   scope?: "overall" | "generativeAi";
   dataState?: string;
 }
@@ -42,6 +43,7 @@ export interface ToolEnvelope<T> {
     googleDataAttempts: number;
     oauthAttempts: number;
     cacheHit: boolean;
+    incomplete?: boolean;
     datasetId?: string;
     datasetExpiresAt?: string;
     warnings: Warning[];
@@ -60,6 +62,8 @@ export interface OkOpts<T> {
   coverage?: Coverage;
   warnings?: Warning[];
   attempts?: number;
+  oauthAttempts?: number;
+  cacheHit?: boolean;
   datasetId?: string;
   datasetExpiresAt?: string;
   sources?: Array<Omit<Provenance, "servedAt">>;
@@ -73,9 +77,15 @@ function cleanMessage(err: GscError): string {
 
 export function ok<T>(data: T, provenance: Omit<Provenance, "servedAt">, opts: OkOpts<T> = {}): ToolEnvelope<T> {
   const warnings = [...(opts.warnings ?? [])];
+  if (opts.coverage?.apiPaginationComplete === false && !warnings.some((w) => w.code === "SOURCE_LIMIT")) {
+    warnings.push({ code: "SOURCE_LIMIT", message: "The retrieval limit was reached. More rows may exist." });
+  }
+  const incomplete = warnings.some(w =>
+    w.code === "PARTIAL" || w.code === "SECTION_UNAVAILABLE" || w.code === "CATEGORY_UNAVAILABLE"
+  );
   const envelope: ToolEnvelope<T> = {
     schemaVersion: "1.0",
-    status: warnings.some((w) => w.code === "PARTIAL") ? "partial" : "ok",
+    status: incomplete ? "partial" : "ok",
     data,
     meta: {
       requestId: randomUUID(),
@@ -83,8 +93,9 @@ export function ok<T>(data: T, provenance: Omit<Provenance, "servedAt">, opts: O
       coverage: opts.coverage,
       sources: opts.sources,
       googleDataAttempts: opts.attempts ?? 0,
-      oauthAttempts: 0,
-      cacheHit: false,
+      oauthAttempts: opts.oauthAttempts ?? 0,
+      cacheHit: opts.cacheHit ?? false,
+      ...(incomplete && { incomplete: true }),
       datasetId: opts.datasetId,
       datasetExpiresAt: opts.datasetExpiresAt,
       warnings,
@@ -106,11 +117,11 @@ export function ok<T>(data: T, provenance: Omit<Provenance, "servedAt">, opts: O
   return envelope;
 }
 
-export function fail<T = null>(err: unknown, opts: { attempts?: number } = {}): ToolEnvelope<T> {
+export function fail<T = null>(err: unknown, attempts: number | { attempts?: number } = 0, oauthAttempts = 0): ToolEnvelope<T> {
   const block =
     err instanceof GscError
       ? { code: err.code, message: cleanMessage(err), retryable: err.retryable, suggestedAction: err.suggestedAction }
-      : { code: "UPSTREAM_ERROR", message: String(err), retryable: false, suggestedAction: undefined };
+      : { code: "UPSTREAM_ERROR", message: "The operation could not be completed.", retryable: false, suggestedAction: undefined };
   return {
     schemaVersion: "1.0",
     status: "error",
@@ -118,8 +129,8 @@ export function fail<T = null>(err: unknown, opts: { attempts?: number } = {}): 
     meta: {
       requestId: randomUUID(),
       provenance: { source: "google_search_console", fetchedAt: null, servedAt: new Date().toISOString() },
-      googleDataAttempts: opts.attempts ?? 0,
-      oauthAttempts: 0,
+      googleDataAttempts: typeof attempts === "number" ? attempts : attempts.attempts ?? 0,
+      oauthAttempts,
       cacheHit: false,
       warnings: [],
     },

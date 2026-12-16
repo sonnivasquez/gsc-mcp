@@ -1,9 +1,12 @@
 import { getOAuthConfig, scopesForTier } from "../dist/oauth.js";
 import { CLI_TEST_TIMEOUT_MS } from "./helpers/subprocess.mjs";
+import { withServiceAccountFiles } from "./helpers/service-account.mjs";
+// Avoid timing a cold SDK import as part of the first OAuth check on Windows.
+import { google } from "googleapis";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, writeFileSync, existsSync } from "node:fs";
+import { mkdtempSync, writeFileSync, existsSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -35,6 +38,114 @@ async function withEnv(vars, fn) {
 const oauth = await import("../dist/oauth.js");
 const provider = await import("../dist/auth-provider.js");
 const authConfig = await import("../dist/auth.js");
+
+const sdkSession = {
+  GSC_AUTH_MODE: "oauth", GSC_ACCESS_MODE: "full", GSC_DATA_DIR: dataDir,
+  GSC_OAUTH_CLIENT_ID: "fixture-sdk", GSC_OAUTH_CLIENT_SECRET: "test", GSC_OAUTH_SECRETS_FILE: undefined,
+};
+
+test("legacy tools never start interactive OAuth from serve", async () => {
+  const { submitUrl } = await import("../dist/tools/submit-url.js");
+  const { submitSitemap } = await import("../dist/tools/submit-sitemap.js");
+  const { fetchAllRows } = await import("../dist/analytics.js");
+  const original = google.auth.OAuth2.prototype.generateAuthUrl;
+  let attempts = 0;
+  google.auth.OAuth2.prototype.generateAuthUrl = () => {
+    attempts++;
+    throw new Error("No browser in tests");
+  };
+  try {
+    await withEnv(sdkSession, async () => {
+      const site = "sc-domain:example.com";
+      await assert.rejects(fetchAllRows({}, site), /AUTH_REQUIRED/);
+      await assert.rejects(submitSitemap(undefined, site), /AUTH_REQUIRED/);
+      assert.match((await submitUrl("https://example.com/")).error, /AUTH_REQUIRED/);
+      assert.equal(attempts, 0);
+    });
+  } finally {
+    google.auth.OAuth2.prototype.generateAuthUrl = original;
+  }
+});
+
+test("Google SDK uses only the current OAuth session and does not retry writes", async () => {
+  const { submitUrl } = await import("../dist/tools/submit-url.js");
+  const { submitSitemap } = await import("../dist/tools/submit-sitemap.js");
+  const { fetchAllRows } = await import("../dist/analytics.js");
+  const original = google.auth.OAuth2.prototype.request;
+  const requests = [];
+  google.auth.OAuth2.prototype.request = async function (options) {
+    requests.push({ method: options.method, retry: options.retry, redirect: options.redirect,
+      access: this.credentials.access_token });
+    return { data: {} };
+  };
+  try {
+    await withEnv(sdkSession, async () => {
+      const site = "sc-domain:example.com";
+      const signIn = (access_token) => writeFileSync(tokenFile(), JSON.stringify({
+        access_token, expiry_date: Date.now() + 3600000, refresh_token: "fixture",
+        scope: oauth.scopesForTier("full").join(" "), gsc_client_id: sdkSession.GSC_OAUTH_CLIENT_ID,
+      }));
+      signIn("first");
+      await fetchAllRows({ startDate: "2026-05-01", endDate: "2026-05-05", dimensions: ["query"] }, site);
+      signIn("second");
+      assert.equal((await submitSitemap(undefined, site)).success, true);
+      assert.equal((await submitUrl("https://example.com/")).success, true);
+      assert.deepEqual(requests.map(r => r.access), ["first", "second", "second"]);
+      assert.deepEqual(requests.map(r => r.method), ["POST", "PUT", "POST"]);
+      assert.deepEqual(requests.slice(1).map(r => r.retry), [false, false]);
+      assert.ok(requests.every(r => r.redirect === "error"));
+    });
+  } finally {
+    google.auth.OAuth2.prototype.request = original;
+    await withEnv(sdkSession, async () => rmSync(tokenFile(), { force: true }));
+  }
+});
+
+test("a late OAuth refresh cannot recreate or overwrite a changed session", async () => {
+  const original = google.auth.OAuth2.prototype.refreshAccessToken;
+  try {
+    await withEnv(sdkSession, async () => {
+      for (const updated of [null, { refresh_token: "different" }]) {
+        const initial = { refresh_token: "old", gsc_client_id: sdkSession.GSC_OAUTH_CLIENT_ID,
+          scope: oauth.scopesForTier("full").join(" ") };
+        writeFileSync(tokenFile(), JSON.stringify(initial));
+        google.auth.OAuth2.prototype.refreshAccessToken = async () => {
+          if (updated) writeFileSync(tokenFile(), JSON.stringify(updated));
+          else rmSync(tokenFile());
+          return { credentials: { access_token: "late", expiry_date: Date.now() + 3600000 } };
+        };
+        await assert.rejects(new provider.OAuthTokenProvider().getAccessToken(), /AUTH_REQUIRED/);
+        assert.deepEqual(existsSync(tokenFile()) ? JSON.parse(readFileSync(tokenFile(), "utf8")) : null, updated);
+      }
+    });
+  } finally {
+    google.auth.OAuth2.prototype.refreshAccessToken = original;
+    await withEnv(sdkSession, async () => rmSync(tokenFile(), { force: true }));
+  }
+});
+
+test("one account provider shares the SDK client for reads until the key or tier changes", () => withServiceAccountFiles(async (a, b) => {
+  const original = google.auth.JWT.prototype.getAccessToken;
+  const clients = new WeakMap();
+  let calls = 0;
+  google.auth.JWT.prototype.getAccessToken = async function () {
+    if (!clients.has(this)) clients.set(this, String(++calls));
+    return { token: clients.get(this) };
+  };
+  try {
+    await withEnv({ GSC_KEY_FILE: a, GSC_ACCESS_MODE: "readonly" }, async () => {
+      const p = new provider.ServiceAccountProvider();
+      assert.deepEqual(await Promise.all([p.getAccessToken(), p.getAccessToken()]), ["1", "1"]);
+      assert.equal(await p.getAccessToken(), "1");
+      process.env.GSC_KEY_FILE = b;
+      assert.equal(await p.getAccessToken(), "2");
+      process.env.GSC_ACCESS_MODE = "full";
+      assert.equal(await p.getAccessToken(), "3");
+    });
+  } finally {
+    google.auth.JWT.prototype.getAccessToken = original;
+  }
+}));
 
 test("scope tier defaults to readonly; full is explicit opt-in", async () => {
   await withEnv({ GSC_SCOPES: undefined }, () => assert.equal(oauth.getScopeTier(), "readonly"));
@@ -85,7 +196,6 @@ test("PKCE challenge matches the RFC 7636 vector", () => {
 });
 
 test("authorization URL carries the S256 challenge", async () => {
-  const { google } = await import("googleapis");
   const client = new google.auth.OAuth2("id", "secret", "http://127.0.0.1:3847");
   const url = client.generateAuthUrl({
     access_type: "offline",
@@ -117,7 +227,6 @@ test("OAuth provider without a session demands explicit login", async () => {
 });
 
 test("OAuth provider characterizes concurrent refresh and cached-token merge", async () => {
-  const { google } = await import("googleapis");
   await withEnv({ GSC_AUTH_MODE: "oauth", GSC_DATA_DIR: dataDir, GSC_OAUTH_SECRETS_FILE: undefined, GSC_OAUTH_CLIENT_ID: "test-client", GSC_OAUTH_CLIENT_SECRET: "test-secret" }, async () => {
     const original = google.auth.OAuth2.prototype.refreshAccessToken;
     const deferred = Promise.withResolvers();
@@ -148,7 +257,6 @@ test("OAuth provider characterizes concurrent refresh and cached-token merge", a
 });
 
 test("OAuth singleflight resets after failure and accepts a later cached token", async () => {
-  const { google } = await import("googleapis");
   await withEnv({ GSC_AUTH_MODE: "oauth", GSC_DATA_DIR: dataDir, GSC_OAUTH_SECRETS_FILE: undefined, GSC_OAUTH_CLIENT_ID: "test-client", GSC_OAUTH_CLIENT_SECRET: "test-secret" }, async () => {
     const original = google.auth.OAuth2.prototype.refreshAccessToken;
     const firstRefresh = Promise.withResolvers();
@@ -182,7 +290,6 @@ test("OAuth singleflight resets after failure and accepts a later cached token",
 });
 
 test("OAuth refresh without a new access token keeps the cached file unchanged", async () => {
-  const { google } = await import("googleapis");
   await withEnv({ GSC_AUTH_MODE: "oauth", GSC_DATA_DIR: dataDir, GSC_OAUTH_SECRETS_FILE: undefined, GSC_OAUTH_CLIENT_ID: "test-client", GSC_OAUTH_CLIENT_SECRET: "test-secret" }, async () => {
     const original = google.auth.OAuth2.prototype.refreshAccessToken;
     google.auth.OAuth2.prototype.refreshAccessToken = async () => ({ credentials: { expiry_date: Date.now() + 3600_000 } });
@@ -267,7 +374,10 @@ test("logout removes the cached session and revoke needs --yes", async () => {
       return { status: 200, ok: true };
     });
     assert.match(msg, /removed locally/);
-    assert.ok(calls[0].url.includes("revoke?token=tok123"));
+    assert.equal(calls[0].url, "https://oauth2.googleapis.com/revoke");
+    assert.equal(calls[0].init.method, "POST");
+    assert.equal(calls[0].init.redirect, "error");
+    assert.equal(new URLSearchParams(calls[0].init.body).get("token"), "r");
     assert.ok(!existsSync(tokenFile()));
   });
 });
@@ -350,5 +460,40 @@ test("offline status in default mode hints at a cached OAuth token", async () =>
   await withEnv({ GSC_AUTH_MODE: undefined, GSC_KEY_FILE: join(dir, "nope.json"), GSC_DATA_DIR: dir }, () => {
     const explicit = provider.authStatusOffline();
     assert.equal(explicit.detail, "GSC_KEY_FILE is not set or missing");
+  });
+});
+
+test("revocation keeps the temporary session on rejection or network failure", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "gsc-revoke-fixture-"));
+  await withEnv({ GSC_AUTH_MODE: "oauth", GSC_DATA_DIR: dir }, async () => {
+    const file = join(dir, "oauth-token.json");
+    writeFileSync(file, JSON.stringify({ gsc_client_id: getOAuthConfig().clientId, scope: scopesForTier("readonly")[0], refresh_token: "fixture", access_token: "sample" }));
+    for (const fetchImpl of [
+      async () => new Response("private diagnostics", { status: 400 }),
+      async () => { throw new Error("private diagnostics"); },
+    ]) {
+      await assert.rejects(provider.authRevoke(true, fetchImpl), (error) => {
+        assert.match(error.message, /revocation failed/);
+        assert.doesNotMatch(error.message, /private diagnostics/);
+        return true;
+      });
+      assert.ok(existsSync(file));
+    }
+  });
+});
+
+test("a refresh-only session is sent in a form and a new session survives a pending revoke", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "gsc-revoke-fixture-"));
+  await withEnv({ GSC_AUTH_MODE: "oauth", GSC_DATA_DIR: dir }, async () => {
+    const file = join(dir, "oauth-token.json");
+    writeFileSync(file, JSON.stringify({ gsc_client_id: getOAuthConfig().clientId, scope: scopesForTier("readonly")[0], refresh_token: "sample&value" }));
+    let sent;
+    await provider.authRevoke(true, async (url, init) => {
+      sent = { url, token: new URLSearchParams(init.body).get("token") };
+      writeFileSync(file, JSON.stringify({ refresh_token: "new-session" }));
+      return new Response("", { status: 200 });
+    });
+    assert.deepEqual(sent, { url: "https://oauth2.googleapis.com/revoke", token: "sample&value" });
+    assert.ok(existsSync(file));
   });
 });

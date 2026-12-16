@@ -37,9 +37,11 @@ exports.assertWriteEnabled = assertWriteEnabled;
 exports.getAuthMode = getAuthMode;
 exports.getConfig = getConfig;
 exports.resolveSiteUrl = resolveSiteUrl;
+exports.getSessionOAuthClient = getSessionOAuthClient;
 exports.getSearchConsoleClient = getSearchConsoleClient;
 const fs = __importStar(require("fs"));
 const oauth_js_1 = require("./oauth.js");
+const errors_js_1 = require("./gsc/errors.js");
 const profiles_js_1 = require("./profiles.js");
 const access_js_1 = require("./access.js");
 function phrase(parts) {
@@ -119,7 +121,7 @@ function getConfig() {
             if (!keyFile)
                 throw new Error(missingKeyMessage());
             if (!fs.existsSync(keyFile)) {
-                throw new Error(phrase(["Service account key file not found at: ", keyFile]));
+                throw new errors_js_1.GscError("AUTH_REQUIRED", "Service account key file not found. Check GSC_KEY_FILE.");
             }
             return { keyFile, siteUrls };
         }
@@ -141,24 +143,39 @@ function resolveSiteUrl(siteUrlOverride) {
     }
     return chosen;
 }
-async function loadGoogle() {
-    // Deferred on purpose: MCP startup and metadata requests must not load the SDK.
-    return import("googleapis");
-}
-async function serviceAccountClient() {
+async function getServiceAccountClient() {
     const { keyFile } = getConfig();
-    const { google } = await loadGoogle();
-    const auth = new google.auth.GoogleAuth({
-        keyFile,
-        scopes: (0, oauth_js_1.scopesForTier)((0, oauth_js_1.getScopeTier)()),
-    });
-    return google.searchconsole({ version: "v1", auth });
+    const scopes = (0, oauth_js_1.scopesForTier)((0, oauth_js_1.getScopeTier)());
+    const { google } = await import("googleapis");
+    // Same scope set as the OAuth flow, including auth/indexing on the full
+    // tier so submit tools work in service-account mode too (#2).
+    const { serviceAccountClient } = await import("./auth-provider.js");
+    const auth = await serviceAccountClient(keyFile, scopes);
+    return google.searchconsole({ version: "v1", auth, redirect: "error", timeout: 15_000 });
+}
+// Tool requests must never open a browser. Resolve the active session for
+// each operation and give the SDK only its short-lived access token.
+async function getSessionOAuthClient() {
+    const { google } = await import("googleapis");
+    const { tokenForRequest, getAuthProvider } = await import("./auth-provider.js");
+    const client = new google.auth.OAuth2();
+    try {
+        client.setCredentials({ access_token: await tokenForRequest(getAuthProvider()) });
+    }
+    catch (error) {
+        if (error instanceof errors_js_1.GscError && error.code === "UPSTREAM_TIMEOUT")
+            throw error;
+        if (error instanceof Error && error.message === oauth_js_1.SESSION_MISMATCH)
+            throw error;
+        const expired = error instanceof Error && error.message.startsWith("REAUTH_REQUIRED");
+        throw new errors_js_1.GscError(expired ? "AUTH_EXPIRED" : "AUTH_REQUIRED", (expired ? "REAUTH_REQUIRED: " : "AUTH_REQUIRED: ") + "Run `gsc auth login` in a terminal.");
+    }
+    return client;
 }
 async function getSearchConsoleClient() {
-    if (getAuthMode() === "service_account")
-        return serviceAccountClient();
-    // A process-wide SDK client can outlive a logout or a change of access mode.
-    const auth = await (0, oauth_js_1.authenticateWithOAuth)();
-    const { google } = await loadGoogle();
-    return google.searchconsole({ version: "v1", auth });
+    if (getAuthMode() !== "oauth")
+        return getServiceAccountClient();
+    const auth = await getSessionOAuthClient();
+    const { google } = await import("googleapis");
+    return google.searchconsole({ version: "v1", auth, redirect: "error", timeout: 15_000 });
 }

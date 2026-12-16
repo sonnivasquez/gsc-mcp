@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import http from "node:http";
+import { spawnSync } from "node:child_process";
 
 import * as oauth from "../dist/oauth.js";
 
@@ -90,6 +91,25 @@ function assertSecurityHeaders(headers, body, expectedLang) {
 test("default callback window is ten minutes", () => {
   assert.equal(oauth.OAUTH_CALLBACK_TIMEOUT_MS, 10 * 60 * 1000);
   assert.equal(oauth.OAUTH_CALLBACK_TIMEOUT_MS, 600000);
+});
+
+test("only the matching state may complete a browser login or report a denial", async () => {
+  const listener = oauth.createLocalCallbackListener(0, {
+    host: LOOPBACK, timeoutMs: 5000, expectedState: "this-login",
+  });
+  const port = await listener.ready;
+  for (const path of [
+    "/?code=unused", "/?state=previous-login&error=access_denied",
+    "/?state=this-login&state=other&code=unused", "/other?state=this-login&code=unused",
+  ]) {
+    const response = await fetchCallback(port, path);
+    assert.equal(response.status, 400);
+    assert.equal(response.headers["cache-control"], "no-store");
+    assert.doesNotMatch(response.body, /this-login|previous-login|unused/);
+  }
+  const valid = await fetchCallback(port, "/?code=confirmed&state=this-login");
+  assert.equal(valid.status, 200);
+  assert.equal(await listener.code, "confirmed");
 });
 
 test("loopback success renders English confirmation without echoing the code", async () => {
@@ -253,4 +273,20 @@ test("loopback listener times out and cleans up", async () => {
   await assert.rejects(listener.code, /timed out after 10 minutes/);
   const elapsed = Date.now() - start;
   assert.ok(elapsed < 2000, `timeout took ${elapsed}ms, expected fast test timeout`);
+});
+
+test("OAuth callback works without the URL.parse static method on Node 22.0", () => {
+  // Simulate the older URL implementation in a separate process, leaving other tests untouched.
+  const result = spawnSync(process.execPath, ["-e", `
+    const { createLocalCallbackListener } = require("./dist/oauth.js");
+    const http = require("node:http");
+    URL.parse = undefined;
+    const listener = createLocalCallbackListener(0, { expectedState: "login", timeoutMs: 5000 });
+    listener.ready.then(port => {
+      http.get({ host: "127.0.0.1", port, path: "/?state=login&code=accepted" }, res => res.resume());
+    });
+    listener.code.then(code => console.log(code));
+  `], { cwd: new URL("../", import.meta.url), timeout: 10000, encoding: "utf8" });
+  assert.equal(result.status, 0, result.stderr || result.error?.message);
+  assert.equal(result.stdout.trim(), "accepted");
 });

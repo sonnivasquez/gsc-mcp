@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdtempSync, readFileSync, existsSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, existsSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, sep } from "node:path";
 
@@ -157,6 +157,27 @@ test("cannibalization finds shared queries as candidates only", () => {
 });
 
 // --- T13 engine ---
+
+test("segment paths match URL paths across hosts and preserve literal full URL prefixes", () => {
+  const pages = [
+    "https://example.com/blog/x",
+    "https://news.example.com/blog/y",
+    "https://example.com/Blog/z",
+    "https://example.com/search?path=/blog/x",
+    "https://example.com/blogger/",
+    "/blog/relative",
+  ];
+  const result = seg.analyzeSegments(
+    pages.map(page => ({ keys: [page], clicks: 1, impressions: 20, ctr: 0.05, position: 2 })),
+    ["page"],
+    [
+      { id: "all", label: "All folders", pathPrefix: "/blog/" },
+      { id: "root", label: "Main host", pathPrefix: "https://example.com/blog/" },
+    ]
+  );
+  assert.deepEqual(result.segments.map(s => s.matchedRows), [3, 1]);
+  assert.equal(result.unattributedRows, 3);
+});
 
 test("segments classify brand and folder with unattributed remainder", () => {
   const rows = [
@@ -349,12 +370,19 @@ test("csv preserves unicode/quotes/newlines and neutralizes formulas", async () 
       { q: "a,b", clicks: 1, note: 'say "hi"' },
       { q: "漢字", clicks: 2, note: "line1\nline2" },
       { q: "-danger", clicks: 3, note: "+plus" },
+      { q: "  =1", clicks: -2, note: "\t@note" },
     ];
     const r = exportDataset(root, "edge", "csv", columns, rows, { why: "edge" });
     const csv = readFileSync(r.path, "utf8");
     assert.match(csv, /"a,b",1,"say ""hi"""/);
     assert.match(csv, /漢字/);
     assert.match(csv, /"'-danger",3,"'\+plus"/);
+    assert.ok(csv.includes(`"'  =1",-2,"'\t@note"`));
+    if (process.platform !== "win32") {
+      for (const path of [r.path, r.sidecarPath, join(root, "exports")]) {
+        assert.equal(statSync(path).mode & 0o077, 0);
+      }
+    }
     assert.ok(!csv.includes("Coverage and methodology"));
   } finally {
     if (prev === undefined) delete process.env.GSC_EXPORTS;
@@ -426,5 +454,24 @@ test("T14 exports a stored dataset end to end", async () => {
     delete process.env.GSC_EXPORTS;
     if (previousDataDir === undefined) delete process.env.GSC_DATA_DIR; else process.env.GSC_DATA_DIR = previousDataDir;
     rmSync(isolatedDataDir, { recursive: true, force: true });
+  }
+});
+
+test("disabled exports refuse saved reports before processing private data", async () => {
+  const previous = process.env.GSC_EXPORTS;
+  delete process.env.GSC_EXPORTS;
+  try {
+    let calls = 0;
+    const d = deps(async () => { calls++; return Response.json({ rows: [] }); }, new DatasetStore());
+    const report = await tools.gscGenerateReport({
+      siteUrl: SITE, preset: "last_7_days", sections: ["summary"], save: true,
+    }, d);
+    assert.equal(report.error.code, "INVALID_ARGUMENT");
+    assert.equal(calls, 0);
+    const result = await tools.gscExportDataset({ datasetId: "unknown", format: "csv" }, d);
+    assert.equal(result.error.code, "INVALID_ARGUMENT");
+    assert.match(result.error.message, /GSC_EXPORTS/);
+  } finally {
+    if (previous !== undefined) process.env.GSC_EXPORTS = previous;
   }
 });

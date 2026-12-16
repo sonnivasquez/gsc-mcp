@@ -5,15 +5,12 @@ export declare const AI_SEARCH_TYPES: string[];
 export declare const AI_START_DATE = "2026-05-18";
 export declare const FILTER_LIST_DIMENSIONS: readonly ["country", "device"];
 export declare const analyticsFilterListsSchema: z.ZodArray<z.ZodObject<{
-    dimension: z.ZodEnum<["country", "device"]>;
-    expressions: z.ZodArray<z.ZodString, "many">;
-}, "strict", z.ZodTypeAny, {
-    dimension: "country" | "device";
-    expressions: string[];
-}, {
-    dimension: "country" | "device";
-    expressions: string[];
-}>, "many">;
+    dimension: z.ZodEnum<{
+        country: "country";
+        device: "device";
+    }>;
+    expressions: z.ZodArray<z.ZodString>;
+}, z.core.$strict>>;
 export type AnalyticsFilterList = z.infer<typeof analyticsFilterListsSchema>[number];
 export interface AnalyticsRuleFilter {
     dimension: string;

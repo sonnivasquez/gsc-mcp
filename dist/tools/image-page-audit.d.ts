@@ -1,6 +1,7 @@
-import { type ResolveHost } from "../fetch-guard.js";
+import { type GuardedFetchOpts, type ResolveHost } from "../fetch-guard.js";
 export interface ImagePageAuditOpts {
     resolveHost?: ResolveHost;
+    fetchImpl?: GuardedFetchOpts["fetchImpl"];
     allowlistOverride?: string[] | null;
 }
 type AltStatus = "missing" | "empty" | "generic" | "filename_as_alt" | "duplicate" | "ok";

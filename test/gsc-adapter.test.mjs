@@ -9,6 +9,22 @@ const SITE = "sc-domain:example.com";
 
 const provider = { getAccessToken: async () => "tok" };
 
+test("online diagnostics distinguish forbidden reasons without returning upstream messages", async () => {
+  const { authStatusOnline } = await import("../dist/auth-provider.js");
+  for (const [reason, expected] of [
+    ["quotaExceeded", "QUOTA_EXCEEDED"], ["accessNotConfigured", "API_DISABLED"],
+    ["forbidden", "PROPERTY_PERMISSION_DENIED"], ["insufficientPermissions", "PROPERTY_PERMISSION_DENIED"],
+    ["ACCESS_TOKEN_SCOPE_INSUFFICIENT", "MISSING_SCOPE"],
+  ]) {
+    const fetchImpl = async () => Response.json({
+      error: { errors: [{ reason }], message: "private-message" },
+    }, { status: 403 });
+    const result = await authStatusOnline(fetchImpl, provider);
+    assert.ok(result.detail.includes(expected), result.detail);
+    assert.doesNotMatch(result.detail, /private-message/);
+  }
+});
+
 function rows(n) {
   return Array.from({ length: n }, (_, i) => ({
     keys: [`q${i + 1}`],
@@ -36,6 +52,18 @@ function statusFetch(status, body, calls = [], headers = {}) {
     return new Response(JSON.stringify(body), { status, headers });
   };
 }
+
+test("URL Inspection validates its result and preserves additional provider fields", async () => {
+  const inspect = body => new FetchGscDataSource(provider, {
+    fetchImpl: statusFetch(200, body),
+  }).inspectUrl(SITE, "https://example.com/");
+  const valid = { inspectionResult: { indexStatusResult: { verdict: "PASS" }, extra: true }, future: "ok" };
+  assert.deepEqual(await inspect(valid), valid);
+  for (const malformed of [{}, { inspectionResult: null }, { inspectionResult: "private-value" }]) {
+    await assert.rejects(inspect(malformed), e =>
+      e.code === "UPSTREAM_SCHEMA_CHANGED" && !e.message.includes("private-value"));
+  }
+});
 
 test("query paginates with auth header, encoded site and final defaults", async () => {
   const calls = [];
@@ -67,6 +95,31 @@ test("query truncates at maxFetchRows", async () => {
   });
   assert.equal(res.rows.length, 3);
   assert.equal(res.truncated, true);
+});
+
+test("a short upstream page can use at most one extra row to prove truncation", async () => {
+  const query = { startDate: "2026-08-01", endDate: "2026-08-28", dimensions: ["query"] };
+  for (const [rowLimit, maxFetchRows, limits] of [[25000, 3, [4]], [3, 4, [3, 2]]]) {
+    const calls = [];
+    const ds = new FetchGscDataSource(provider, { fetchImpl: pagedFetch(rows(5), calls) });
+    const result = await ds.queryAnalytics(SITE, { ...query, rowLimit, maxFetchRows });
+    assert.equal(result.truncated, true);
+    assert.equal(result.rows.length, maxFetchRows);
+    assert.deepEqual(calls.map(call => call.body.rowLimit), limits);
+  }
+});
+
+test("invalid row budgets stop before authorization or network I/O", async () => {
+  let calls = 0;
+  const ds = new FetchGscDataSource({ getAccessToken: async () => (++calls, "fixture") }, {
+    fetchImpl: pagedFetch([]), budget: new RequestBudget(1),
+  });
+  for (const bad of [{ rowLimit: 0 }, { rowLimit: 2.5 }, { maxFetchRows: -1 }, { maxFetchRows: 50001 }]) {
+    await assert.rejects(ds.queryAnalytics(SITE, {
+      startDate: "2026-08-01", endDate: "2026-08-28", dimensions: ["query"], ...bad,
+    }), { code: "INVALID_ARGUMENT" });
+  }
+  assert.equal(calls, 0);
 });
 
 test("error statuses map to typed codes", async () => {
@@ -267,6 +320,19 @@ test("allowlist rejects before any fetch", async () => {
   assert.equal(calls, 1);
 });
 
+test("resource listings distinguish empty lists from entries without an identifier", async () => {
+  for (const value of [undefined, "", "  "]) {
+    const ds = new FetchGscDataSource(provider, {
+      fetchImpl: async () => Response.json({ siteEntry: [{ siteUrl: value }], sitemap: [{ path: value }] }),
+    });
+    await assert.rejects(ds.listSites(), { code: "UPSTREAM_SCHEMA_CHANGED" });
+    await assert.rejects(ds.listSitemaps(SITE), { code: "UPSTREAM_SCHEMA_CHANGED" });
+  }
+  const empty = new FetchGscDataSource(provider, { fetchImpl: async () => Response.json({}) });
+  assert.deepEqual(await empty.listSites(), []);
+  assert.deepEqual(await empty.listSitemaps(SITE), []);
+});
+
 test("listSites and listSitemaps normalize entries", async () => {
   const ds = new FetchGscDataSource(provider, {
     fetchImpl: async (url) => {
@@ -304,4 +370,108 @@ test("aggregate rows without keys parse with empty keys", async () => {
   const res = await ds.queryAnalytics(SITE, { startDate: "2026-08-01", endDate: "2026-08-28", dimensions: [] });
   assert.deepEqual(res.rows[0].keys, []);
   assert.equal(res.rows[0].clicks, 1229);
+});
+
+test("a deadline caps the attempt itself and an elapsed deadline starts no work", { timeout: 1500 }, async () => {
+  const budget = new RequestBudget(2);
+  await assert.rejects(budget.run(async () => "unexpected", { deadlineMs: 0 }), /UPSTREAM_TIMEOUT/);
+  assert.equal(budget.attemptsUsed, 0);
+  let aborted = false;
+  await assert.rejects(budget.run(async (_, signal) => {
+    signal.addEventListener("abort", () => { aborted = true; });
+    return new Promise(() => {});
+  }, { deadlineMs: 25 }), /UPSTREAM_TIMEOUT/);
+  assert.equal(budget.attemptsUsed, 1);
+  assert.equal(aborted, true);
+});
+
+test("shared attempts preserve the last provider error without sleeping after exhaustion", { timeout: 1000 }, async () => {
+  const budget = new RequestBudget(2);
+  await budget.run(async () => {});
+  const error = new GscError("RATE_LIMITED", "slow down", { retryable: true, retryAfterMs: 2000 });
+  await assert.rejects(budget.run(async () => { throw error; }), (e) => e === error);
+  assert.equal(budget.attemptsUsed, 2);
+  await assert.rejects(budget.run(async () => "unexpected"), /REQUEST_BUDGET_EXCEEDED/);
+});
+
+test("Retry-After beyond deadline keeps the error code once and the original delay", async () => {
+  const budget = new RequestBudget(2);
+  const error = new GscError("RATE_LIMITED", "slow down", { retryable: true, retryAfterMs: 3000 });
+  await assert.rejects(budget.run(async () => { throw error; }, { deadlineMs: 250 }), (e) => {
+    assert.equal(e.retryAfterMs, 3000);
+    assert.equal(e.message, "RATE_LIMITED: slow down");
+    return true;
+  });
+});
+
+test("structured Google reasons are classified without exposing provider text or following redirects", async () => {
+  for (const [status, reason, code] of [
+    [403, "ACCESS_TOKEN_SCOPE_INSUFFICIENT", "MISSING_SCOPE"],
+    [403, "SERVICE_DISABLED", "API_DISABLED"],
+    [403, "userRateLimitExceeded", "QUOTA_EXCEEDED"],
+    [403, "forbidden", "PROPERTY_PERMISSION_DENIED"],
+    [400, "badRequest", "INVALID_ARGUMENT"],
+    [429, "tooManyRequests", "RATE_LIMITED"],
+  ]) {
+    let mode;
+    const ds = new FetchGscDataSource(provider, {
+      budget: new RequestBudget(1),
+      fetchImpl: async (_, init) => {
+        mode = init.redirect;
+        const error = { message: "private diagnostics", [reason.includes("_") ? "details" : "errors"]: [{ reason }] };
+        return Response.json({ error }, { status });
+      }
+    });
+    await assert.rejects(ds.listSites(), (e) => {
+      assert.equal(e.code, code);
+      assert.doesNotMatch(e.message, /private diagnostics/);
+      return true;
+    });
+    assert.equal(mode, "error");
+  }
+});
+
+test("bad metric values never become zero and schema diagnostics remain bounded", async () => {
+  for (const value of [null, false, " ", [], "abc"]) {
+    const invalid = { ...rows(1)[0], clicks: value };
+    const ds = new FetchGscDataSource(provider, {
+      fetchImpl: statusFetch(200, { rows: Array(300).fill(invalid) }),
+    });
+    await assert.rejects(ds.queryAnalytics(SITE, { dimensions: ["query"] }), (err) => {
+      assert.equal(err.code, "UPSTREAM_SCHEMA_CHANGED");
+      assert.ok(err.message.length < 500);
+      return true;
+    });
+  }
+});
+
+for (const limit of ["exhausted budget", "expired deadline"]) {
+  test("pre-cancellation takes precedence over an " + limit, async () => {
+    const budget = new RequestBudget(limit === "exhausted budget" ? 0 : 1);
+    let calls = 0;
+    const source = new FetchGscDataSource({ getAccessToken: async () => { calls++; return "test"; } }, {
+      signal: AbortSignal.abort(), budget, deadline: limit === "expired deadline" ? 0 : undefined,
+      fetchImpl: async () => { calls++; return Response.json({}); },
+    });
+    await assert.rejects(source.listSites(), {
+      code: "CANCELLED", retryable: false, suggestedAction: "do not resume automatically",
+    });
+    assert.equal(calls, 0);
+    assert.equal(budget.attemptsUsed, 0);
+    assert.equal(budget.oauthAttemptsUsed, 0);
+  });
+}
+
+test("a pre-cancelled request gives actionable guidance without acquiring credentials", async () => {
+  let calls = 0;
+  const source = new FetchGscDataSource({ getAccessToken: async () => { calls++; return "test"; } }, {
+    signal: AbortSignal.abort(), fetchImpl: async () => { calls++; return Response.json({}); },
+  });
+  await assert.rejects(source.listSitemaps(SITE), err => {
+    assert.equal(err.code, "CANCELLED");
+    assert.equal(err.retryable, false);
+    assert.match(err.suggestedAction, /do not resume automatically/i);
+    return true;
+  });
+  assert.equal(calls, 0);
 });

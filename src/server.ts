@@ -37,7 +37,7 @@ import { genaiConversationQueries } from "./tools/genai-conversation-queries.js"
 import { imagePageAudit } from "./tools/image-page-audit.js";
 import { checkUpdateImpact } from "./tools/update-impact.js";
 import { registerAudits } from "./audits/register.js";
-import { createReadToolRegistrar } from "./mcp-update-notice.js";
+import { createReadToolRegistrar, registerClosedTool } from "./mcp-update-notice.js";
 import { toolDescription } from "./tool-descriptions.js";
 import { ANALYTICS_SCOPES, analyticsFilterListsSchema } from "./gsc/analytics-rules.js";
 
@@ -84,7 +84,7 @@ export async function serve(opts: ServeOpts): Promise<void> {
   const readTool = createReadToolRegistrar(server);
   registerAudits(server);
 
-  server.tool(
+  registerClosedTool(server,
     "gsc_submit_url",
     toolDescription("gsc_submit_url", GUARDRAIL_SUFFIX),
     {
@@ -94,7 +94,7 @@ export async function serve(opts: ServeOpts): Promise<void> {
     async ({ url, action }) => textResult(await submitUrl(url, action)),
   );
 
-  server.tool(
+  registerClosedTool(server,
     "gsc_submit_batch",
     toolDescription("gsc_submit_batch", GUARDRAIL_SUFFIX),
     {
@@ -106,7 +106,7 @@ export async function serve(opts: ServeOpts): Promise<void> {
     async ({ urls, action }) => textResult(await submitBatch(urls, action)),
   );
 
-  server.tool(
+  registerClosedTool(server,
     "gsc_submit_sitemap",
     toolDescription("gsc_submit_sitemap", GUARDRAIL_SUFFIX),
     {
@@ -213,7 +213,7 @@ export async function serve(opts: ServeOpts): Promise<void> {
     },
   );
 
-  server.tool(
+  registerClosedTool(server,
     "gsc_capabilities",
     toolDescription("gsc_capabilities"),
     {},
@@ -235,7 +235,7 @@ export async function serve(opts: ServeOpts): Promise<void> {
       startDate: described("Inclusive start, YYYY-MM-DD"),
       endDate: described("Inclusive end, YYYY-MM-DD"),
       dimensions: z.array(z.string()).describe("Subset of date, page, query, country, device, hour, searchAppearance (appearance alone), brandedClassification"),
-      filters: z.array(z.object({
+      filters: z.array(z.strictObject({
         dimension: z.string(),
         operator: z.string(),
         expression: z.string(),
@@ -278,7 +278,7 @@ export async function serve(opts: ServeOpts): Promise<void> {
     async (args) => textResult(await gscListSitemaps(args.siteUrl)),
   );
 
-  server.tool(
+  registerClosedTool(server,
     "gsc_get_dataset",
     toolDescription("gsc_get_dataset"),
     {
@@ -386,7 +386,8 @@ export async function serve(opts: ServeOpts): Promise<void> {
     {
       includeTimeline: z.boolean().optional(),
       timelineQueryLimit: z.number().int().min(1).max(10).optional(),
-      minDailyImpressions: z.number().int().min(1).optional(),
+      // Preserve the original unbounded integer contract with Zod 4.
+      minDailyImpressions: z.number().min(1).refine(Number.isInteger).meta({ type: "integer" }).optional(),
       siteUrl: described("Exact GSC property identifier"),
       preset: z.string().optional(),
       startDate: z.string().optional(),
@@ -405,7 +406,7 @@ export async function serve(opts: ServeOpts): Promise<void> {
     toolDescription("gsc_analyze_segments"),
     {
       siteUrl: described("Exact GSC property identifier"),
-      segments: z.array(z.object({
+      segments: z.array(z.strictObject({
         id: z.string(),
         label: z.string(),
         brandTerms: z.array(z.string()).optional(),
@@ -422,7 +423,7 @@ export async function serve(opts: ServeOpts): Promise<void> {
     async (args) => textResult(await gscAnalyzeSegments(args)),
   );
 
-  server.tool(
+  registerClosedTool(server,
     "gsc_export_dataset",
     toolDescription("gsc_export_dataset"),
     {
@@ -537,7 +538,7 @@ export async function serve(opts: ServeOpts): Promise<void> {
     async (args) => textResult(await gscMultiSiteOverview(args)),
   );
 
-  server.tool(
+  registerClosedTool(server,
     "gsc_generate_report",
     toolDescription("gsc_generate_report"),
     {

@@ -295,7 +295,20 @@
           "additionalProperties": false
         },
         "after": {
-          "$ref": "#/properties/before"
+          "type": "object",
+          "properties": {
+            "startDate": {
+              "type": "string"
+            },
+            "endDate": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "startDate",
+            "endDate"
+          ],
+          "additionalProperties": false
         },
         "controlUrls": {
           "type": "array",
@@ -405,7 +418,20 @@
           "additionalProperties": false
         },
         "after": {
-          "$ref": "#/properties/before"
+          "type": "object",
+          "properties": {
+            "startDate": {
+              "type": "string"
+            },
+            "endDate": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "startDate",
+            "endDate"
+          ],
+          "additionalProperties": false
         }
       },
       "required": [

@@ -3,6 +3,7 @@ import {
   getDateRange,
 } from "../analytics.js";
 import type { RankedQueryParams, SearchAnalyticsRow } from "../analytics.js";
+import { validDate } from "../gsc/periods.js";
 import { GscError } from "../gsc/errors.js";
 
 export const GENAI_MAX_PULL_ROWS = 50_000;
@@ -196,6 +197,7 @@ function queryRequest(startDate: string, endDate: string, expression: string, di
 
 function remember(groups: Map<string, QueryAggregate>, row: SearchAnalyticsRow): void {
   const [query, page] = row.keys;
+  if (!query || !page) throw new GscError("UPSTREAM_SCHEMA_CHANGED", "Expected query and page keys.");
   const current = groups.get(query) ?? { impressions: 0, clicks: 0, positionWeight: 0, pages: new Map() };
   current.impressions += row.impressions;
   current.clicks += row.clicks;
@@ -226,6 +228,7 @@ function toBucketRow(query: string, aggregate: QueryAggregate): BucketRow {
 function monthlyTimeline(rows: SearchAnalyticsRow[]): Array<{ month: string; impressions: number; clicks: number }> {
   const months = new Map<string, { impressions: number; clicks: number }>();
   for (const row of rows) {
+    if (!validDate(row.keys[0])) throw new GscError("UPSTREAM_SCHEMA_CHANGED", "Expected a date key.");
     const month = row.keys[0].slice(0, 7);
     const current = months.get(month) ?? { impressions: 0, clicks: 0 };
     current.impressions += row.impressions;
@@ -248,6 +251,9 @@ export const genaiConversationQueries = async (
   siteUrl?: string,
   fetchRowsOverride?: GenaiFetchRows,
 ) => {
+  if (![minImpressions, maxRowsPerBucket].every((n) => Number.isSafeInteger(n) && n >= 0)) {
+    throw new GscError("INVALID_ARGUMENT", "min_impressions and max_rows_per_bucket must be non-negative integers.");
+  }
   const period = getDateRange(days);
   const startDate = period.startDate;
   const endDate = period.endDate;

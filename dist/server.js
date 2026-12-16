@@ -52,15 +52,15 @@ async function serve(opts) {
     (0, prompts_js_1.registerPrompts)(server);
     const readTool = (0, mcp_update_notice_js_1.createReadToolRegistrar)(server);
     (0, register_js_1.registerAudits)(server);
-    server.tool("gsc_submit_url", (0, tool_descriptions_js_1.toolDescription)("gsc_submit_url", guardrails_js_1.GUARDRAIL_SUFFIX), {
+    (0, mcp_update_notice_js_1.registerClosedTool)(server, "gsc_submit_url", (0, tool_descriptions_js_1.toolDescription)("gsc_submit_url", guardrails_js_1.GUARDRAIL_SUFFIX), {
         url: described("The full URL to submit for indexing"),
         action: indexingAction(),
     }, async ({ url, action }) => textResult(await (0, submit_url_js_1.submitUrl)(url, action)));
-    server.tool("gsc_submit_batch", (0, tool_descriptions_js_1.toolDescription)("gsc_submit_batch", guardrails_js_1.GUARDRAIL_SUFFIX), {
+    (0, mcp_update_notice_js_1.registerClosedTool)(server, "gsc_submit_batch", (0, tool_descriptions_js_1.toolDescription)("gsc_submit_batch", guardrails_js_1.GUARDRAIL_SUFFIX), {
         urls: zod_1.z.array(zod_1.z.string()).describe(phrase(["Array of URLs to submit ", "(max 200)"])),
         action: indexingAction(),
     }, async ({ urls, action }) => textResult(await (0, submit_url_js_1.submitBatch)(urls, action)));
-    server.tool("gsc_submit_sitemap", (0, tool_descriptions_js_1.toolDescription)("gsc_submit_sitemap", guardrails_js_1.GUARDRAIL_SUFFIX), {
+    (0, mcp_update_notice_js_1.registerClosedTool)(server, "gsc_submit_sitemap", (0, tool_descriptions_js_1.toolDescription)("gsc_submit_sitemap", guardrails_js_1.GUARDRAIL_SUFFIX), {
         sitemap_url: zod_1.z.string().optional().describe(phrase(["Full sitemap URL (defaults to ", "{site_url}/sitemap.xml)"])),
         site_url: zod_1.z.string().min(1).describe("GSC property to submit the sitemap for"),
     }, async ({ sitemap_url, site_url }) => textResult(await (0, submit_sitemap_js_1.submitSitemap)(sitemap_url, site_url)));
@@ -112,14 +112,14 @@ async function serve(opts) {
             max_images_reported,
         }, IMAGE_SOURCE, IMAGE_NOTE));
     });
-    server.tool("gsc_capabilities", (0, tool_descriptions_js_1.toolDescription)("gsc_capabilities"), {}, async () => textResult((0, tools_js_1.gscCapabilities)()));
+    (0, mcp_update_notice_js_1.registerClosedTool)(server, "gsc_capabilities", (0, tool_descriptions_js_1.toolDescription)("gsc_capabilities"), {}, async () => textResult((0, tools_js_1.gscCapabilities)()));
     readTool("gsc_list_sites", (0, tool_descriptions_js_1.toolDescription)("gsc_list_sites"), {}, async () => textResult(await (0, tools_js_1.gscListSites)()));
     readTool("gsc_search_analytics", (0, tool_descriptions_js_1.toolDescription)("gsc_search_analytics"), {
         siteUrl: described("Exact GSC property identifier"),
         startDate: described("Inclusive start, YYYY-MM-DD"),
         endDate: described("Inclusive end, YYYY-MM-DD"),
         dimensions: zod_1.z.array(zod_1.z.string()).describe("Subset of date, page, query, country, device, hour, searchAppearance (appearance alone), brandedClassification"),
-        filters: zod_1.z.array(zod_1.z.object({
+        filters: zod_1.z.array(zod_1.z.strictObject({
             dimension: zod_1.z.string(),
             operator: zod_1.z.string(),
             expression: zod_1.z.string(),
@@ -141,7 +141,7 @@ async function serve(opts) {
         languageCode: zod_1.z.string().optional(),
     }, async (args) => textResult(await (0, tools_js_1.gscInspectUrls)(args)));
     readTool("gsc_list_sitemaps", (0, tool_descriptions_js_1.toolDescription)("gsc_list_sitemaps"), { siteUrl: described("Exact GSC property identifier") }, async (args) => textResult(await (0, tools_js_1.gscListSitemaps)(args.siteUrl)));
-    server.tool("gsc_get_dataset", (0, tool_descriptions_js_1.toolDescription)("gsc_get_dataset"), {
+    (0, mcp_update_notice_js_1.registerClosedTool)(server, "gsc_get_dataset", (0, tool_descriptions_js_1.toolDescription)("gsc_get_dataset"), {
         datasetId: described("Dataset identifier from a previous tool response"),
         cursor: zod_1.z.string().optional().describe("Opaque cursor from a previous page"),
         limit: zod_1.z.number().optional().describe("Rows per page, 1-200 (default 50)"),
@@ -210,7 +210,8 @@ async function serve(opts) {
     readTool("gsc_detect_cannibalization", (0, tool_descriptions_js_1.toolDescription)("gsc_detect_cannibalization"), {
         includeTimeline: zod_1.z.boolean().optional(),
         timelineQueryLimit: zod_1.z.number().int().min(1).max(10).optional(),
-        minDailyImpressions: zod_1.z.number().int().min(1).optional(),
+        // Preserve the original unbounded integer contract with Zod 4.
+        minDailyImpressions: zod_1.z.number().min(1).refine(Number.isInteger).meta({ type: "integer" }).optional(),
         siteUrl: described("Exact GSC property identifier"),
         preset: zod_1.z.string().optional(),
         startDate: zod_1.z.string().optional(),
@@ -223,7 +224,7 @@ async function serve(opts) {
     }, async (args) => textResult(await (0, tools_js_1.gscDetectCannibalization)(args)));
     readTool("gsc_analyze_segments", (0, tool_descriptions_js_1.toolDescription)("gsc_analyze_segments"), {
         siteUrl: described("Exact GSC property identifier"),
-        segments: zod_1.z.array(zod_1.z.object({
+        segments: zod_1.z.array(zod_1.z.strictObject({
             id: zod_1.z.string(),
             label: zod_1.z.string(),
             brandTerms: zod_1.z.array(zod_1.z.string()).optional(),
@@ -237,7 +238,7 @@ async function serve(opts) {
         resultLimit: zod_1.z.number().optional(),
         maxFetchRows: zod_1.z.number().optional(),
     }, async (args) => textResult(await (0, tools_js_1.gscAnalyzeSegments)(args)));
-    server.tool("gsc_export_dataset", (0, tool_descriptions_js_1.toolDescription)("gsc_export_dataset"), {
+    (0, mcp_update_notice_js_1.registerClosedTool)(server, "gsc_export_dataset", (0, tool_descriptions_js_1.toolDescription)("gsc_export_dataset"), {
         datasetId: zod_1.z.string(),
         format: described("json, csv or markdown"),
         name: zod_1.z.string().optional(),
@@ -310,7 +311,7 @@ async function serve(opts) {
         resultLimit: zod_1.z.number().optional(),
         maxFetchRows: zod_1.z.number().optional(),
     }, async (args) => textResult(await (0, tools_js_1.gscMultiSiteOverview)(args)));
-    server.tool("gsc_generate_report", (0, tool_descriptions_js_1.toolDescription)("gsc_generate_report"), {
+    (0, mcp_update_notice_js_1.registerClosedTool)(server, "gsc_generate_report", (0, tool_descriptions_js_1.toolDescription)("gsc_generate_report"), {
         siteUrl: zod_1.z.string().optional(),
         sites: zod_1.z.array(zod_1.z.string()).optional(),
         sections: zod_1.z.array(zod_1.z.string()).optional(),

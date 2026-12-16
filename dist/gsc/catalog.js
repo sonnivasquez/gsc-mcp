@@ -1,6 +1,9 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.CANONICAL_TOOLS = void 0;
+exports.CANONICAL_TOOLS = exports.MAX_IMAGE_ROWS_PER_PAGE = exports.MAX_IMAGE_DOWNLOADS = exports.MAX_REPORT_SITES = void 0;
+exports.MAX_REPORT_SITES = 5;
+exports.MAX_IMAGE_DOWNLOADS = 100;
+exports.MAX_IMAGE_ROWS_PER_PAGE = 200;
 exports.CANONICAL_TOOLS = [
     { name: "gsc_page_audit", description: "Live HTML and exact-page GSC evidence; on demand, no JavaScript rendering.", kind: "fetch" },
     { name: "gsc_indexing_audit", description: "Sitemap discovery and sampled indexed-state inspection in explicit batches.", kind: "fetch" },

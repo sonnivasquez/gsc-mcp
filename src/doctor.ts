@@ -224,7 +224,7 @@ export async function runDoctorOnline(
     if (snapshot.status === 401) {
       checks.push({ id: "api", ok: false, detail: "Google rejected the credentials (401). Run `gsc auth login`." });
     } else if (snapshot.status === 403) {
-      checks.push({ id: "api", ok: false, detail: "Credentials valid but Search Console API is disabled or no property is shared (403)." });
+      checks.push({ id: "api", ok: false, detail: snapshot.denial ?? "Google denied access (403)." });
     } else if (snapshot.status < 200 || snapshot.status >= 300) {
       checks.push({ id: "api", ok: false, detail: `Google answered ${snapshot.status}; retry later.` });
     } else {

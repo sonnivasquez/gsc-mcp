@@ -23,6 +23,7 @@ export interface Provenance {
         endDate: string;
     };
     searchType?: string;
+    responseAggregationType?: string;
     scope?: "overall" | "generativeAi";
     dataState?: string;
 }
@@ -38,6 +39,7 @@ export interface ToolEnvelope<T> {
         googleDataAttempts: number;
         oauthAttempts: number;
         cacheHit: boolean;
+        incomplete?: boolean;
         datasetId?: string;
         datasetExpiresAt?: string;
         warnings: Warning[];
@@ -53,12 +55,14 @@ export interface OkOpts<T> {
     coverage?: Coverage;
     warnings?: Warning[];
     attempts?: number;
+    oauthAttempts?: number;
+    cacheHit?: boolean;
     datasetId?: string;
     datasetExpiresAt?: string;
     sources?: Array<Omit<Provenance, "servedAt">>;
     shrink?: (data: T) => T | null;
 }
 export declare function ok<T>(data: T, provenance: Omit<Provenance, "servedAt">, opts?: OkOpts<T>): ToolEnvelope<T>;
-export declare function fail<T = null>(err: unknown, opts?: {
+export declare function fail<T = null>(err: unknown, attempts?: number | {
     attempts?: number;
-}): ToolEnvelope<T>;
+}, oauthAttempts?: number): ToolEnvelope<T>;

@@ -1,10 +1,10 @@
-import type { AnalyticsRow } from "./client.js";
+import type { AnalyticsRow, ObservedRow } from "./client.js";
 
 export const CANNIBALIZATION_RULE_VERSION = "t12.1";
 
-export interface CannibalizationCandidate {
+export interface CannibalizationCandidate<Position extends number | null = number> {
   query: string;
-  pages: Array<{ page: string; clicks: number; impressions: number; position: number; sharePct: number }>;
+  pages: Array<{ page: string; clicks: number; impressions: number; position: Position; sharePct: number }>;
   totalImpressions: number;
   verdict: "candidate";
   temporalOverlap: "unknown";
@@ -23,33 +23,35 @@ export interface CannibalizationOpts {
 
 // Queries served by several of your own pages in the observed rows.
 // A candidate for editorial review — never an order to consolidate.
-export function detectCannibalization(rows: AnalyticsRow[], opts: CannibalizationOpts = {}): CannibalizationCandidate[] {
-  const minPages = opts.minPages ?? 2;
+export function detectCannibalization(rows: AnalyticsRow[], opts?: CannibalizationOpts): CannibalizationCandidate[];
+export function detectCannibalization(rows: ObservedRow[], opts?: CannibalizationOpts): CannibalizationCandidate<number | null>[];
+export function detectCannibalization(rows: ObservedRow[], opts: CannibalizationOpts = {}): CannibalizationCandidate<number | null>[] {
+  const minPages = Math.max(2, opts.minPages ?? 2);
   const minImpressionsPerPage = opts.minImpressionsPerPage ?? 100;
   const minSharePct = opts.minSharePct ?? 20;
-  const byQuery = new Map<string, AnalyticsRow[]>();
+  const byQuery = new Map<string, ObservedRow[]>();
   for (const r of rows) {
     const q = r.keys[0] ?? "";
     const list = byQuery.get(q) ?? [];
     list.push(r);
     byQuery.set(q, list);
   }
-  const out: CannibalizationCandidate[] = [];
+  const out: CannibalizationCandidate<number | null>[] = [];
   for (const [query, group] of byQuery) {
     if (group.length < minPages) continue;
     const total = group.reduce((s, r) => s + r.impressions, 0);
     const pages = group
-      .filter((r) => r.impressions >= minImpressionsPerPage)
+      .filter((r) => r.impressions >= minImpressionsPerPage && r.keys[1] &&
+        total > 0 && 100 * r.impressions >= minSharePct * total)
       .map((r) => ({
         page: r.keys[1] ?? "",
         clicks: r.clicks,
         impressions: r.impressions,
-        position: Math.round(r.position * 10) / 10,
-        sharePct: total > 0 ? Math.round((100 * r.impressions) / total) : 0,
-      }))
-      .filter((p) => p.sharePct >= minSharePct && p.page !== "");
-    if (pages.length < minPages) continue;
-    pages.sort((a, b) => a.position - b.position);
+        position: r.position === null ? null : Math.round(r.position * 10) / 10,
+        sharePct: Math.round((100 * r.impressions) / total),
+      }));
+    if (pages.length < minPages || new Set(pages.map(p => p.page)).size < minPages) continue;
+    pages.sort((a, b) => (a.position ?? Infinity) - (b.position ?? Infinity));
     out.push({ query, pages, totalImpressions: total, verdict: "candidate", temporalOverlap: "unknown" });
   }
   out.sort((a, b) => b.totalImpressions - a.totalImpressions);

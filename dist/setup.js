@@ -48,6 +48,7 @@ const fs = __importStar(require("fs"));
 const os = __importStar(require("os"));
 const path = __importStar(require("path"));
 const version_js_1 = require("./version.js");
+const auth_provider_js_1 = require("./auth-provider.js");
 const flow_js_1 = require("./setup/flow.js");
 const oauth_js_1 = require("./oauth.js");
 const embedded_client_js_1 = require("./embedded-client.js");
@@ -56,7 +57,7 @@ const properties_js_1 = require("./setup/properties.js");
 const profiles_js_1 = require("./profiles.js");
 const finish_js_1 = require("./setup/finish.js");
 const skill_install_js_1 = require("./setup/skill-install.js");
-const auth_provider_js_1 = require("./auth-provider.js");
+const auth_provider_js_2 = require("./auth-provider.js");
 const clients_js_1 = require("./setup/clients.js");
 const i18n_js_1 = require("./setup/i18n.js");
 const client_config_js_1 = require("./client-config.js");
@@ -243,7 +244,7 @@ const CONTROLLED_SETUP_ERROR_MESSAGES = new Set([
     properties_js_1.MIXED_ALLOW_ALL_ERROR,
     "Use --client print/generic alone: it only prints the config without writing or invoking.",
     "OAuth authentication timed out after 2 minutes",
-    auth_provider_js_1.SITES_LIST_SHAPE_ERROR,
+    auth_provider_js_2.SITES_LIST_SHAPE_ERROR,
 ]);
 const CONTROLLED_SETUP_ERROR_PATTERNS = [
     /^Invalid property selection: (use numbers like 0,1,3 or "all"\.|use "0" alone for all current \+ future properties\.|choose 0-\d+ or "all"\.)$/,
@@ -276,7 +277,7 @@ function sanitizeSetupFailure(err, locale = "en") {
  * properties.
  */
 function parseSetupSitesList(data) {
-    const parsed = (0, auth_provider_js_1.parseSitesListBody)(data);
+    const parsed = (0, auth_provider_js_2.parseSitesListBody)(data);
     const siteEntries = parsed.entries
         .filter((entry) => entry.siteUrl.length > 0)
         .map((entry) => ({
@@ -727,9 +728,9 @@ async function runSetup(argv, deps = {}) {
             }
             const { google } = await import("googleapis");
             const auth = decision.mode === "service-account"
-                ? new google.auth.GoogleAuth({ keyFile: keyFile, scopes: (0, oauth_js_1.scopesForTier)(scopes) })
+                ? await (0, auth_provider_js_1.serviceAccountClient)(keyFile, (0, oauth_js_1.scopesForTier)(scopes))
                 : await (0, oauth_js_1.authenticateWithOAuth)({ interactive: true, force: opts.reauth });
-            const sc = google.searchconsole({ version: "v1", auth });
+            const sc = google.searchconsole({ version: "v1", auth, timeout: 15_000, redirect: "error" });
             searchConsole = sc;
             // One sites.list call only: the raw response is validated by the
             // shared shape gate (malformed members fail here, before client

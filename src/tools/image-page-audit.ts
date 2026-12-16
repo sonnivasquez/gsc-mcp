@@ -6,11 +6,13 @@ import { imageSize } from "image-size";
 import { CLI_VERSION } from "../version.js";
 import exifr from "exifr";
 import { getInstanceAllowlist, isPageUrlAllowedByAllowlist } from "../profiles.js";
-import { guardedFetch, readBoundedBody, type ResolveHost } from "../fetch-guard.js";
+import { MAX_IMAGE_DOWNLOADS, MAX_IMAGE_ROWS_PER_PAGE } from "../gsc/catalog.js";
+import { discardBody, guardedFetch, type GuardedFetchOpts, readBoundedBody, type ResolveHost } from "../fetch-guard.js";
 import { GscError, propertyNotAllowed } from "../gsc/errors.js";
 
 export interface ImagePageAuditOpts {
   resolveHost?: ResolveHost;
+  fetchImpl?: GuardedFetchOpts["fetchImpl"];
   allowlistOverride?: string[] | null;
 }
 
@@ -24,6 +26,7 @@ const IMAGE_TIMEOUT_MS = 12_000;
 const MAX_PAGE_BYTES = 2 * 1024 * 1024;
 const MAX_IMAGE_BYTES = 20_971_520;
 const PAGE_LIMIT = 5;
+const SMALL_IMAGE = "small image dimensions (local heuristic)";
 const INDEX_MIN_WIDTH = 250;
 const INDEX_MIN_HEIGHT = 200;
 const INDEX_MIN_AREA = 50_000;
@@ -195,14 +198,14 @@ function readMetadata(meta: Record<string, unknown>): ImageMetadata {
   };
 }
 
-async function inspectImage(src: string, fetchMetadata: boolean, resolveHost?: ResolveHost): Promise<Partial<ImageFinding>> {
+async function inspectImage(src: string, fetchMetadata: boolean, opts: ImagePageAuditOpts): Promise<Partial<ImageFinding>> {
   const measured: Partial<ImageFinding> = { fetched: false };
   const { response } = await guardedFetch(src, {
     timeoutMs: IMAGE_TIMEOUT_MS,
     headers: requestHeaders(),
-    resolveHost,
+    resolveHost: opts.resolveHost, fetchImpl: opts.fetchImpl,
   });
-  if (!response.ok) return measured;
+  if (!response.ok) { discardBody(response); return measured; }
   let buffer: Buffer;
   try {
     buffer = await readBoundedBody(response, { maxBytes: MAX_IMAGE_BYTES, timeoutMs: IMAGE_TIMEOUT_MS });
@@ -255,10 +258,7 @@ function findingIssues(finding: ImageFinding): string[] {
     "no width/height attributes ",
     "(layout shift)",
   ]));
-  pushIssue(issues, Boolean(finding.below_indexing_minimum), phrase([
-    "below Google's ~250x200 ",
-    "indexing minimum",
-  ]));
+  pushIssue(issues, Boolean(finding.below_indexing_minimum), SMALL_IMAGE);
   pushIssue(issues, finding.weight_status === "oversized", "over 500KB");
   pushIssue(issues, Boolean(finding.png_likely_photo), phrase([
     "photo shipped as PNG ",
@@ -382,12 +382,12 @@ function topFixes(
       " image(s) to describe what the image shows",
     ]));
   }
-  const tooSmall = issueCounts["below Google's ~250x200 indexing minimum"] ?? 0;
+  const tooSmall = issueCounts[SMALL_IMAGE] ?? 0;
   if (tooSmall) {
     fixes.push(phrase([
-      "Re-export ",
+      "Review ",
       String(tooSmall),
-      " image(s) above 250x200; below that Google skips them",
+      " small image(s) for their intended use.",
     ]));
   }
   const heavy = (issueCounts["over 500KB"] ?? 0) + (issueCounts["photo shipped as PNG (use WebP/AVIF)"] ?? 0);
@@ -423,12 +423,18 @@ function countIssues(findings: ImageFinding[]): Record<string, number> {
   return counts;
 }
 
+interface DownloadBudget {
+  results: Map<string, Partial<ImageFinding> | null>;
+  skipped: number;
+}
+
 async function auditPage(
   rawUrl: string,
   fetchMetadata: boolean,
   maxImagesPerPage: number,
   maxImagesReported: number,
-  resolveHost: ResolveHost | undefined,
+  opts: ImagePageAuditOpts,
+  budget: DownloadBudget,
   allowUrl: ((hopUrl: string) => boolean) | undefined,
 ): Promise<PageAudit> {
   const audit: PageAudit = {
@@ -442,7 +448,7 @@ async function auditPage(
     const fetched = await guardedFetch(rawUrl, {
       timeoutMs: PAGE_TIMEOUT_MS,
       headers: requestHeaders(),
-      resolveHost,
+      resolveHost: opts.resolveHost, fetchImpl: opts.fetchImpl,
       allowUrl,
     });
     response = fetched.response;
@@ -454,6 +460,7 @@ async function auditPage(
   }
   audit.http_status = response.status;
   if (!response.ok) {
+    discardBody(response);
     audit.status = "fetch_failed";
     audit.error = "HTTP " + String(response.status);
     return audit;
@@ -496,18 +503,28 @@ async function auditPage(
   }
 
   const contentImages = candidates.filter((candidate) => !iconLike(candidate));
-  const fetchable = new Set(contentImages.filter((candidate) => !/\.svg(\?|$)/i.test(candidate.src)).map((candidate) => candidate.src));
+  const fetchable = new Set(contentImages.filter((candidate) => !/\.svg([?#]|$)/i.test(candidate.src)).map((candidate) => candidate.src));
   const lcpCandidate = contentImages.length === 0 ? null : contentImages[0];
   const duplicates = duplicateAlts(contentImages);
   const findings = contentImages.map((candidate) => blankFinding(candidate, duplicates));
   const toFetch = findings.filter((finding) => fetchable.has(finding.src)).slice(0, maxImagesPerPage);
   const policyBlocked = new Set<string>();
   for (const finding of toFetch) {
-    try {
-      Object.assign(finding, await inspectImage(finding.src, fetchMetadata, resolveHost));
-    } catch (error) {
-      if (error instanceof GscError) policyBlocked.add(finding.src);
+    const key = finding.src.split("#")[0];
+    if (!budget.results.has(key)) {
+      if (budget.results.size >= MAX_IMAGE_DOWNLOADS) {
+        budget.skipped++;
+        continue;
+      }
+      try {
+        budget.results.set(key, await inspectImage(key, fetchMetadata, opts));
+      } catch (error) {
+        budget.results.set(key, error instanceof GscError ? null : { fetched: false });
+      }
     }
+    const measured = budget.results.get(key);
+    if (measured) Object.assign(finding, measured);
+    else policyBlocked.add(finding.src);
   }
   for (const finding of findings) {
     finding.issues = findingIssues(finding);
@@ -529,7 +546,7 @@ async function auditPage(
   audit.page_checks = {
     total_img_tags: imgElements.length,
     content_images: contentImages.length,
-    images_fetched: toFetch.length,
+    images_fetched: toFetch.filter(item => item.fetched).length,
     lcp_candidate_src: lcpCandidate ? lcpCandidate.src : null,
     lcp_candidate_lazy_loaded: lcpLazy,
     lcp_candidate_fetchpriority: lcpPriority,
@@ -571,11 +588,17 @@ export async function imagePageAudit(
   const allowUrl = allowlist !== null
     ? (hopUrl: string) => isPageUrlAllowedByAllowlist(hopUrl, allowlist)
     : undefined;
+  if (![maxImagesPerPage, maxImagesReported].every(n => Number.isSafeInteger(n) && n >= 0)) {
+    throw new GscError("INVALID_ARGUMENT", "Image count limits must be non-negative integers.");
+  }
+  const budget: DownloadBudget = { results: new Map(), skipped: 0 };
+  const reportLimit = Math.min(maxImagesReported, MAX_IMAGE_ROWS_PER_PAGE);
   const audits: PageAudit[] = [];
   for (const rawUrl of selected) {
-    audits.push(await auditPage(rawUrl, fetchMetadata, maxImagesPerPage, maxImagesReported, opts.resolveHost, allowUrl));
+    audits.push(await auditPage(rawUrl, fetchMetadata, maxImagesPerPage, reportLimit, opts, budget, allowUrl));
   }
   const overall = {
+    downloads_skipped_by_budget: budget.skipped,
     pages_audited: audits.filter((audit) => audit.status === "ok").length,
     pages_failed: audits.filter((audit) => audit.status !== "ok").length,
     total_issues: audits.reduce((sum, audit) => (

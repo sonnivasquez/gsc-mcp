@@ -49,29 +49,55 @@ exports.REGISTRY_URL = "https://registry.npmjs.org/@sonnivasquez/gsc-mcp";
 exports.REGISTRY_TIMEOUT_MS = 10_000;
 exports.REGISTRY_VERSION_CACHE_FILE = "registry-version-cache.json";
 exports.REGISTRY_VERSION_CACHE_TTL_MS = 3600 * 1000;
-const SEMVER_RE = /^(\d+)\.(\d+)\.(\d+)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
 const STABLE_VERSION_RE = /^(0|[1-9]\d{0,14})\.(0|[1-9]\d{0,14})\.(0|[1-9]\d{0,14})$/;
 function isStableVersion(value) {
     return typeof value === "string" && STABLE_VERSION_RE.test(value) && value === value.trim();
 }
-/** Strict numeric semver core, or null when the string is not a version. */
-function parseSemver(version) {
+const SEMVER_RE = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
+function versionParts(version) {
     const match = SEMVER_RE.exec(version.trim());
     if (!match)
         return null;
-    return [Number(match[1]), Number(match[2]), Number(match[3])];
+    const core = [Number(match[1]), Number(match[2]), Number(match[3])];
+    const pre = match[4]?.split(".");
+    if (!core.every(Number.isSafeInteger) || pre?.some(id => /^0\d+$/.test(id)))
+        return null;
+    return { core, pre };
 }
-/** Numeric semver comparison, or null when either side is unparseable. */
+/** Strict numeric semver core, or null when the string is not a version. */
+function parseSemver(version) {
+    return versionParts(version)?.core ?? null;
+}
+/** SemVer precedence including pre-release identifiers. Ignore build metadata. */
 function compareSemver(a, b) {
-    const left = parseSemver(a);
-    const right = parseSemver(b);
+    const left = versionParts(a);
+    const right = versionParts(b);
     if (!left || !right)
         return null;
     for (let i = 0; i < 3; i++) {
-        if (left[i] < right[i])
+        if (left.core[i] < right.core[i])
             return -1;
-        if (left[i] > right[i])
+        if (left.core[i] > right.core[i])
             return 1;
+    }
+    if (!left.pre)
+        return right.pre ? 1 : 0;
+    if (!right.pre)
+        return -1;
+    for (let i = 0; i < Math.max(left.pre.length, right.pre.length); i++) {
+        const leftId = left.pre[i], rightId = right.pre[i];
+        if (leftId === rightId)
+            continue;
+        if (leftId === undefined)
+            return -1;
+        if (rightId === undefined)
+            return 1;
+        const leftNumeric = /^\d+$/.test(leftId), rightNumeric = /^\d+$/.test(rightId);
+        if (leftNumeric !== rightNumeric)
+            return leftNumeric ? -1 : 1;
+        if (leftNumeric && leftId.length !== rightId.length)
+            return leftId.length < rightId.length ? -1 : 1;
+        return leftId < rightId ? -1 : 1;
     }
     return 0;
 }
@@ -90,20 +116,30 @@ function classifyRegistryError(err) {
  */
 async function fetchRegistryLatest(fetchImpl, timeoutMs = exports.REGISTRY_TIMEOUT_MS) {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const deadline = Promise.withResolvers();
+    const timer = setTimeout(() => {
+        deadline.reject(new Error("timeout"));
+        controller.abort();
+    }, timeoutMs);
     try {
-        const response = await fetchImpl(exports.REGISTRY_URL, {
-            signal: controller.signal,
-            headers: { Accept: "application/vnd.npm.install-v1+json" },
-        });
-        if (!response.ok)
+        const response = await Promise.race([
+            fetchImpl(exports.REGISTRY_URL, {
+                signal: controller.signal,
+                redirect: "error",
+                headers: { Accept: "application/vnd.npm.install-v1+json" },
+            }),
+            deadline.promise,
+        ]);
+        if (!response.ok) {
+            void response.body?.cancel().catch(() => { });
             return { ok: false, reason: "network_error" };
+        }
         let body;
         try {
-            body = await response.json();
+            body = await Promise.race([response.json(), deadline.promise]);
         }
         catch {
-            return { ok: false, reason: "unexpected-response" };
+            return { ok: false, reason: controller.signal.aborted ? "timeout" : "unexpected-response" };
         }
         if (body === null || typeof body !== "object" || !("dist-tags" in body)) {
             return { ok: false, reason: "unexpected-response" };

@@ -4,10 +4,8 @@ exports.CANNIBALIZATION_RULE_VERSION = void 0;
 exports.detectCannibalization = detectCannibalization;
 exports.temporalEvidence = temporalEvidence;
 exports.CANNIBALIZATION_RULE_VERSION = "t12.1";
-// Queries served by several of your own pages in the observed rows.
-// A candidate for editorial review — never an order to consolidate.
 function detectCannibalization(rows, opts = {}) {
-    const minPages = opts.minPages ?? 2;
+    const minPages = Math.max(2, opts.minPages ?? 2);
     const minImpressionsPerPage = opts.minImpressionsPerPage ?? 100;
     const minSharePct = opts.minSharePct ?? 20;
     const byQuery = new Map();
@@ -23,18 +21,18 @@ function detectCannibalization(rows, opts = {}) {
             continue;
         const total = group.reduce((s, r) => s + r.impressions, 0);
         const pages = group
-            .filter((r) => r.impressions >= minImpressionsPerPage)
+            .filter((r) => r.impressions >= minImpressionsPerPage && r.keys[1] &&
+            total > 0 && 100 * r.impressions >= minSharePct * total)
             .map((r) => ({
             page: r.keys[1] ?? "",
             clicks: r.clicks,
             impressions: r.impressions,
-            position: Math.round(r.position * 10) / 10,
-            sharePct: total > 0 ? Math.round((100 * r.impressions) / total) : 0,
-        }))
-            .filter((p) => p.sharePct >= minSharePct && p.page !== "");
-        if (pages.length < minPages)
+            position: r.position === null ? null : Math.round(r.position * 10) / 10,
+            sharePct: Math.round((100 * r.impressions) / total),
+        }));
+        if (pages.length < minPages || new Set(pages.map(p => p.page)).size < minPages)
             continue;
-        pages.sort((a, b) => a.position - b.position);
+        pages.sort((a, b) => (a.position ?? Infinity) - (b.position ?? Infinity));
         out.push({ query, pages, totalImpressions: total, verdict: "candidate", temporalOverlap: "unknown" });
     }
     out.sort((a, b) => b.totalImpressions - a.totalImpressions);

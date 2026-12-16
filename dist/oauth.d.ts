@@ -62,6 +62,7 @@ export declare const OAUTH_CALLBACK_TIMEOUT_MS: number;
 export interface LocalCallbackOptions {
     host?: string;
     timeoutMs?: number;
+    expectedState?: string;
 }
 export declare function createLocalCallbackListener(port: number, options?: LocalCallbackOptions): {
     ready: Promise<number>;
@@ -70,7 +71,8 @@ export declare function createLocalCallbackListener(port: number, options?: Loca
 export declare function startLocalCallbackServer(port: number, options?: LocalCallbackOptions): Promise<string>;
 export declare function generateCodeVerifier(): string;
 export declare function codeChallenge(verifier: string): string;
-export declare function sessionCredentials(key: SessionKey, clientSecret: string): Promise<CachedToken>;
+export declare function sameSession(a: CachedToken | null, b: CachedToken): boolean;
+export declare function sessionCredentials(key: SessionKey, clientSecret: string, onRenewal?: () => void): Promise<CachedToken>;
 export declare function authenticateWithOAuth(options?: {
     interactive?: boolean;
     force?: boolean;

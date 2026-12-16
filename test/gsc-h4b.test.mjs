@@ -118,6 +118,7 @@ test("T04 overview budget cap surfaces timeline exhaustion without extra fetch",
   );
   assert.equal(env.status, "error");
   assert.equal(env.error.code, "REQUEST_BUDGET_EXCEEDED");
+  assert.equal(env.meta.googleDataAttempts, 1);
   assert.equal(n, 1);
 });
 
