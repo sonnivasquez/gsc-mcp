@@ -288,7 +288,13 @@ export function createLocalCallbackListener(
     }
     const origin = "http://" + host + ":" + String(port);
     const requestPath = req.url || "/";
-    const url = URL.parse(requestPath, origin);
+    // The URL constructor is available on the entire supported Node 22 line.
+    let url: URL | undefined;
+    try {
+      url = new URL(requestPath, origin);
+    } catch {
+      // Reject a malformed request without settling the pending login.
+    }
     if (!url || (options?.expectedState !== undefined && (
       req.method !== "GET" || !requestPath.startsWith("/?") ||
       url.searchParams.getAll("state").length !== 1 || url.searchParams.get("state") !== options.expectedState

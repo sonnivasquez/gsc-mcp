@@ -174,6 +174,9 @@ function validateFilters(filters) {
     }
 }
 function queryOptions(input) {
+    if ("scope" in input && input.scope !== undefined) {
+        throw new errors_js_1.GscError("INVALID_ARGUMENT", "Use gsc_search_analytics for scope-specific queries.");
+    }
     const searchType = input.searchType ?? "web";
     const dataState = input.dataState ?? "final";
     const maxFetchRows = input.maxFetchRows ?? 5000;
@@ -582,6 +585,19 @@ async function fetchWindows(siteUrl, dimensions, period, common, deps) {
     }
     return windows;
 }
+// A window can contain a genuine all-zero observation. Only the presence
+// of both aggregate rows establishes whether differences are measurable.
+function aggregateChanges(current, baseline, changeObserved) {
+    const deltaClicks = changeObserved ? current.clicks - baseline.clicks : null;
+    const deltaImpressions = changeObserved ? current.impressions - baseline.impressions : null;
+    return {
+        changeObserved,
+        deltaClicks,
+        deltaClicksPct: deltaClicks !== null && baseline.clicks > 0 ? 100 * deltaClicks / baseline.clicks : null,
+        deltaImpressions,
+        deltaImpressionsPct: deltaImpressions !== null && baseline.impressions > 0 ? 100 * deltaImpressions / baseline.impressions : null,
+    };
+}
 async function gscPerformanceOverview(input, deps = {}) {
     const fetchedAt = new Date().toISOString();
     return runWithBudget(deps, async (context) => {
@@ -615,15 +631,9 @@ async function gscPerformanceOverview(input, deps = {}) {
         if (wantComparison && totalsWin.baseline !== null && totalsWin.periods.baseline !== null) {
             const changeObserved = totalsWin.current.length > 0 && totalsWin.baseline.length > 0;
             const baseRow = (0, compare_js_1.sumTotals)(totalsWin.baseline);
-            const curRow = (0, compare_js_1.sumTotals)([totalsRow]);
-            const pct = (c, b) => (changeObserved && b > 0 ? (100 * (c - b)) / b : null);
             comparison = {
-                changeObserved,
+                ...aggregateChanges(totalsOut, baseRow, changeObserved),
                 baselineTotals: baseRow,
-                deltaClicks: curRow.clicks - baseRow.clicks,
-                deltaClicksPct: pct(curRow.clicks, baseRow.clicks),
-                deltaImpressions: curRow.impressions - baseRow.impressions,
-                deltaImpressionsPct: pct(curRow.impressions, baseRow.impressions),
                 baselinePeriod: totalsWin.periods.baseline,
             };
             sources.push({ source: "google_search_console", fetchedAt, siteUrl: input.siteUrl, period: totalsWin.periods.baseline, searchType: input.searchType ?? "web", dataState: input.dataState ?? "final" });
@@ -672,11 +682,8 @@ async function gscComparePeriods(input, deps = {}) {
             const cur = (0, compare_js_1.sumTotals)(win.current);
             const base = (0, compare_js_1.sumTotals)(win.baseline);
             const changeObserved = win.current.length > 0 && win.baseline.length > 0;
-            const deltaClicks = cur.clicks - base.clicks;
             return (0, envelope_js_1.ok)({
-                current: cur, baseline: base, changeObserved, deltaClicks,
-                deltaClicksPct: changeObserved && base.clicks > 0 ? 100 * deltaClicks / base.clicks : null,
-                deltaImpressions: cur.impressions - base.impressions,
+                current: cur, baseline: base, ...aggregateChanges(cur, base, changeObserved),
             }, { source: "google_search_console", fetchedAt, siteUrl: input.siteUrl }, {
                 attempts: win.budget.attemptsUsed,
                 coverage: analyticsCoverage(win, win.fetchedRows),
@@ -938,14 +945,15 @@ async function gscDetectCannibalization(input, deps = {}) {
             });
             const stored = (context.store ?? datasets_js_1.datasets).create(context.profileAlias ?? (0, profiles_js_1.getInstanceAlias)() ?? "default(env)", ["index", "part", "parts", "evidenceBase64"], rows);
             const data = { candidates: all.slice(0, limit), candidatesTotal: all.length, ruleVersion: cannibalization_js_1.CANNIBALIZATION_RULE_VERSION, evidencePreview: { storedCandidates: all.length, encoding: "base64 UTF-8 JSON", instructions: "Use gsc_get_dataset; group rows by index, concatenate evidenceBase64 by part, base64-decode and JSON.parse each candidate." } };
-            const stoppedBecause = [];
-            if (all.length > limit)
-                stoppedBecause.push("resultLimit");
+            // Source rows are query/page observations. Each subsequent timeline
+            // has separate temporalCoverage on its candidate.
+            const coverage = analyticsCoverage(win, data.candidates.length, all.length > limit);
+            const { stoppedBecause } = coverage;
             if (all.some((candidate) => candidate.temporalPendingReason === "query_limit"))
                 stoppedBecause.push("timeline_query_limit");
             if (all.some((candidate) => candidate.temporalPendingReason === "request_budget"))
                 stoppedBecause.push("request_budget");
-            const coverage = { sourceGuarantee: "top_rows_not_exhaustive", apiPaginationComplete: null, fetchedRows: all.length, returnedRows: data.candidates.length, truncatedByProduct: stoppedBecause.length > 0, stoppedBecause };
+            coverage.truncatedByProduct ||= stoppedBecause.length > 0;
             const envelope = (0, envelope_js_1.ok)(data, { source: "google_search_console", fetchedAt, siteUrl: input.siteUrl }, { attempts: win.budget.attemptsUsed, warnings: [{ code: "HEURISTIC", message: "candidates for editorial review, never an order to consolidate; temporal overlap unknown without a timeline" }, ...temporalWarnings], datasetId: stored.id, datasetExpiresAt: stored.expiresAt, coverage });
             // Measure the actual SDK text wrapper, including pretty printing and escaping.
             const bytes = () => Buffer.byteLength(JSON.stringify({ content: [{ type: "text", text: JSON.stringify(envelope, null, 2) }] }), "utf8");
@@ -1104,7 +1112,11 @@ async function gscAnalyzeTrafficDrop(input, deps = {}) {
             hypotheses: ["loss of visibility is one hypothesis; desindexation needs inspection evidence"],
             missingEvidence: DROP_MISSING_EVIDENCE,
         }));
-        return (0, envelope_js_1.ok)({ drops, vanished, baselinePeriod: win.periods.baseline }, { source: "google_search_console", fetchedAt, siteUrl: input.siteUrl }, {
+        return (0, envelope_js_1.ok)({
+            drops, dropsTotal: observedDrops.length,
+            vanished, vanishedTotal: missing.length,
+            baselinePeriod: win.periods.baseline,
+        }, { source: "google_search_console", fetchedAt, siteUrl: input.siteUrl }, {
             attempts: win.budget.attemptsUsed,
             sources: [
                 { source: "google_search_console", fetchedAt, siteUrl: input.siteUrl, period: win.periods.current },

@@ -357,3 +357,35 @@ test("catalog holds 34 tools including the new read tool", () => {
   assert.ok(entry);
   assert.equal(entry.kind, "read");
 });
+
+test("impact counts all retrieved drops and missing keys before the 50-row previews", async () => {
+  const queries = [];
+  const deps = {
+    provider, allowlist: [SITE], useCache: false,
+    feedFetch: async () => ({ status: 200, text: rss([OLD_ITEM]) }),
+    fetchImpl: async (_, init) => {
+      const query = JSON.parse(init.body);
+      queries.push(query);
+      const current = query.startDate === WINDOW.startDate;
+      const clicks = current ? 10 : 30;
+      const rows = Array.from({ length: current ? 60 : 115 }, (_, i) => ({
+        keys: ["/" + i], clicks, impressions: 100, ctr: clicks / 100, position: 3,
+      }));
+      return Response.json({ rows: rows.slice(query.startRow, query.startRow + query.rowLimit) });
+    },
+  };
+  const full = await ui.checkUpdateImpact({ siteUrl: SITE, ...WINDOW }, deps);
+  assert.equal(full.data.observedDrops, 60);
+  assert.equal(full.data.notObservedInCurrent, 55);
+  assert.equal(full.data.dropsAnalyzed, 115);
+  assert.equal(full.meta.coverage.truncatedByProduct, false);
+  assert.equal(queries.length, 2);
+
+  const limited = await ui.checkUpdateImpact({ siteUrl: SITE, ...WINDOW, maxFetchRows: 20 }, deps);
+  assert.equal(limited.data.observedDrops, 20);
+  assert.equal(limited.meta.coverage.apiPaginationComplete, false);
+  assert.equal(limited.meta.coverage.truncatedByProduct, true);
+  assert.ok(limited.meta.coverage.stoppedBecause.includes("maxFetchRows"));
+  assert.ok(limited.meta.warnings.some(w => w.code === "SOURCE_LIMIT"));
+  assert.equal(queries.length, 4);
+});

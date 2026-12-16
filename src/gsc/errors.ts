@@ -38,6 +38,7 @@ export class GscError extends Error {
 }
 
 const DEFAULT_ACTION: Partial<Record<GscErrorCode, string>> = {
+  CANCELLED: "do not resume automatically",
   INVALID_ARGUMENT: "correct the inputs before retrying",
   UPSTREAM_SCHEMA_CHANGED: "check the response format and client version before retrying",
   UPSTREAM_TIMEOUT: "retry later with a smaller request",

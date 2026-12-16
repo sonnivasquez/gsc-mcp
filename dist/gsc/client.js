@@ -36,17 +36,11 @@ const UnrankedAnalyticsResponse = SearchAnalyticsResponse.extend({
 // Keep the complete inspection payload, including future Google fields.
 const InspectionResponse = zod_1.z.looseObject({ inspectionResult: zod_1.z.looseObject({}) });
 const resourceId = zod_1.z.string().refine(value => value.trim().length > 0);
-// Legacy calls allow omitted fields. Explicit malformed metrics must never
-// be coerced to zero, and unranked responses omit the position altogether.
-const legacyRow = AnalyticsRowSchema.partial();
-const legacyRanked = zod_1.z.object({ rows: zod_1.z.array(legacyRow).default([]) });
-const legacyUnranked = zod_1.z.object({ rows: zod_1.z.array(legacyRow.omit({ position: true })).default([]) });
+// An empty response is valid. An incomplete metric in a returned row is
+// not a measured zero. Use the same rules as the REST reader.
 function parseLegacyAnalytics(body, ranked) {
-    const { rows } = parseOrThrow(ranked ? legacyRanked : legacyUnranked, body, "searchAnalytics.query");
-    return rows.map(row => ({
-        keys: row.keys ?? [], clicks: row.clicks ?? 0, impressions: row.impressions ?? 0, ctr: row.ctr ?? 0,
-        ...(ranked ? { position: "position" in row && typeof row.position === "number" ? row.position : 0 } : {}),
-    }));
+    const schema = ranked ? SearchAnalyticsResponse : UnrankedAnalyticsResponse;
+    return parseOrThrow(schema, body, "searchAnalytics.query").rows;
 }
 const SitesResponse = zod_1.z.object({
     siteEntry: zod_1.z

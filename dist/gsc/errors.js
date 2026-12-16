@@ -24,6 +24,7 @@ class GscError extends Error {
 }
 exports.GscError = GscError;
 const DEFAULT_ACTION = {
+    CANCELLED: "do not resume automatically",
     INVALID_ARGUMENT: "correct the inputs before retrying",
     UPSTREAM_SCHEMA_CHANGED: "check the response format and client version before retrying",
     UPSTREAM_TIMEOUT: "retry later with a smaller request",

@@ -8,7 +8,7 @@ import { CLI_VERSION } from "../doctor.js";
 import { getInstanceAlias, getInstanceAllowlist, isAllowAllAllowlist } from "../profiles.js";
 import { MAX_OAUTH_RENEWALS, RequestBudget } from "./budget.js";
 import { FetchGscDataSource } from "./client.js";
-import type { AnalyticsQuery, AnalyticsRow, PerformanceRow, ObservedRow, ObservedResult, PositionlessSearch } from "./client.js";
+import type { AnalyticsQuery, AnalyticsRow, PerformanceRow, ObservedRow, ObservedResult, SearchType } from "./client.js";
 import { fail, ok } from "./envelope.js";
 import type { Coverage, Provenance, ToolEnvelope, Warning } from "./envelope.js";
 import { GscError, propertyNotAllowed } from "./errors.js";
@@ -41,9 +41,10 @@ export interface CompareTotalsData {
   changeObserved?: boolean;
   current: Totals;
   baseline: Totals;
-  deltaClicks: number;
+  deltaClicks: number | null;
   deltaClicksPct: number | null;
-  deltaImpressions: number;
+  deltaImpressions: number | null;
+  deltaImpressionsPct?: number | null;
 }
 
 export interface CompareDimensionalData<Position extends number | null = number> {
@@ -249,6 +250,9 @@ function validateFilters(filters: SearchCommon["filters"]) {
 }
 
 function queryOptions(input: SearchCommon) {
+  if ("scope" in input && input.scope !== undefined) {
+    throw new GscError("INVALID_ARGUMENT", "Use gsc_search_analytics for scope-specific queries.");
+  }
   const searchType = input.searchType ?? "web";
   const dataState = input.dataState ?? "final";
   const maxFetchRows = input.maxFetchRows ?? 5000;
@@ -743,6 +747,20 @@ async function fetchWindows(
   return windows;
 }
 
+// A window can contain a genuine all-zero observation. Only the presence
+// of both aggregate rows establishes whether differences are measurable.
+function aggregateChanges(current: Totals, baseline: Totals, changeObserved: boolean) {
+  const deltaClicks = changeObserved ? current.clicks - baseline.clicks : null;
+  const deltaImpressions = changeObserved ? current.impressions - baseline.impressions : null;
+  return {
+    changeObserved,
+    deltaClicks,
+    deltaClicksPct: deltaClicks !== null && baseline.clicks > 0 ? 100 * deltaClicks / baseline.clicks : null,
+    deltaImpressions,
+    deltaImpressionsPct: deltaImpressions !== null && baseline.impressions > 0 ? 100 * deltaImpressions / baseline.impressions : null,
+  };
+}
+
 // --- T04 gsc_performance_overview ---
 
 export interface OverviewInput extends PeriodInput, SearchCommon {
@@ -791,15 +809,9 @@ export async function gscPerformanceOverview(input: OverviewInput, deps: ToolDep
     if (wantComparison && totalsWin.baseline !== null && totalsWin.periods.baseline !== null) {
       const changeObserved = totalsWin.current.length > 0 && totalsWin.baseline.length > 0;
       const baseRow = sumTotals(totalsWin.baseline);
-      const curRow = sumTotals([totalsRow]);
-      const pct = (c: number, b: number): number | null => (changeObserved && b > 0 ? (100 * (c - b)) / b : null);
       comparison = {
-        changeObserved,
+        ...aggregateChanges(totalsOut, baseRow, changeObserved),
         baselineTotals: baseRow,
-        deltaClicks: curRow.clicks - baseRow.clicks,
-        deltaClicksPct: pct(curRow.clicks, baseRow.clicks),
-        deltaImpressions: curRow.impressions - baseRow.impressions,
-        deltaImpressionsPct: pct(curRow.impressions, baseRow.impressions),
         baselinePeriod: totalsWin.periods.baseline,
       };
       sources.push({ source: "google_search_console" as const, fetchedAt, siteUrl: input.siteUrl, period: totalsWin.periods.baseline, searchType: input.searchType ?? "web", dataState: input.dataState ?? "final" });
@@ -817,14 +829,18 @@ export async function gscPerformanceOverview(input: OverviewInput, deps: ToolDep
 }
 
 // --- T05 gsc_compare_periods ---
+// Only a known ranked surface (or the default web search) guarantees a numeric rank.
+type RankedWindow = { searchType?: Exclude<SearchType, "discover" | "googleNews" | "webMultimodal"> };
+
 export interface CompareInput extends PeriodInput, SearchCommon {
+  scope?: never;
   dimension: string;
   orderBy?: string;
   sortDirection?: string;
 }
 
-export function gscComparePeriods(input: CompareInput & PositionlessSearch, deps?: ToolDeps): Promise<ToolEnvelope<CompareTotalsData | CompareDimensionalData<number | null>>>;
-export function gscComparePeriods(input: CompareInput, deps?: ToolDeps): Promise<ToolEnvelope<CompareTotalsData | CompareDimensionalData>>;
+export function gscComparePeriods(input: CompareInput & RankedWindow, deps?: ToolDeps): Promise<ToolEnvelope<CompareTotalsData | CompareDimensionalData>>;
+export function gscComparePeriods(input: CompareInput, deps?: ToolDeps): Promise<ToolEnvelope<CompareTotalsData | CompareDimensionalData<number | null>>>;
 export async function gscComparePeriods(input: CompareInput, deps: ToolDeps = {}): Promise<ToolEnvelope<CompareTotalsData | CompareDimensionalData<number | null>>> {
   const fetchedAt = new Date().toISOString();
   return runWithBudget<CompareTotalsData | CompareDimensionalData<number | null>>(deps, async (context) => {
@@ -858,11 +874,8 @@ export async function gscComparePeriods(input: CompareInput, deps: ToolDeps = {}
       const cur = sumTotals(win.current);
       const base = sumTotals(win.baseline);
       const changeObserved = win.current.length > 0 && win.baseline.length > 0;
-      const deltaClicks = cur.clicks - base.clicks;
       return ok({
-        current: cur, baseline: base, changeObserved, deltaClicks,
-        deltaClicksPct: changeObserved && base.clicks > 0 ? 100 * deltaClicks / base.clicks : null,
-        deltaImpressions: cur.impressions - base.impressions,
+        current: cur, baseline: base, ...aggregateChanges(cur, base, changeObserved),
       }, { source: "google_search_console", fetchedAt, siteUrl: input.siteUrl }, {
         attempts: win.budget.attemptsUsed,
         coverage: analyticsCoverage(win, win.fetchedRows),
@@ -1104,6 +1117,7 @@ export async function gscFindOpportunities(input: OpportunitiesInput, deps: Tool
 // --- T12 gsc_detect_cannibalization ---
 
 export interface CannibalizationInput extends PeriodInput, SearchCommon {
+  scope?: never;
   includeTimeline?: boolean;
   timelineQueryLimit?: number;
   minDailyImpressions?: number;
@@ -1112,8 +1126,8 @@ export interface CannibalizationInput extends PeriodInput, SearchCommon {
   minSharePct?: number;
 }
 
-export function gscDetectCannibalization(input: CannibalizationInput & PositionlessSearch, deps?: ToolDeps): Promise<ToolEnvelope<CannibalizationData<number | null>>>;
-export function gscDetectCannibalization(input: CannibalizationInput, deps?: ToolDeps): Promise<ToolEnvelope<CannibalizationData>>;
+export function gscDetectCannibalization(input: CannibalizationInput & RankedWindow, deps?: ToolDeps): Promise<ToolEnvelope<CannibalizationData>>;
+export function gscDetectCannibalization(input: CannibalizationInput, deps?: ToolDeps): Promise<ToolEnvelope<CannibalizationData<number | null>>>;
 export async function gscDetectCannibalization(input: CannibalizationInput, deps: ToolDeps = {}): Promise<ToolEnvelope<CannibalizationData<number | null>>> {
   const fetchedAt = new Date().toISOString();
   return runWithBudget<CannibalizationData<number | null>>(deps, async (context) => {
@@ -1164,11 +1178,13 @@ export async function gscDetectCannibalization(input: CannibalizationInput, deps
       });
       const stored = (context.store ?? datasets).create(context.profileAlias ?? getInstanceAlias() ?? "default(env)", ["index", "part", "parts", "evidenceBase64"], rows);
       const data: CannibalizationData<number | null> = { candidates: all.slice(0, limit), candidatesTotal: all.length, ruleVersion: CANNIBALIZATION_RULE_VERSION, evidencePreview: { storedCandidates: all.length, encoding: "base64 UTF-8 JSON", instructions: "Use gsc_get_dataset; group rows by index, concatenate evidenceBase64 by part, base64-decode and JSON.parse each candidate." } };
-      const stoppedBecause: string[] = [];
-      if (all.length > limit) stoppedBecause.push("resultLimit");
+      // Source rows are query/page observations. Each subsequent timeline
+      // has separate temporalCoverage on its candidate.
+      const coverage = analyticsCoverage(win, data.candidates.length, all.length > limit);
+      const { stoppedBecause } = coverage;
       if (all.some((candidate) => candidate.temporalPendingReason === "query_limit")) stoppedBecause.push("timeline_query_limit");
       if (all.some((candidate) => candidate.temporalPendingReason === "request_budget")) stoppedBecause.push("request_budget");
-      const coverage: Coverage = { sourceGuarantee: "top_rows_not_exhaustive", apiPaginationComplete: null, fetchedRows: all.length, returnedRows: data.candidates.length, truncatedByProduct: stoppedBecause.length > 0, stoppedBecause };
+      coverage.truncatedByProduct ||= stoppedBecause.length > 0;
       const envelope = ok(data, { source: "google_search_console", fetchedAt, siteUrl: input.siteUrl }, { attempts: win.budget.attemptsUsed, warnings: [{ code: "HEURISTIC", message: "candidates for editorial review, never an order to consolidate; temporal overlap unknown without a timeline" }, ...temporalWarnings], datasetId: stored.id, datasetExpiresAt: stored.expiresAt, coverage });
       // Measure the actual SDK text wrapper, including pretty printing and escaping.
       const bytes = () => Buffer.byteLength(JSON.stringify({ content: [{ type: "text", text: JSON.stringify(envelope, null, 2) }] }), "utf8");
@@ -1357,7 +1373,11 @@ export async function gscAnalyzeTrafficDrop(input: TrafficDropInput, deps: ToolD
         hypotheses: ["loss of visibility is one hypothesis; desindexation needs inspection evidence"],
         missingEvidence: DROP_MISSING_EVIDENCE,
       }));
-    return ok({ drops, vanished, baselinePeriod: win.periods.baseline }, { source: "google_search_console", fetchedAt, siteUrl: input.siteUrl }, {
+    return ok({
+      drops, dropsTotal: observedDrops.length,
+      vanished, vanishedTotal: missing.length,
+      baselinePeriod: win.periods.baseline,
+    }, { source: "google_search_console", fetchedAt, siteUrl: input.siteUrl }, {
       attempts: win.budget.attemptsUsed,
       sources: [
         { source: "google_search_console", fetchedAt, siteUrl: input.siteUrl, period: win.periods.current },

@@ -30,7 +30,8 @@ test('timeline preview and every dataset page fit SDK response, preserving all e
   assert.ok(result.data.candidates.length < 12);
   assert.equal(result.data.candidatesTotal, 12);
   assert.equal(result.meta.coverage.sourceGuarantee, 'top_rows_not_exhaustive');
-  assert.equal(result.meta.coverage.fetchedRows, 12);
+  assert.equal(result.meta.coverage.fetchedRows, queries.length * pages.length);
+  assert.equal(result.meta.coverage.apiPaginationComplete, true);
   assert.equal(result.meta.coverage.returnedRows, result.data.candidates.length);
   assert.ok(result.meta.coverage.stoppedBecause.includes('response_bytes'));
   assert.ok(result.meta.coverage.stoppedBecause.includes('timeline_query_limit'));

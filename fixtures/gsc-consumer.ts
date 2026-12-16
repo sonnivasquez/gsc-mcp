@@ -2,11 +2,11 @@
 import type { AnalyticsQuery, AnalyticsRow, PerformanceRow, FetchGscDataSource, QueryResult } from "../dist/gsc/client.js";
 import { comparePeriods } from "../dist/gsc/compare.js";
 import { detectCannibalization } from "../dist/gsc/cannibalization.js";
-import { gscComparePeriods, gscDetectCannibalization, gscPerformanceOverview } from "../dist/gsc/tools.js";
+import { gscComparePeriods, gscDetectCannibalization, gscPerformanceOverview, type CompareInput, type CannibalizationInput } from "../dist/gsc/tools.js";
 
 export async function contract(ds: FetchGscDataSource, rows: AnalyticsRow[]) {
   const siteUrl = "sc-domain:example.com";
-  const input = { siteUrl, searchType: "web", preset: "last_7_days" };
+  const input = { siteUrl, searchType: "web", preset: "last_7_days" } as const;
   const query: AnalyticsQuery = {
     startDate: "2026-07-01", endDate: "2026-07-07", searchType: "web", dimensions: ["page"],
   };
@@ -29,4 +29,23 @@ export async function contract(ds: FetchGscDataSource, rows: AnalyticsRow[]) {
   const news = await gscPerformanceOverview({ ...input, searchType: "googleNews" });
   // @ts-expect-error Position is also optional on the Google News timeline.
   const newsRank: number = news.data!.timeline![0].position;
+}
+
+export async function dynamicSearch(cmpInput: CompareInput, cannInput: CannibalizationInput) {
+  const result = (await gscComparePeriods(cmpInput)).data!;
+  if ("compared" in result) {
+    // @ts-expect-error The surface may be Discover or Google News.
+    result.compared[0].current!.position.toFixed(1);
+  } else {
+    // @ts-expect-error Missing periods have no measured change.
+    result.deltaClicks.toFixed(1);
+  }
+  const candidate = (await gscDetectCannibalization(cannInput)).data!.candidates[0];
+  // @ts-expect-error The surface may be positionless.
+  candidate.pages[0].position.toFixed(1);
+  const ai = { siteUrl: "sc-domain:example.com", scope: "generativeAi" } as const;
+  // @ts-expect-error Only raw Search Analytics supports this scope.
+  await gscComparePeriods({ ...ai, dimension: "page" });
+  // @ts-expect-error An existing variable with an unsupported scope is also invalid.
+  await gscDetectCannibalization(ai);
 }

@@ -14,9 +14,10 @@ function ok(data, provenance, opts = {}) {
     if (opts.coverage?.apiPaginationComplete === false && !warnings.some((w) => w.code === "SOURCE_LIMIT")) {
         warnings.push({ code: "SOURCE_LIMIT", message: "The retrieval limit was reached. More rows may exist." });
     }
+    const incomplete = warnings.some(w => w.code === "SECTION_UNAVAILABLE" || w.code === "CATEGORY_UNAVAILABLE");
     const envelope = {
         schemaVersion: "1.0",
-        status: warnings.some((w) => w.code === "PARTIAL") ? "partial" : "ok",
+        status: incomplete || warnings.some((w) => w.code === "PARTIAL") ? "partial" : "ok",
         data,
         meta: {
             requestId: (0, node_crypto_1.randomUUID)(),
@@ -26,7 +27,7 @@ function ok(data, provenance, opts = {}) {
             googleDataAttempts: opts.attempts ?? 0,
             oauthAttempts: opts.oauthAttempts ?? 0,
             cacheHit: opts.cacheHit ?? false,
-            ...(warnings.some(w => w.code === "SECTION_UNAVAILABLE" || w.code === "CATEGORY_UNAVAILABLE") && { incomplete: true }),
+            ...(incomplete && { incomplete: true }),
             datasetId: opts.datasetId,
             datasetExpiresAt: opts.datasetExpiresAt,
             warnings,

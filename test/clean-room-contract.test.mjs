@@ -288,7 +288,7 @@ test("date windows end yesterday and the prior window sits immediately before", 
   }
 });
 
-test("fetchAllRows builds the Search Analytics request and maps missing metrics", async () => {
+test("fetchAllRows builds the Search Analytics request and preserves measured zeros", async () => {
   setInstanceAllowlist(null);
   const calls = [];
   const client = {
@@ -300,7 +300,7 @@ test("fetchAllRows builds the Search Analytics request and maps missing metrics"
             data: {
               rows: [
                 { keys: ["q"], clicks: 2, impressions: 4, ctr: 0.5, position: 3 },
-                {},
+                { keys: ["zero"], clicks: 0, impressions: 4, ctr: 0, position: 3 },
               ],
             },
           };
@@ -350,7 +350,7 @@ test("fetchAllRows builds the Search Analytics request and maps missing metrics"
     }
   );
   assert.deepEqual(plain, []);
-  assert.deepEqual(rows[1], { keys: [], clicks: 0, impressions: 0, ctr: 0, position: 0 });
+  assert.deepEqual(rows[1], { keys: ["zero"], clicks: 0, impressions: 4, ctr: 0, position: 3 });
   setInstanceAllowlist(null);
 });
 

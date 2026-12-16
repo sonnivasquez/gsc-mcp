@@ -241,3 +241,58 @@ test("the generative AI scope is opt-in and does not alter ordinary web queries"
   assert.equal(web.error.code, "UPSTREAM_SCHEMA_CHANGED");
   assert.ok(!("scope" in results.calls.at(-1)));
 });
+
+test("timeline keeps source truncation even if the second page never reaches the candidate detector", async () => {
+  const { deps, calls } = fixture(() => ["a", "b"].map(page => ({ ...row(null), keys: ["topic", page] })));
+  const env = await tools.gscDetectCannibalization({ ...range, includeTimeline: true, maxFetchRows: 1 }, deps);
+  assert.equal(calls.length, 1);
+  assert.equal(env.data.candidatesTotal, 0);
+  assert.equal(env.meta.coverage.fetchedRows, 1);
+  assert.equal(env.meta.coverage.apiPaginationComplete, false);
+  assert.equal(env.meta.coverage.truncatedByProduct, true);
+  assert.ok(env.meta.coverage.stoppedBecause.includes("maxFetchRows"));
+  assert.ok(env.meta.warnings.some(w => w.code === "SOURCE_LIMIT"));
+});
+
+test("aggregate changes require both observations and preserve a measured drop to zero", async () => {
+  const before = { ...row(null, 120), impressions: 1200, ctr: 0.1 };
+  const zero = { ...row(null, 0), impressions: 0 };
+  for (const [current, prior, observed] of [
+    [[], [before], false], [[before], [], false], [[], [], false], [[zero], [before], true],
+  ]) {
+    const { deps } = fixture(q => q.startDate === range.startDate ? current : prior);
+    const totals = await tools.gscComparePeriods({ ...range, dimension: "none" }, deps);
+    const overview = await tools.gscPerformanceOverview({ ...range, includeComparison: true, includeTimeline: false }, deps);
+    for (const result of [totals.data, overview.data.comparison]) {
+      assert.equal(result.changeObserved, observed);
+      assert.equal(result.deltaClicks, observed ? -120 : null);
+      assert.equal(result.deltaImpressions, observed ? -1200 : null);
+      assert.equal(result.deltaClicksPct, observed ? -100 : null);
+    }
+    assert.equal(overview.data.comparison.deltaImpressionsPct, observed ? -100 : null);
+  }
+});
+
+test("comparison and cannibalization reject unsupported scope before querying overall traffic", async () => {
+  const { deps, calls } = fixture(() => []);
+  for (const call of [tools.gscComparePeriods, tools.gscDetectCannibalization]) {
+    const e = await call({ ...range, dimension: "page", scope: "generativeAi" }, deps);
+    assert.equal(e.error?.code, "INVALID_ARGUMENT");
+    assert.match(e.error.message, /scope/);
+  }
+  assert.equal(calls.length, 0);
+});
+
+test("positionless page comparisons return null and query-based candidates reject these surfaces", async () => {
+  for (const searchType of ["discover", "googleNews"]) {
+    const { deps } = fixture(q => ["a", "b"].map(page => ({
+      keys: q.dimensions.length === 1 ? [page] : ["topic", page], clicks: 3, impressions: 300, ctr: 0.01,
+    })));
+    const input = { ...range, searchType };
+    const cmp = await tools.gscComparePeriods({ ...input, dimension: "page" }, deps);
+    assert.equal(cmp.data.compared[0].current.position, null);
+    const cann = await tools.gscDetectCannibalization(input, deps);
+    assert.equal(cann.error?.code, "INVALID_ARGUMENT");
+    assert.match(cann.error.message, /query/);
+  }
+});

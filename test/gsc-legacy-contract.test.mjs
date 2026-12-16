@@ -244,3 +244,19 @@ test("legacy transport failures omit the SDK response text", async () => {
   await assert.rejects(fetchAllRows({}, "sc-domain:selected.example", client),
     err => err.code === "UPSTREAM_ERROR" && !err.message.includes("private diagnostic"));
 });
+
+test("missing metrics cannot enter a legacy aggregate as observed zeros", async () => {
+  const query = (row, type = "web") => fetchAllRows(
+    { startDate: "2026-01-01", endDate: "2026-01-15", dimensions: ["page"], type },
+    "sc-domain:example.com", { searchanalytics: { query: async () => ({ data: { rows: [row] } }) } },
+  );
+  const complete = { keys: ["https://example.com/"], clicks: 0, impressions: 25, ctr: 0, position: 6 };
+  for (const field of ["clicks", "impressions", "ctr", "position"]) {
+    const sample = { ...complete };
+    delete sample[field];
+    await assert.rejects(query(sample), err => err.code === "UPSTREAM_SCHEMA_CHANGED" && err.message.includes(field));
+    if (field === "position") assert.deepEqual(await query(sample, "discover"), [sample]);
+    else await assert.rejects(query(sample, "discover"), err => err.code === "UPSTREAM_SCHEMA_CHANGED");
+  }
+  assert.deepEqual(await query(complete), [complete]);
+});

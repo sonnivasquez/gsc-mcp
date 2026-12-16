@@ -387,8 +387,11 @@ async function checkUpdateImpact(input, deps = {}) {
             throw new errors_js_1.GscError(err?.code ?? "UPSTREAM_ERROR", err?.message ?? "traffic-drop analysis failed", { retryable: err?.retryable ?? false, suggestedAction: err?.suggestedAction });
         }
         const dropData = dropEnv.data;
-        const observedDrops = Array.isArray(dropData.drops) ? dropData.drops.length : 0;
-        const notObservedInCurrent = Array.isArray(dropData.vanished) ? dropData.vanished.length : 0;
+        // The traffic tool returns bounded previews. Its totals precede that
+        // display limit, but are still limited by the source retrieval budget.
+        const observedDrops = dropData.dropsTotal ?? (Array.isArray(dropData.drops) ? dropData.drops.length : 0);
+        const notObservedInCurrent = dropData.vanishedTotal ?? (Array.isArray(dropData.vanished) ? dropData.vanished.length : 0);
+        const sourceLimited = dropEnv.meta.coverage?.apiPaginationComplete === false;
         const dropsAnalyzed = observedDrops + notObservedInCurrent;
         const baselinePeriod = dropData.baselinePeriod ?? null;
         const loaded = await loadRankingUpdates(deps);
@@ -441,11 +444,12 @@ async function checkUpdateImpact(input, deps = {}) {
             cacheHit: loaded.source === "cache",
             coverage: {
                 sourceGuarantee: "resource_response",
-                apiPaginationComplete: true,
+                apiPaginationComplete: !sourceLimited,
                 fetchedRows: considered.length,
                 returnedRows: Math.min(resultLimit, overlaps.length),
-                truncatedByProduct: overlaps.length > resultLimit,
+                truncatedByProduct: sourceLimited || overlaps.length > resultLimit,
                 stoppedBecause: [
+                    ...(sourceLimited ? ["maxFetchRows"] : []),
                     ...(updateType === "all" ? [] : ["type_filter"]),
                     ...(overlaps.length > resultLimit ? ["resultLimit"] : []),
                 ],

@@ -372,7 +372,9 @@ test("T19 retries the later category after a failed query and retains five expan
     { siteUrl: SITE, startDate: "2026-08-01", endDate: "2026-08-28", categories: ["update", "create"] },
     { ...deps(fetchImpl, new DatasetStore()), budget }
   );
-  assert.equal(env.status, "ok");
+  assert.equal(env.status, "partial");
+  assert.equal(env.meta.incomplete, true);
+  assert.ok(env.meta.warnings.some(w => w.code === "CATEGORY_UNAVAILABLE" && w.message.includes("update")));
   assert.equal(env.data.recommendationsTotal, 5);
   assert.ok(env.data.recommendations.every((r) => r.actionCandidate === "create" && r.evidence.length === 1));
   assert.equal(calls.filter(({ body }) => body.dimensions.join() === "query").length, 2);
@@ -488,7 +490,9 @@ test("T21 does not retain a failed page window or share one across reports", asy
   const input = { siteUrl: SITE, startDate: "2026-08-01", endDate: "2026-08-28", sections: ["movers", "alerts"] };
   const budget = new RequestBudget();
   const first = await tools.gscGenerateReport(input, { ...deps(fetchImpl, new DatasetStore()), budget });
-  assert.equal(first.status, "ok");
+  assert.equal(first.status, "partial");
+  assert.equal(first.meta.incomplete, true);
+  assert.ok(first.meta.warnings.some(w => w.code === "SECTION_UNAVAILABLE" && w.message.includes("Movers")));
   assert.match(first.data.content, /Movers unavailable\./);
   assert.match(first.data.content, /- \[warning\] \/page/);
   assert.equal(calls.length, 3);

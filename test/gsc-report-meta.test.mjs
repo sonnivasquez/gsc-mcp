@@ -237,10 +237,37 @@ test("a failed report does not write a file and a saved report matches the retur
 test("reports label missing or failed sections and preserve successful evidence", async () => {
   const fetchImpl = async (_, init) => JSON.parse(init.body).type === "image" ? denied() : Response.json({});
   const env = await tools.gscGenerateReport({ ...period, siteUrl: SITE, sections: ["summary", "images"] }, { provider, fetchImpl });
-  assert.equal(env.status, "ok");
+  assert.equal(env.status, "partial");
   assert.match(env.data.content, /No observations/);
   assert.match(env.data.content, /Images unavailable/);
   assert.equal(env.meta.incomplete, true);
   assert.ok(env.meta.warnings.some((w) => w.code === "SECTION_UNAVAILABLE"));
   assert.equal(env.meta.googleDataAttempts, 2);
+});
+
+test("a denied property yields a partial report with the successful summary intact", async () => {
+  const sites = [SITE, "sc-domain:second.example"];
+  const result = await tools.gscGenerateReport({ ...period, sites, sections: ["summary"] }, {
+    provider, allowlist: sites,
+    fetchImpl: async (url, init) => String(url).includes("second.example") ? denied() : router(rows)(url, init),
+  });
+  assert.equal(result.status, "partial");
+  assert.equal(result.meta.incomplete, true);
+  assert.equal(result.meta.googleDataAttempts, 2);
+  assert.match(result.data.content, /Clicks 1000, impressions 10000/);
+  assert.match(result.data.content, /Summary unavailable/);
+  assert.ok(result.meta.warnings.some(w => w.code === "SECTION_UNAVAILABLE" && w.message.includes(sites[1])));
+});
+
+test("recommendations mark a failed category as partial while retaining usable evidence", async () => {
+  const result = await tools.gscContentRecommendations({
+    ...period, siteUrl: SITE, categories: ["update", "consolidate"],
+  }, {
+    provider, fetchImpl: async (url, init) => JSON.parse(init.body).dimensions.length > 1
+      ? denied() : router(rows)(url, init),
+  });
+  assert.equal(result.status, "partial");
+  assert.equal(result.meta.incomplete, true);
+  assert.ok(result.meta.warnings.some(w => w.code === "CATEGORY_UNAVAILABLE"));
+  assert.ok(result.data.recommendations.some(r => r.actionCandidate === "update"));
 });

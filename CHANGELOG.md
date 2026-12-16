@@ -2,6 +2,14 @@
 
 ## 1.3.2
 
+- Las comparaciones sin observaciones devuelven variaciones nulas. Los
+  informes y las recomendaciones con fallos parciales indican `partial`.
+  Las métricas requeridas ausentes devuelven `UPSTREAM_SCHEMA_CHANGED`.
+- El análisis de actualizaciones cuenta las caídas antes de recortar las
+  listas. La canibalización conserva la cobertura al incluir la serie temporal.
+- Los tipos distinguen posiciones que pueden ser nulas. Las comparaciones
+  rechazan un `scope` que antes podía ignorarse. Se restaura la compatibilidad
+  del retorno de OAuth con Node 22.0 y se aclara cómo actuar ante una cancelación.
 - Se mantienen las 34 herramientas MCP y los tres prompts. Las lecturas
   distinguen datos ausentes de valores cero y evitan paginar de más.
 - La renovación OAuth se comparte entre solicitudes simultáneas de la

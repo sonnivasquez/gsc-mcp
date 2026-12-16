@@ -444,3 +444,17 @@ test("bad metric values never become zero and schema diagnostics remain bounded"
     });
   }
 });
+
+test("a pre-cancelled request gives actionable guidance without acquiring credentials", async () => {
+  let calls = 0;
+  const source = new FetchGscDataSource({ getAccessToken: async () => { calls++; return "test"; } }, {
+    signal: AbortSignal.abort(), fetchImpl: async () => { calls++; return Response.json({}); },
+  });
+  await assert.rejects(source.listSitemaps(SITE), err => {
+    assert.equal(err.code, "CANCELLED");
+    assert.equal(err.retryable, false);
+    assert.match(err.suggestedAction, /do not resume automatically/i);
+    return true;
+  });
+  assert.equal(calls, 0);
+});

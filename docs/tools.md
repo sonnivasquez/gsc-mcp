@@ -20,6 +20,27 @@
 
 `status`: `ok` | `partial` (lote con fallos) | `error` (fallo total).
 
+En informes y recomendaciones, un resultado con secciones o categorías fallidas
+lleva `status: "partial"`, `meta.incomplete: true` y avisos por fuente. Si todas
+las fuentes fallan se devuelve `error`. Una consulta válida sin filas es distinta
+de un fallo de acceso.
+
+- En las comparaciones de totales, si falta la fila de algún período,
+  `changeObserved` es falso y las diferencias absolutas y porcentuales
+  son `null`. Un cero observado sí participa en el cálculo. Revisa
+  `NO_OBSERVATIONS` antes de interpretar los totales.
+- `gsc_analyze_traffic_drop` distingue `dropsTotal` y `vanishedTotal` de las
+  listas de ejemplos. `gsc_check_update_impact` usa esos totales antes de limitar
+  las listas y señala si se alcanzó `maxFetchRows`. El calendario de referencia
+  usa los intervalos del historial de incidentes de Google en hora del Pacífico.
+- En `gsc_detect_cannibalization`, `meta.coverage.fetchedRows` cuenta filas de
+  consulta y página. Los candidatos se cuentan en `candidatesTotal`. Cada serie
+  temporal tiene su propia `temporalCoverage`.
+- Usa `scope` en `gsc_search_analytics`. Las comparaciones y la detección de
+  canibalización rechazan ese parámetro. En TypeScript, comprueba si la posición
+  es nula cuando el tipo de búsqueda es dinámico. Para una superficie conocida
+  como web, conserva el tipo literal con `searchType: "web" as const`.
+
 ## Fechas y rangos
 
 - `preset`: `last_7_days`, `last_28_days`, `last_90_days`. Terminan en

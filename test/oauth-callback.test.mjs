@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import http from "node:http";
+import { spawnSync } from "node:child_process";
 
 import * as oauth from "../dist/oauth.js";
 
@@ -272,4 +273,20 @@ test("loopback listener times out and cleans up", async () => {
   await assert.rejects(listener.code, /timed out after 10 minutes/);
   const elapsed = Date.now() - start;
   assert.ok(elapsed < 2000, `timeout took ${elapsed}ms, expected fast test timeout`);
+});
+
+test("OAuth callback works without the URL.parse static method on Node 22.0", () => {
+  // Simulate the older URL implementation in a separate process, leaving other tests untouched.
+  const result = spawnSync(process.execPath, ["-e", `
+    const { createLocalCallbackListener } = require("./dist/oauth.js");
+    const http = require("node:http");
+    URL.parse = undefined;
+    const listener = createLocalCallbackListener(0, { expectedState: "login", timeoutMs: 5000 });
+    listener.ready.then(port => {
+      http.get({ host: "127.0.0.1", port, path: "/?state=login&code=accepted" }, res => res.resume());
+    });
+    listener.code.then(code => console.log(code));
+  `], { cwd: new URL("../", import.meta.url), timeout: 10000, encoding: "utf8" });
+  assert.equal(result.status, 0, result.stderr || result.error?.message);
+  assert.equal(result.stdout.trim(), "accepted");
 });

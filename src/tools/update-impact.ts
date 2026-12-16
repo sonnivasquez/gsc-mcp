@@ -464,11 +464,16 @@ export async function checkUpdateImpact(
     }
     const dropData = dropEnv.data as {
       drops?: unknown;
+      dropsTotal?: number;
       vanished?: unknown;
+      vanishedTotal?: number;
       baselinePeriod?: { startDate: string; endDate: string } | null;
     };
-    const observedDrops = Array.isArray(dropData.drops) ? dropData.drops.length : 0;
-    const notObservedInCurrent = Array.isArray(dropData.vanished) ? dropData.vanished.length : 0;
+    // The traffic tool returns bounded previews. Its totals precede that
+    // display limit, but are still limited by the source retrieval budget.
+    const observedDrops = dropData.dropsTotal ?? (Array.isArray(dropData.drops) ? dropData.drops.length : 0);
+    const notObservedInCurrent = dropData.vanishedTotal ?? (Array.isArray(dropData.vanished) ? dropData.vanished.length : 0);
+    const sourceLimited = dropEnv.meta.coverage?.apiPaginationComplete === false;
     const dropsAnalyzed = observedDrops + notObservedInCurrent;
     const baselinePeriod = dropData.baselinePeriod ?? null;
 
@@ -530,11 +535,12 @@ export async function checkUpdateImpact(
         cacheHit: loaded.source === "cache",
         coverage: {
           sourceGuarantee: "resource_response",
-          apiPaginationComplete: true,
+          apiPaginationComplete: !sourceLimited,
           fetchedRows: considered.length,
           returnedRows: Math.min(resultLimit, overlaps.length),
-          truncatedByProduct: overlaps.length > resultLimit,
+          truncatedByProduct: sourceLimited || overlaps.length > resultLimit,
           stoppedBecause: [
+            ...(sourceLimited ? ["maxFetchRows"] : []),
             ...(updateType === "all" ? [] : ["type_filter"]),
             ...(overlaps.length > resultLimit ? ["resultLimit"] : []),
           ],

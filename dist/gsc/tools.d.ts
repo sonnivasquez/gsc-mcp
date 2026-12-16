@@ -2,7 +2,7 @@ export { CANONICAL_TOOLS } from "./catalog.js";
 export type { CapabilityKind, CapabilityInfo } from "./catalog.js";
 import type { AuthProvider } from "../auth-provider.js";
 import { RequestBudget } from "./budget.js";
-import type { PerformanceRow, PositionlessSearch } from "./client.js";
+import type { PerformanceRow, SearchType } from "./client.js";
 import type { ToolEnvelope } from "./envelope.js";
 import { type AnalyticsFilterList, type AnalyticsScope } from "./analytics-rules.js";
 import type { DatasetStore } from "./datasets.js";
@@ -23,9 +23,10 @@ export interface CompareTotalsData {
     changeObserved?: boolean;
     current: Totals;
     baseline: Totals;
-    deltaClicks: number;
+    deltaClicks: number | null;
     deltaClicksPct: number | null;
-    deltaImpressions: number;
+    deltaImpressions: number | null;
+    deltaImpressionsPct?: number | null;
 }
 export interface CompareDimensionalData<Position extends number | null = number> {
     compared: ComparedRow<Position>[];
@@ -155,13 +156,17 @@ export interface OverviewData {
     resolution: string;
 }
 export declare function gscPerformanceOverview(input: OverviewInput, deps?: ToolDeps): Promise<ToolEnvelope<OverviewData>>;
+type RankedWindow = {
+    searchType?: Exclude<SearchType, "discover" | "googleNews" | "webMultimodal">;
+};
 export interface CompareInput extends PeriodInput, SearchCommon {
+    scope?: never;
     dimension: string;
     orderBy?: string;
     sortDirection?: string;
 }
-export declare function gscComparePeriods(input: CompareInput & PositionlessSearch, deps?: ToolDeps): Promise<ToolEnvelope<CompareTotalsData | CompareDimensionalData<number | null>>>;
-export declare function gscComparePeriods(input: CompareInput, deps?: ToolDeps): Promise<ToolEnvelope<CompareTotalsData | CompareDimensionalData>>;
+export declare function gscComparePeriods(input: CompareInput & RankedWindow, deps?: ToolDeps): Promise<ToolEnvelope<CompareTotalsData | CompareDimensionalData>>;
+export declare function gscComparePeriods(input: CompareInput, deps?: ToolDeps): Promise<ToolEnvelope<CompareTotalsData | CompareDimensionalData<number | null>>>;
 export interface PageQueriesInput extends PeriodInput, SearchCommon {
     pageUrl: string;
 }
@@ -186,6 +191,7 @@ export interface OpportunitiesInput extends PeriodInput, SearchCommon, Declining
 }
 export declare function gscFindOpportunities(input: OpportunitiesInput, deps?: ToolDeps): Promise<ToolEnvelope<OpportunityResult>>;
 export interface CannibalizationInput extends PeriodInput, SearchCommon {
+    scope?: never;
     includeTimeline?: boolean;
     timelineQueryLimit?: number;
     minDailyImpressions?: number;
@@ -193,8 +199,8 @@ export interface CannibalizationInput extends PeriodInput, SearchCommon {
     minImpressionsPerPage?: number;
     minSharePct?: number;
 }
-export declare function gscDetectCannibalization(input: CannibalizationInput & PositionlessSearch, deps?: ToolDeps): Promise<ToolEnvelope<CannibalizationData<number | null>>>;
-export declare function gscDetectCannibalization(input: CannibalizationInput, deps?: ToolDeps): Promise<ToolEnvelope<CannibalizationData>>;
+export declare function gscDetectCannibalization(input: CannibalizationInput & RankedWindow, deps?: ToolDeps): Promise<ToolEnvelope<CannibalizationData>>;
+export declare function gscDetectCannibalization(input: CannibalizationInput, deps?: ToolDeps): Promise<ToolEnvelope<CannibalizationData<number | null>>>;
 export interface SegmentsInput extends PeriodInput, SearchCommon {
     segments: Array<{
         id: string;
