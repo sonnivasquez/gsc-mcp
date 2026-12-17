@@ -1,35 +1,19 @@
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { REPOSITORY } from './release-github.mjs';
+import { githubIdentity } from './release-oidc.mjs';
 
 // npm treats a missing OIDC identity as optional and can fall back to local
 // credentials. Require the GitHub identity explicitly in the publishing job.
 export async function publish(
   env, request = fetch, run = spawnSync, mask = value => console.log(`::add-mask::${value}`),
 ) {
-  const { ACTIONS_ID_TOKEN_REQUEST_URL: url, ACTIONS_ID_TOKEN_REQUEST_TOKEN: bearer, CANDIDATE_FILE: file } = env;
-  if (env.GITHUB_WORKFLOW_REF !== `${REPOSITORY}/.github/workflows/release-stage.yml@refs/heads/main` ||
-      env.GITHUB_EVENT_NAME !== 'workflow_dispatch' || !env.RUNNER_TEMP ||
-      !/^sonnivasquez-gsc-mcp-\d+\.\d+\.\d+\.tgz$/.test(file ?? '')) {
+  const file = env.CANDIDATE_FILE;
+  if (env.GITHUB_JOB !== 'stage' || env.STAGE !== 'true' || env.CHECK_AUTH !== 'false' ||
+      !env.RUNNER_TEMP || !/^sonnivasquez-gsc-mcp-\d+\.\d+\.\d+\.tgz$/.test(file ?? '')) {
     throw new Error('Invalid publishing workflow or candidate');
   }
-  if (!url || !bearer) throw new Error('GitHub OIDC unavailable. Check id-token: write');
-  let token;
-  try {
-    const endpoint = new URL(url);
-    if (endpoint.protocol !== 'https:' || !endpoint.hostname.endsWith('.actions.githubusercontent.com')) throw new Error();
-    endpoint.searchParams.set('audience', 'npm:registry.npmjs.org');
-    const response = await request(endpoint, {
-      headers: { Authorization: `Bearer ${bearer}`, Accept: 'application/json' },
-      redirect: 'error', signal: AbortSignal.timeout(15000),
-    });
-    if (!response.ok) throw new Error();
-    token = (await response.json()).value;
-    if (typeof token !== 'string' || !/^[\w-]+\.[\w-]+\.[\w-]+$/.test(token)) throw new Error();
-  } catch {
-    throw new Error('GitHub OIDC identity request failed before npm publish');
-  }
+  const token = await githubIdentity(env, request);
   mask(token);
   const result = run('npm', ['publish', path.join(env.RUNNER_TEMP, 'candidate', file),
     '--ignore-scripts', '--access', 'public', '--tag', 'latest', '--registry=https://registry.npmjs.org/'], {
