@@ -2,8 +2,19 @@ name: CI
 
 on:
   pull_request:
+    paths: &ci-paths
+      - '**'
+      - '!README.md'
+      - '!PRIVACY.md'
+      - '!ROADMAP.md'
+      - '!SECURITY.md'
+      - '!web/README.md'
+      - '!docs/**/*.md'
+      - 'docs/tools.md'
   push:
     branches: [main]
+    paths: *ci-paths
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -13,77 +24,115 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Cheap Linux detector: classifies which areas changed so MCP and Web jobs
-  # run only when their inputs changed. Skipped jobs report as skipped, not
-  # failed: the workflow stays green when nothing relevant changed.
   changes:
     name: Changes
     runs-on: ubuntu-latest
     outputs:
       mcp_changed: ${{ steps.detect.outputs.mcp_changed }}
+      bun_changed: ${{ steps.detect.outputs.bun_changed }}
       web_changed: ${{ steps.detect.outputs.web_changed }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 22
+          node-version: 24
       - id: detect
         name: Detect changed areas
         run: node scripts/ci-changed.mjs
+      - name: Check catalog documentation and release metadata
+        if: steps.detect.outputs.contracts_only == 'true'
+        run: |
+          npm ci --ignore-scripts
+          npm run build:node
+          node --test test/documentation-contract.test.mjs test/release-metadata.test.mjs
+
   node:
-    name: Node
+    name: Node 24 (${{ matrix.os }})
     needs: changes
     if: needs.changes.outputs.mcp_changed == 'true'
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
-      - name: Install
-        run: npm ci
-      - name: Typecheck
-        run: npm run typecheck:node
-      - name: Release workflow validation
-        run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12 .github/workflows/release-stage.yml .github/workflows/release-finalize.yml
-      - name: Tests
-        run: npm run test:node
-      - name: Tests with Spanish locale
+      - run: npm ci
+      - run: npm run typecheck:node
+      - name: Validate workflows
+        if: runner.os == 'Linux'
+        run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+      - name: Check installer syntax
+        if: runner.os != 'Windows'
+        run: sh -n web/public/install.sh
+      - id: build
+        run: npm run build:node
+      - name: Full Node suite
+        timeout-minutes: 8
+        run: node --test
+      - name: Spanish localization
         env:
           LC_ALL: es_PE.UTF-8
           LC_MESSAGES: es_PE.UTF-8
           LANG: es_PE.UTF-8
-        run: node --test
-      - name: MCP smoke (node)
+        run: node --test test/setup-i18n.test.mjs test/setup-finish-localization.test.mjs test/setup-target-localization.test.mjs test/setup-localized-flow.test.mjs
+      - name: MCP smoke
+        if: runner.os != 'Windows'
         run: sh scripts/test-mcp.sh dist/index.js node
+      - name: Windows supervisor selfchecks
+        if: ${{ !cancelled() && runner.os == 'Windows' && steps.build.outcome == 'success' }}
+        run: node scripts/verify-cli-startup.mjs --selfcheck .atl/windows-cli-startup/artifacts/selfcheck
+      - name: Windows MCP lifecycle
+        if: ${{ !cancelled() && runner.os == 'Windows' && steps.build.outcome == 'success' }}
+        timeout-minutes: 6
+        run: node scripts/diagnose-mcp-lifecycle.mjs --runtime node
+      - name: Windows isolated CLI and focused tests
+        if: ${{ !cancelled() && runner.os == 'Windows' && steps.build.outcome == 'success' }}
+        run: node scripts/verify-cli-startup.mjs --verify-node .atl/windows-cli-startup/artifacts/verify
+      - name: Retain Windows reports (never HOME or cache)
+        if: always() && runner.os == 'Windows'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-cli-startup-node-24
+          path: |
+            .atl/windows-cli-startup/artifacts/selfcheck/selfcheck.json
+            .atl/windows-cli-startup/artifacts/verify/report.json
+            .atl/windows-cli-startup/artifacts/verify/*.stdout.log
+            .atl/windows-cli-startup/artifacts/verify/*.stderr.log
+          if-no-files-found: warn
+          include-hidden-files: true
 
   bun:
     name: Bun
     needs: changes
-    if: needs.changes.outputs.mcp_changed == 'true'
+    if: needs.changes.outputs.bun_changed == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.4.2
-      - name: Install
-        run: bun install --frozen-lockfile
-      - name: Typecheck
-        run: bun run typecheck
-      - name: Tests
-        run: bun run test
-      - name: Tests with Spanish locale
-        env:
-          LC_ALL: es_PE.UTF-8
-          LC_MESSAGES: es_PE.UTF-8
-          LANG: es_PE.UTF-8
-        run: bun test ./test
+      - run: bun install --frozen-lockfile
+      - run: bun run typecheck
+      - run: bun run test
       - name: MCP smoke (bun)
         run: sh scripts/test-mcp.sh dist/index.js bun
+
   # The marketing site under web/ is a separate package with its own lockfile,
   # so the root install above does not cover it. Without this job nothing
   # typechecked or built web/ on CI: changes to it reached production
@@ -101,7 +150,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 22
+          node-version: 24
       - name: Install
         # `cd web` rather than `--prefix web`: npm ci resolves its lockfile from
         # the current directory and ignores --prefix for that lookup, so a

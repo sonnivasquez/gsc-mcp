@@ -1,48 +1,87 @@
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { classify, parseNameStatus, describeEvent, main } from '../scripts/ci-changed.mjs';
 
-test('ordinary web files route to web only', () => {
-  assert.deepEqual(classify(['web/src/routes/index.tsx']), { mcp_changed: false, web_changed: true });
-  assert.deepEqual(classify(['web/vite.config.ts', 'web/wrangler.jsonc']), { mcp_changed: false, web_changed: true });
-});
+const none = { mcp_changed: false, bun_changed: false, web_changed: false, contracts_only: false };
+const web = { ...none, web_changed: true };
+const core = { ...none, mcp_changed: true, bun_changed: true };
+const all = { ...core, web_changed: true };
 
-test('mcp files route to mcp only', () => {
-  assert.deepEqual(classify(['src/server.ts']), { mcp_changed: true, web_changed: false });
-  assert.deepEqual(classify(['test/cli.test.mjs', 'scripts/test-mcp.sh', 'skills/google-search-console-mcp/SKILL.md', 'docs/tools.md', 'fixtures/pagination.json', 'tsconfig.json']), { mcp_changed: true, web_changed: false });
-});
-
-test('shared version metadata routes to both', () => {
-  for (const file of ['package.json', 'package-lock.json', 'src/version.ts', 'manifest.json', 'CHANGELOG.md', 'web/src/lib/site.ts', 'web/public/install.sh']) {
-    assert.deepEqual(classify([file]), { mcp_changed: true, web_changed: true }, file);
+test('the PR and main path filters exclude only editorial documentation', () => {
+  const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8').replace(/\r/g, '');
+  assert.match(ci, /pull_request:\n    paths: &ci-paths/);
+  assert.match(ci, /push:\n    branches: \[main\]\n    paths: \*ci-paths/);
+  const filters = ci.split('paths: &ci-paths\n')[1].split('  push:')[0];
+  assert.deepEqual([...filters.matchAll(/- '([^']+)'/g)].map(m => m[1]), [
+    '**', '!README.md', '!PRIVACY.md', '!ROADMAP.md', '!SECURITY.md', '!web/README.md',
+    '!docs/**/*.md', 'docs/tools.md',
+  ]);
+  for (const file of ['README.md', 'PRIVACY.md', 'SECURITY.md', 'ROADMAP.md', 'web/README.md',
+    'docs/quickstart.es.md', 'docs/release-checklist.md', 'docs/sub/guide.md']) {
+    assert.deepEqual(classify([file]), none, file);
+    assert.deepEqual(classify([file, 'web/src/routes/index.tsx']), web);
+    assert.deepEqual(classify([file, 'src/server.ts']), core);
   }
 });
 
-test('shared design inputs route to both', () => {
-  for (const file of ['DESIGN.md', '.impeccable/design.json', 'web/src/styles/tokens.css', 'web/scripts/sync-design-tokens.mjs']) {
-    assert.deepEqual(classify([file]), { mcp_changed: true, web_changed: true }, file);
+test('web and design edits skip all runtime suites', () => {
+  for (const file of ['web/src/routes/index.tsx', 'web/vite.config.ts', 'web/wrangler.jsonc',
+    'DESIGN.md', '.impeccable/design.json', 'web/src/styles/tokens.css', 'web/scripts/sync-design-tokens.mjs']) {
+    assert.deepEqual(classify([file]), web, file);
   }
 });
 
-test('shared workflow, classifier and site mirror routes to both', () => {
-  for (const file of ['.github/workflows/ci.yml', 'scripts/ci-changed.mjs', 'test/ci-changed.test.mjs', 'src/gsc/catalog.ts']) {
-    assert.deepEqual(classify([file]), { mcp_changed: true, web_changed: true }, file);
+test('catalog docs and release notes keep focused checks without duplicating the full suite', () => {
+  assert.deepEqual(classify(['docs/tools.md']), { ...none, contracts_only: true });
+  for (const file of ['CHANGELOG.md', 'web/src/data/releases.json']) {
+    assert.deepEqual(classify([file]), { ...web, contracts_only: true });
+    assert.deepEqual(classify([file, 'src/cli.ts']), all);
+  }
+  assert.deepEqual(classify(['docs/tools.md', 'src/cli.ts']), core);
+});
+
+test('installation script exercises Node and web, with Bun only for a mixed core diff', () => {
+  assert.deepEqual(classify(['web/public/install.sh']), { ...web, mcp_changed: true });
+  for (const files of [['web/public/install.sh', 'src/index.ts'], ['src/index.ts', 'web/public/install.sh']]) {
+    assert.deepEqual(classify(files), all);
   }
 });
 
-test('readme and privacy docs route to mcp only', () => {
-  for (const file of ['README.md', 'PRIVACY.md']) {
-    assert.deepEqual(classify([file]), { mcp_changed: true, web_changed: false }, file);
+test('core changes include Node and Bun, shared inputs also check the site', () => {
+  for (const file of ['src/server.ts', 'dist/index.js', 'test/cli.test.mjs', 'scripts/test-mcp.sh',
+    'skills/google-search-console-mcp/SKILL.md', 'fixtures/pagination.json', 'tsconfig.json']) {
+    assert.deepEqual(classify([file]), core, file);
+  }
+  for (const file of ['package.json', 'package-lock.json', 'src/version.ts', 'manifest.json',
+    'web/src/lib/site.ts', '.github/workflows/ci.yml', 'scripts/ci-changed.mjs',
+    'test/ci-changed.test.mjs', 'src/gsc/catalog.ts']) {
+    assert.deepEqual(classify([file]), all, file);
+  }
+});
+
+test('PR and push diffs include both sides of renames even when the new path is editorial', async () => {
+  const before = 'a'.repeat(40);
+  const after = 'b'.repeat(40);
+  for (const event of ['pull_request', 'push']) {
+    let output;
+    await main([], {
+      env: { GITHUB_EVENT_NAME: event, GITHUB_EVENT_PATH: 'event.json' },
+      readEvent: () => ({ before, after, pull_request: { base: { sha: before }, head: { sha: after } } }),
+      exec: args => args[0] === 'merge-base' ? before : 'R091\0src/old.ts\0docs/new.md\0M\0web/src/index.ts\0',
+      emit: values => { output = values; },
+    });
+    assert.deepEqual(output, all);
   }
 });
 
 test('unknown paths are conservative both', () => {
-  assert.deepEqual(classify(['newdir/file.txt']), { mcp_changed: true, web_changed: true });
+  assert.deepEqual(classify(['newdir/file.txt']), all);
 });
 
 test('mixed and empty inputs are conservative', () => {
-  assert.deepEqual(classify(['src/server.ts', 'web/src/routes/index.tsx']), { mcp_changed: true, web_changed: true });
-  assert.deepEqual(classify([]), { mcp_changed: true, web_changed: true });
+  assert.deepEqual(classify(['src/server.ts', 'web/src/routes/index.tsx']), all);
+  assert.deepEqual(classify([]), all);
 });
 
 test('name-status parses renames as old and new, deletions included', () => {
@@ -80,14 +119,14 @@ test('first push, missing, zero and unknown events fall back conservative', () =
 });
 
 test('unknown root files route to both, not mcp only', () => {
-  assert.deepEqual(classify(['new-shared.config.json']), { mcp_changed: true, web_changed: true });
-  assert.deepEqual(classify(['some-unknown-root.json']), { mcp_changed: true, web_changed: true });
-  assert.deepEqual(classify(['Dockerfile']), { mcp_changed: true, web_changed: true });
+  assert.deepEqual(classify(['new-shared.config.json']), all);
+  assert.deepEqual(classify(['some-unknown-root.json']), all);
+  assert.deepEqual(classify(['Dockerfile']), all);
 });
 
 test('known root mcp build files route to mcp only', () => {
   for (const file of ['bun.lock', 'tsconfig.json', 'compatibility-manifest.json', '.mcpbignore', 'server.json']) {
-    assert.deepEqual(classify([file]), { mcp_changed: true, web_changed: false }, file);
+    assert.deepEqual(classify([file]), core, file);
   }
 });
 
@@ -137,7 +176,7 @@ test('main falls back conservative on truncated and malformed diff', async () =>
       exec: (args) => (args[0] === 'merge-base' ? `${base}\n` : bad),
       emit: (values) => { emitted = values; },
     });
-    assert.deepEqual(result, { mcp_changed: true, web_changed: true }, bad);
-    assert.deepEqual(emitted, { mcp_changed: true, web_changed: true }, bad);
+    assert.deepEqual(result, all, bad);
+    assert.deepEqual(emitted, all, bad);
   }
 });

@@ -35,7 +35,7 @@ npm run build:node
 ## Candidate and publication
 
 - Check the sitemap against the final Git history on `main`. A squash merge on a later date can change page timestamps. Run `npm run sitemap:node` from `web/` with full history and review any changes to `web/public/sitemap.xml`.
-- Require successful CI for the exact release commit, including the actual Node, Bun and Windows jobs. A web-only correction can skip those jobs. Verify that they ran before starting the rehearsal.
+- Require successful CI for the exact release commit, including Node 24 on Linux, Windows and macOS and the Linux Bun job. A web-only correction can skip those jobs. Verify that they ran before starting the rehearsal.
 - Build and review the tarball. Install and test those same bytes before publishing.
 - Check the OIDC exchange on `main` with `check_auth=true` and `stage=false`. Confirm the publishing job was skipped.
 - Review the workflow rehearsal with both switches off before enabling publication.

@@ -146,14 +146,13 @@ export async function installNpm(temporary, candidateDir, candidate, deps = {}) 
 let temporary;
 async function main() {
   const [directory, ...extra] = process.argv.slice(2);
-  assert(directory && extra.length === 0, 'Usage: node scripts/release-install.mjs <candidate-dir>');
+  const minimumSmoke = extra.length === 1 && extra[0] === '--node22-smoke';
+  assert(directory && (extra.length === 0 || minimumSmoke),
+    'Usage: node scripts/release-install.mjs <candidate-dir> [--node22-smoke]');
+  if (minimumSmoke) assert.equal(process.versions.node.split('.')[0], '22', 'Expected Node 22');
   const candidateDir = path.resolve(directory);
   const candidate = verify(candidateDir);
   const tarball = path.join(candidateDir, candidate.filename);
-  const searchPath = process.env.PATH ?? process.env.Path ?? '';
-  const bun = searchPath.split(path.delimiter).filter(Boolean)
-    .map(dir => path.resolve(dir, windows ? 'bun.exe' : 'bun')).find(file => fs.existsSync(file));
-  assert(bun, 'Bun must be installed on PATH');
   const tempRoot = fs.realpathSync(os.tmpdir());
   assert(!inside(ROOT, tempRoot), 'Temporary directory must be outside checkout');
   temporary = fs.mkdtempSync(path.join(tempRoot, 'gsc-release-install-'));
@@ -161,13 +160,19 @@ async function main() {
   const npmPackage = path.join(npmBase, ...(windows ? [] : ['lib']), 'node_modules', NAME);
   await checkInstall(npmBase, path.join(npmPackage, 'dist', 'index.js'), runtime, candidate.version, npmEnv,
     ['gsc', 'gsc-mcp'].map(name => path.join(npmBase, ...(windows ? [] : ['bin']), name + (windows ? '.cmd' : ''))));
-  const bunBase = path.join(temporary, 'bun');
-  const bunEnv = environment(bunBase);
-  fs.writeFileSync(path.join(bunBase, 'package.json'), JSON.stringify({ name: 'release-install-private', private: true,
-    dependencies: { [NAME]: tarball } }));
-  await run(bun, ['install', '--ignore-scripts'], bunBase, bunEnv, 180_000);
-  await checkInstall(bunBase, path.join(bunBase, 'node_modules', NAME, 'dist', 'index.js'), bun,
-    candidate.version, bunEnv, []);
+  if (!minimumSmoke) {
+    const searchPath = process.env.PATH ?? process.env.Path ?? '';
+    const bun = searchPath.split(path.delimiter).filter(Boolean)
+      .map(dir => path.resolve(dir, windows ? 'bun.exe' : 'bun')).find(file => fs.existsSync(file));
+    assert(bun, 'Bun must be installed on PATH');
+    const bunBase = path.join(temporary, 'bun');
+    const bunEnv = environment(bunBase);
+    fs.writeFileSync(path.join(bunBase, 'package.json'), JSON.stringify({ name: 'release-install-private', private: true,
+      dependencies: { [NAME]: tarball } }));
+    await run(bun, ['install', '--ignore-scripts'], bunBase, bunEnv, 180_000);
+    await checkInstall(bunBase, path.join(bunBase, 'node_modules', NAME, 'dist', 'index.js'), bun,
+      candidate.version, bunEnv, []);
+  }
   assert.deepEqual(verify(candidateDir), candidate, 'Candidate changed during installation checks');
   fs.rmSync(temporary, { recursive: true, force: true });
   temporary = undefined;

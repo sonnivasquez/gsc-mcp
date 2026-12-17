@@ -194,7 +194,9 @@ export function validateSuite(row, runtime) {
   return { tests: EXPECTED_TESTS, pass: EXPECTED_TESTS, fail: 0, skipped: 0 };
 }
 
-export async function verify(outputDir) {
+export async function verify(outputDir, { nodeOnly = false } = {}) {
+  const runtimes = [['node', process.execPath]];
+  if (!nodeOnly) runtimes.push(['bun', 'bun']);
   await mkdir(outputDir, { recursive: true });
   const report = { startedAt: new Date().toISOString(), commit: null, platform: process.platform, arch: process.arch, supervisorNode: process.version, versions: {}, constraints: { cliDeadlineMs: 30_000, suiteAggregateDeadlineMs: 180_000, cleanupMs: CLEANUP_MS, perStreamLimitBytes: LIMIT, nodeEnv: 'test (controlled comparison; not an inherited production environment)', bunCache: 'Fresh separate empty OS-temp cache per invocation; zero files is not an error', windowsBaseline: 'None; no Windows before baseline is inferred', privacy: 'Only report, logs and allowlisted metadata; private HOME/cache contents are never copied' }, rows: [], passed: false, incomplete: false };
   const save = async () => { await writeFile(join(outputDir, 'report.json'), JSON.stringify(report, null, 2) + '\n'); };
@@ -208,7 +210,7 @@ export async function verify(outputDir) {
     await save();
   };
   await save();
-  for (const [id, command, args] of [['git-sha', 'git', ['rev-parse', 'HEAD']], ['node-version', process.execPath, ['--version']], ['bun-version', 'bun', ['--version']]]) {
+  for (const [id, command, args] of [['git-sha', 'git', ['rev-parse', 'HEAD']], ...runtimes.map(([id, command]) => [id + '-version', command, ['--version']])]) {
     const row = await isolatedRun(command, args, 30_000);
     row.id = id;
     row.passed = completed(row) && row.status === 0;
@@ -217,7 +219,7 @@ export async function verify(outputDir) {
     await record(row);
     if (report.incomplete) return report;
   }
-  for (const [runtime, command] of [['node', process.execPath], ['bun', 'bun']]) {
+  for (const [runtime, command] of runtimes) {
     for (const kind of ['doctor', 'config']) for (let sample = 1; sample <= 3; sample++) {
       const args = kind === 'doctor' ? ['doctor', '--online'] : ['config', 'print', '--client', 'desktop'];
       const row = await isolatedRun(command, [join(ROOT, 'dist', 'index.js'), ...args], 30_000);
@@ -229,7 +231,7 @@ export async function verify(outputDir) {
   }
   // Observed failures never hide the other runtime's suite. Only unknown
   // termination stops the command loop, retaining partial evidence and roots.
-  for (const [runtime, command] of [['node', process.execPath], ['bun', 'bun']]) {
+  for (const [runtime, command] of runtimes) {
     const row = await isolatedRun(command, runtime === 'node' ? ['--test', '--test-reporter=tap', ...TESTS] : ['test', ...TESTS.map(file => `./${file}`)], 180_000);
     row.id = `${runtime}-suite`;
     try { row.summary = validateSuite(row, runtime); row.passed = true; } catch (error) { row.passed = false; row.validationError = error.message; }
@@ -237,7 +239,7 @@ export async function verify(outputDir) {
     if (report.incomplete) return report;
   }
   report.finishedAt = new Date().toISOString();
-  report.passed = report.rows.every(row => row.passed) && report.rows.length === 17;
+  report.passed = report.rows.every(row => row.passed) && report.rows.length === 1 + 8 * runtimes.length;
   await save();
   return report;
 }
@@ -245,7 +247,7 @@ export async function verify(outputDir) {
 export async function main(args = process.argv.slice(2)) {
   assert.equal(process.release.name, 'node', 'Run this supervisor with Node, not Bun');
   const mode = args[0];
-  assert.ok(['--selfcheck', '--verify'].includes(mode), 'Usage: node scripts/verify-cli-startup.mjs --selfcheck|--verify [artifact-directory]');
+  assert.ok(['--selfcheck', '--verify', '--verify-node'].includes(mode), 'Usage: node scripts/verify-cli-startup.mjs --selfcheck|--verify|--verify-node [artifact-directory]');
   const outputDir = resolve(args[1] || join(ROOT, '.atl', 'windows-cli-startup', mode.slice(2)));
   const privateArea = resolve(ROOT, '.atl', 'cli-startup');
   assert.ok(outputDir !== privateArea && !outputDir.startsWith(privateArea + sep) && outputDir !== resolve(tmpdir()) && !outputDir.startsWith(resolve(tmpdir()) + sep), 'Artifact directory must not contain private roots');
@@ -255,7 +257,7 @@ export async function main(args = process.argv.slice(2)) {
     await writeFile(join(outputDir, 'selfcheck.json'), JSON.stringify(report, null, 2) + '\n');
     process.exitCode = report.passed ? 0 : 1;
   } else {
-    const report = await verify(outputDir);
+    const report = await verify(outputDir, { nodeOnly: mode === '--verify-node' });
     process.exitCode = report.passed ? 0 : 1;
   }
 }
