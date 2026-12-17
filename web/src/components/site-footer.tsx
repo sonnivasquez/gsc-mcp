@@ -1,125 +1,84 @@
-import { Link, useLocation } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
+import { ArrowUpRight } from "lucide-react";
 import { BrandMark } from "@/components/brand-mark";
-import { DOC_NAV, MAINTAINER, PKG_VERSION } from "@/lib/site";
+import {
+  CHANGELOG_LINK,
+  DOC_NAV,
+  GUIDE_GROUPS,
+  HOME_SECTIONS,
+  LEGAL_LINKS,
+  MAINTAINER,
+  PKG_VERSION,
+} from "@/lib/site";
 
-const PRODUCT_LINKS = [
-  { hash: "#use-cases", label: "Use cases" },
-  { hash: "#tools", label: "Tools" },
-] as const;
-
-const GET_STARTED_LINKS = DOC_NAV.slice(0, 3);
-const REFERENCE_LINKS = DOC_NAV.slice(3);
-
-const LEGAL_LINKS = [
-  { to: "/privacy", label: "Privacy" },
-  { to: "/terms", label: "Terms" },
-] as const;
-
-// Exact matching keeps Installation (/docs) from reading as current on child guides.
-const EXACT_ACTIVE = { exact: true } as const;
-
-const footerLinkClassName =
-  "site-nav-link flex min-h-[44px] min-w-11 items-center px-3 text-sm text-ink-soft";
+const guideGroups = GUIDE_GROUPS.map((heading) => ({
+  heading,
+  links: DOC_NAV.filter((item) => item.footerGroup === heading),
+}));
 
 export function SiteFooter() {
-  const isHome = useLocation({ select: (location) => location.pathname === "/" });
-
   return (
-    <footer
-      data-site-chrome="footer"
-      data-site-chrome-variant={isHome ? "home" : "internal"}
-      className="bg-paper"
-    >
-      <div className="home-container home-footer-layout border-t border-line py-8">
-        <div className="home-footer-brand-block">
-          <Link to="/" className="home-footer-brand">
-            <BrandMark />
-            GSC MCP
-          </Link>
-          <p className="home-footer-caption">Search Console, inside your AI workflow.</p>
+    <footer data-site-chrome="footer" className="home-container site-footer border-t border-line">
+      <div className="site-footer-main">
+        <div>
+          <div className="flex flex-wrap items-center gap-x-3">
+            <Link to="/" className="flex min-h-11 items-center gap-2 text-base font-semibold tracking-tight">
+              <BrandMark className="size-[25px] text-cobalt" />
+              GSC MCP
+            </Link>
+            <span className="font-mono text-xs text-ink-faint">v{PKG_VERSION}</span>
+          </div>
+          <p className="mt-2 text-sm text-ink-soft">Search Console, inside your AI workflow.</p>
+          <p className="text-xs text-ink-faint">
+            Maintained by{" "}
+            <a href={MAINTAINER.site} target="_blank" rel="noreferrer" className="site-nav-link">
+              {MAINTAINER.name}
+            </a>
+          </p>
         </div>
-
-        <nav aria-label="Footer" className="home-footer-nav">
-          <div className="home-footer-group">
-            <h2 className="home-footer-heading">Product</h2>
-            <ul className="home-footer-list">
-              {PRODUCT_LINKS.map((item) => (
-                <li key={item.hash}>
-                  <a href={isHome ? item.hash : `/${item.hash}`} className={footerLinkClassName}>
-                    {item.label}
-                  </a>
+        <nav aria-label="Footer" className="site-footer-nav">
+          <div>
+            <h2>Product</h2>
+            <ul>
+              {HOME_SECTIONS.map(({ href, label }) => (
+                <li key={href}>
+                  <a href={href} className="site-nav-link">{label}</a>
                 </li>
               ))}
               <li>
-                <Link to="/changelog" activeProps={{ "data-active": "true" }} className={footerLinkClassName}>
-                  Changelog
-                </Link>
+                <Link to={CHANGELOG_LINK.to} className="site-nav-link">{CHANGELOG_LINK.label}</Link>
+              </li>
+              <li>
+                <a href={MAINTAINER.github} target="_blank" rel="noreferrer" className="site-nav-link gap-1">
+                  GitHub <ArrowUpRight aria-hidden="true" className="size-4" />
+                </a>
               </li>
             </ul>
           </div>
-
-          <div className="home-footer-group">
-            <h2 className="home-footer-heading">Get started</h2>
-            <ul className="home-footer-list">
-              {GET_STARTED_LINKS.map((item) => (
-                <li key={item.to}>
-                  <Link
-                    to={item.to}
-                    activeOptions={EXACT_ACTIVE}
-                    activeProps={{ "data-active": "true" }}
-                    className={footerLinkClassName}
-                  >
-                    {item.label}
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </div>
-
-          <div className="home-footer-group">
-            <h2 className="home-footer-heading">Reference</h2>
-            <ul className="home-footer-list">
-              {REFERENCE_LINKS.map((item) => (
-                <li key={item.to}>
-                  <Link
-                    to={item.to}
-                    activeOptions={EXACT_ACTIVE}
-                    activeProps={{ "data-active": "true" }}
-                    className={footerLinkClassName}
-                  >
-                    {item.label}
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </div>
+          {guideGroups.map(({ heading, links }) => (
+            <div key={heading}>
+              <h2>{heading}</h2>
+              <ul>
+                {links.map(({ to, label }) => (
+                  <li key={to}>
+                    <Link to={to} activeOptions={{ exact: true }} className="site-nav-link">
+                      {label}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
         </nav>
+      </div>
 
-        <div className="home-footer-utility">
-          <nav aria-label="Legal" className="home-footer-legal">
-            {LEGAL_LINKS.map((item) => (
-              <Link
-                key={item.to}
-                to={item.to}
-                activeOptions={EXACT_ACTIVE}
-                activeProps={{ "data-active": "true" }}
-                className={footerLinkClassName}
-              >
-                {item.label}
-              </Link>
-            ))}
-          </nav>
-
-          <p className="home-footer-attribution">
-            Maintained by{" "}
-            <a href={MAINTAINER.site} target="_blank" rel="noreferrer">
-              {MAINTAINER.name}
-            </a>
-            .<br />
-            gsc-mcp {PKG_VERSION}<br />
-            Apache-2.0. Copyright Sonni Vasquez.
-          </p>
-        </div>
+      <div className="site-footer-utility">
+        <p>© {MAINTAINER.name} · Apache-2.0</p>
+        <nav aria-label="Legal" className="flex flex-wrap gap-x-6">
+          {LEGAL_LINKS.map(({ to, label }) => (
+            <Link key={to} to={to} className="site-nav-link">{label}</Link>
+          ))}
+        </nav>
       </div>
     </footer>
   );

@@ -149,7 +149,22 @@ export const CLIENTS: readonly ClientInfo[] = [
   },
 ] as const;
 
+export const HOME_SECTIONS = [
+  { href: "/#use-cases", label: "Use cases" },
+  { href: "/#tools", label: "Tools" },
+] as const;
+
+export const CHANGELOG_LINK = { to: "/changelog", label: "Changelog" } as const;
+
+export const LEGAL_LINKS = [
+  { to: "/privacy", label: "Privacy" },
+  { to: "/terms", label: "Terms" },
+] as const;
+
+export const GUIDE_GROUPS = ["Get started", "Workflows", "Reference"] as const;
+
 export interface DocNavItem {
+  footerGroup: (typeof GUIDE_GROUPS)[number];
   to: string;
   label: string;
   blurb: string;
@@ -158,35 +173,61 @@ export interface DocNavItem {
 export const DOC_NAV: readonly DocNavItem[] = [
   {
     to: "/docs",
+    footerGroup: "Get started",
     label: "Installation",
     blurb: "Prerequisites, the one setup command, and verification",
   },
   {
     to: "/docs/credentials",
+    footerGroup: "Get started",
     label: "Credentials",
     blurb: "Quick Connect, Desktop OAuth, and service accounts",
   },
   {
     to: "/docs/clients",
+    footerGroup: "Get started",
     label: "Clients",
     blurb: "Connect Claude Desktop, Code, Cursor, Codex, or generic",
   },
   {
     to: "/docs/commands",
+    footerGroup: "Reference",
     label: "Commands",
     blurb: "setup, serve, doctor, auth, and config reference",
   },
-  { to: "/docs/tools", label: "MCP tools", blurb: "Complete tool catalog and access" },
-  { to: "/docs/audits", label: "On-demand audits", blurb: "Inputs, limits, and continuation" },
-  { to: "/docs/history", label: "Local history", blurb: "Site changes and performance snapshots" },
-  { to: "/docs/analytics", label: "Analytics", blurb: "Brand filters, multimodal reports, hourly data and search appearance" },
+  {
+    to: "/docs/tools",
+    footerGroup: "Reference",
+    label: "MCP tools",
+    blurb: "Complete tool catalog and access",
+  },
+  {
+    to: "/docs/audits",
+    footerGroup: "Workflows",
+    label: "On-demand audits",
+    blurb: "Inputs, limits, and continuation",
+  },
+  {
+    to: "/docs/history",
+    footerGroup: "Workflows",
+    label: "Local history",
+    blurb: "Site changes and performance snapshots",
+  },
+  {
+    to: "/docs/analytics",
+    footerGroup: "Workflows",
+    label: "Analytics",
+    blurb: "Brand filters, multimodal reports, hourly data and search appearance",
+  },
   {
     to: "/docs/troubleshooting",
+    footerGroup: "Reference",
     label: "Troubleshooting",
     blurb: "Named errors, what each means, and the exact fix",
   },
   {
     to: "/docs/uninstall",
+    footerGroup: "Reference",
     label: "Uninstall",
     blurb: "Remove the client entry, local state, and access",
   },
