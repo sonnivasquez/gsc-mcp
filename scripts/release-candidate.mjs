@@ -8,6 +8,7 @@ import { createHash } from 'node:crypto';
 import { gunzipSync } from 'node:zlib';
 import { execFileSync } from 'node:child_process';
 import { npmCommand } from './npm-command.mjs';
+import { PendingRead, retryRead } from './release-retry.mjs';
 
 export const NAME = '@sonnivasquez/gsc-mcp';
 export const REPOSITORY = 'sonnivasquez/gsc-mcp';
@@ -237,14 +238,23 @@ function readRegular(file, max) {
   } finally { fs.closeSync(fd); }
 }
 
-function npm(args) {
+function npm(args, exec = execFileSync) {
   const command = npmCommand();
   try {
-    return execFileSync(command.command, [...command.args, ...args], {
+    return exec(command.command, [...command.args, ...args], {
       cwd: ROOT, encoding: 'utf8', timeout: 120_000, maxBuffer: 4 * 1024 * 1024,
       stdio: ['ignore', 'pipe', 'pipe'],
     });
-  } catch { throw new Error('npm command failed or registry version unavailable'); }
+  } catch (error) {
+    // npm view --json reports an unpublished version on stdout. Never inspect
+    // human-readable stderr or forward potentially sensitive process output.
+    if (args[0] === 'view' && error.status === 1 && !error.signal) {
+      let code;
+      try { code = JSON.parse(error.stdout)?.error?.code; } catch { /* unexpected output */ }
+      if (code === 'E404') throw new PendingRead('Registry version unavailable');
+    }
+    throw new Error('npm command failed');
+  }
 }
 
 function rootMetadata() {
@@ -291,15 +301,24 @@ export function verify(dir) {
   return validateCandidate(manifest, readRegular(path.join(destination, manifest.filename), MAX_ARCHIVE));
 }
 
-export async function registry(dir) {
+export async function registry(dir, deps = {}) {
   const manifest = verify(dir);
-  const metadata = json(npm(['view', `${NAME}@${manifest.version}`, '--json', '--registry=https://registry.npmjs.org/']));
-  return downloadRegistryTarball(metadata, manifest);
+  // One shared retry budget for the version and the tarball. Recheck the
+  // metadata on each attempt, even if only the tarball was missing.
+  return retryRead(async () => {
+    const metadata = json(npm(['view', `${NAME}@${manifest.version}`, '--json', '--prefer-online',
+      '--registry=https://registry.npmjs.org/'], deps.exec));
+    return downloadRegistryTarball(metadata, manifest, deps.fetch);
+  }, [5, 10, 15, 30, 30, 30, 30, 30, 30, 30], deps.sleep);
 }
 
 export async function downloadRegistryTarball(metadata, manifest, fetchImpl = fetch) {
   const url = validateRegistry(metadata, manifest);
   const response = await fetchImpl(url, { redirect: 'error', signal: AbortSignal.timeout(30_000) });
+  if (response.status === 404) {
+    await response.body?.cancel();
+    throw new PendingRead('Registry tarball unavailable');
+  }
   check(response.ok && response.body, 'Registry tarball unavailable');
   const reader = response.body.getReader();
   const chunks = [];

@@ -40,7 +40,7 @@ npm run build:node
 - Review the workflow rehearsal with both switches off before enabling publication.
 - Configure npm publishing for your own repository and package. Never publish under the original maintainer's namespace.
 - Authorize both publications explicitly with `check_auth=false` and `stage=true`. This single dispatch publishes to npm and starts automatic GitHub finalization.
-- Monitor both workflows. Confirm npm version, integrity, installation and GitHub release checks passed for the same candidate. Use manual finalization only for recovery.
+- Monitor both workflows. Let the [automatic retries](release-automation.md#ci-and-retries) finish before intervening. Confirm npm version, integrity, installation and GitHub release checks passed for the same candidate. Use manual finalization only for recovery.
 - Deploy the website separately with your own Cloudflare account and domain, then verify the actual deployed pages.
 
 If a publication request fails, check whether the exact version already reached npm before retrying. Do not rebuild different bytes under the same release identity.

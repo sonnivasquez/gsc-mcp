@@ -7,10 +7,11 @@ import { gzipSync, gunzipSync } from 'node:zlib';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { npmCommand } from '../scripts/npm-command.mjs';
+import { CommandTimeout, installNpm } from '../scripts/release-install.mjs';
 import {
   NAME, REPOSITORY, REQUIRED, sha256, integrity, parsePackJson, auditPath,
   scanSecrets, readArchive, auditArchive, validatePackage, validateCandidate,
-  validateRegistry, downloadRegistryTarball, verify, isWithinDirectory,
+  validateRegistry, downloadRegistryTarball, registry, verify, isWithinDirectory,
 } from '../scripts/release-candidate.mjs';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
@@ -293,7 +294,7 @@ test('prepare and verify work in an isolated checkout without changing package i
   fs.writeFileSync(path.join(root, 'manifest.json'), JSON.stringify({ version: '1.0.0' }));
   fs.mkdirSync(path.join(root, 'src'));
   fs.writeFileSync(path.join(root, 'src/version.ts'), 'export const CLI_VERSION = "1.0.0";');
-  for (const name of ['release-candidate.mjs', 'npm-command.mjs']) {
+  for (const name of ['release-candidate.mjs', 'release-retry.mjs', 'npm-command.mjs']) {
     fs.copyFileSync(path.join(ROOT, 'scripts', name), path.join(root, 'scripts', name));
   }
   // A symbolic HEAD with an existing-looking object ID is enough for rev-parse;
@@ -405,4 +406,122 @@ test('actual npm pack uses supported tar headers and passes public-file and cred
   for (const name of REQUIRED) assert.ok(files.get(name)?.length, name);
   assert.equal(integrity(bytes), packed.integrity);
   // Root repository metadata is maintained by the parent task, not this test.
+});
+
+function candidateFiles(t) {
+  const dir = temporary(t);
+  const bytes = archive();
+  const manifest = candidate(bytes);
+  fs.writeFileSync(path.join(dir, 'candidate.json'), JSON.stringify(manifest));
+  fs.writeFileSync(path.join(dir, manifest.filename), bytes);
+  return { dir, manifest, bytes };
+}
+
+function registryFixture(t) {
+  const { dir, manifest, bytes } = candidateFiles(t);
+  const delays = [];
+  const metadata = registryMetadata(manifest);
+  const deps = {
+    sleep: async ms => { delays.push(ms); },
+    exec: () => JSON.stringify([metadata]),
+    fetch: async () => new Response(bytes),
+  };
+  return { dir, manifest, metadata, deps, delays };
+}
+
+function viewError(code) {
+  return Object.assign(new Error('sensitive command failure'), {
+    status: 1, stdout: JSON.stringify({ error: { code } }), stderr: 'sensitive E404',
+  });
+}
+
+test('registry waits through two minutes of npm propagation and a delayed tarball', async t => {
+  const { dir, manifest, deps, delays } = registryFixture(t);
+  const { exec, fetch } = deps;
+  let downloads = 0;
+  deps.exec = (_, args) => {
+    assert.ok(args.includes('--prefer-online'));
+    assert.equal(args[args.indexOf('view') + 1], NAME + '@1.0.0');
+    if (delays.reduce((a, b) => a + b, 0) < 124_000) throw viewError('E404');
+    return exec();
+  };
+  deps.fetch = async () => ++downloads === 1 ? new Response('pending', { status: 404 }) : fetch();
+  assert.deepEqual(await registry(dir, deps), manifest);
+  assert.equal(downloads, 2);
+  assert.ok(delays.every(ms => ms > 0 && ms <= 30_000));
+});
+
+test('persistent registry absence stops after a bounded wait', async t => {
+  const { dir, deps, delays } = registryFixture(t);
+  let reads = 0;
+  deps.exec = () => { reads++; throw viewError('E404'); };
+  await assert.rejects(registry(dir, deps), /version unavailable/);
+  assert.equal(delays.reduce((a, b) => a + b, 0), 240_000);
+  assert.equal(reads, 11);
+});
+
+test('registry never waits on access errors, malformed responses or mismatched bytes', async t => {
+  const { dir, metadata, deps, delays } = registryFixture(t);
+  for (const code of ['E401', 'E403', 'ENEEDAUTH', 'EINTEGRITY']) {
+    await assert.rejects(registry(dir, { ...deps, exec: () => { throw viewError(code); } }), /^Error: npm command failed$/);
+  }
+  await assert.rejects(registry(dir, { ...deps, exec: () => 'invalid' }), /Invalid JSON/);
+  await assert.rejects(registry(dir, { ...deps, fetch: async () => new Response('bad') }), /hash mismatch/);
+  await assert.rejects(registry(dir, { ...deps, fetch: async () => new Response('', { status: 403 }) }), /unavailable/);
+  metadata.dist.integrity = 'wrong';
+  await assert.rejects(registry(dir, deps), /integrity mismatch/);
+  assert.deepEqual(delays, []);
+});
+
+test('Windows npm install retries a timeout once in a fresh isolated prefix', async t => {
+  const { dir, manifest } = candidateFiles(t);
+  const attempts = [];
+  const install = await installNpm(temporary(t), dir, manifest, {
+    windows: true,
+    run: async (command, args, base, env, timeout) => {
+      assert.equal(timeout, 180_000);
+      assert.equal(args[args.indexOf('--prefix') + 1], base);
+      assert.equal(args.at(-1), path.join(dir, manifest.filename));
+      assert.ok(args.includes('--ignore-scripts'));
+      assert.equal(fs.existsSync(path.join(env.HOME, 'partial-install')), false);
+      fs.writeFileSync(path.join(env.HOME, 'partial-install'), '');
+      attempts.push({ base, env });
+      if (attempts.length === 1) throw new CommandTimeout();
+    },
+  });
+  assert.equal(attempts.length, 2);
+  assert.equal(install.base, attempts[1].base);
+  assert.notEqual(attempts[0].base, install.base);
+  for (const key of ['HOME', 'APPDATA', 'npm_config_cache', 'TMPDIR']) {
+    assert.notEqual(attempts[0].env[key], install.env[key]);
+  }
+});
+
+test('npm installation never retries a second timeout, another platform or a cleanup failure', async t => {
+  const { dir, manifest } = candidateFiles(t);
+  for (const [windows, error, expected] of [
+    [true, new CommandTimeout(), 2],
+    [false, new CommandTimeout(), 1],
+    [true, new Error('Child termination unconfirmed'), 1],
+    [true, new Error('npm failed'), 1],
+  ]) {
+    let calls = 0;
+    await assert.rejects(installNpm(temporary(t), dir, manifest, {
+      windows, run: async () => { calls++; throw error; },
+    }), err => err === error);
+    assert.equal(calls, expected);
+  }
+});
+
+test('Windows retry revalidates the candidate before starting a new install', async t => {
+  const { dir, manifest } = candidateFiles(t);
+  let calls = 0;
+  await assert.rejects(installNpm(temporary(t), dir, manifest, {
+    windows: true, run: async () => {
+      calls++;
+      fs.appendFileSync(path.join(dir, manifest.filename), 'modified');
+      throw new CommandTimeout();
+    },
+  }), /hash mismatch/);
+  assert.equal(calls, 1);
 });

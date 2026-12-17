@@ -26,10 +26,11 @@ function fixture(t, options = {}) {
     prerelease: false, target_commitish: options.target ?? SHA } : null,
   tag: options.tag ?? (options.existing && !options.draft ? SHA : null),
   assets: options.assets ?? (options.existing ? structuredClone(expected) : []),
-  writes: [], calls: [], order: [], notes: null, snapshot: null, latestChecks: 0 };
+  writes: [], calls: [], order: [], delays: [], notes: null, snapshot: null, latestChecks: 0 };
   const response = (data, status = 200) => ({ status: status === 200 ? 0 : 1,
     stdout: `HTTP/2.0 ${status} Status\r\nContent-Type: application/json\r\n\r\n${JSON.stringify(data)}` });
   const deps = {
+    sleep: async ms => { state.delays.push(ms); },
     verify: d => { assert.equal(d, dir); state.order.push('verify'); return candidate; },
     registry: async d => {
       assert.equal(d, dir); state.order.push('registry');
@@ -39,7 +40,7 @@ function fixture(t, options = {}) {
     run: (bin, args) => {
       state.calls.push([bin, args]);
       if (bin === 'offline-node') {
-        assert.deepEqual(args, ['npm-cli.js', 'view', NAME, 'dist-tags.latest', '--json', '--registry=https://registry.npmjs.org/']);
+        assert.deepEqual(args, ['npm-cli.js', 'view', NAME, 'dist-tags.latest', '--json', '--prefer-online', '--registry=https://registry.npmjs.org/']);
         state.order.push('latest');
         state.latestChecks++;
         return { status: 0, stdout: JSON.stringify(
@@ -60,7 +61,8 @@ function fixture(t, options = {}) {
         }
         if (endpoint.startsWith('releases?per_page=100&page=')) {
           const page = Number(endpoint.split('page=').at(-1));
-          const releases = [...(options.leadingReleases ?? []), ...(state.release ? [state.release] : []),
+          const hidden = state.release && state.delays.length < (options.hiddenUntil ?? 0);
+          const releases = [...(options.leadingReleases ?? []), ...(state.release && !hidden ? [state.release] : []),
             ...(options.extraReleases ?? [])];
           return response(releases.slice((page - 1) * 100, page * 100));
         }
@@ -82,6 +84,7 @@ function fixture(t, options = {}) {
         state.notes = fs.readFileSync(notes, 'utf8');
         state.snapshot = path.dirname(notes);
         state.release = { id: 123, tag_name: 'v1.2.3', draft: true, prerelease: false, target_commitish: SHA };
+        if (options.createdTarget) state.release.target_commitish = options.createdTarget;
         if (options.interruptCreation) return { status: 1, stdout: '' };
       } else if (operation === 'upload') {
         const file = args[3];
@@ -143,6 +146,8 @@ test('interrupted creation resumes pending-tag draft through listing and ID, not
   await assert.rejects(finalize(f.dir, f.deps), /External command failed/);
   assert.equal(f.state.release.draft, true);
   assert.equal(f.state.tag, null);
+  assert.deepEqual(f.state.delays, []);
+  assert.deepEqual(f.state.writes.map(a => a[1]), ['create']);
   assert.equal(fs.existsSync(f.state.snapshot), false);
   assert.equal(githubApi('releases/tags/v1.2.3', f.deps.run, true), null);
   f.state.calls.length = 0;
@@ -284,4 +289,28 @@ test('strict CLI interface and real verifier reject invalid candidates offline',
   assert.ok(!`${result.stdout}${result.stderr}`.includes('do-not-print-this-test-value'));
   assert.match(result.stderr, /release-finalize:/);
   assert.deepEqual(f.state.calls, []);
+});
+
+test('a delayed draft is discovered by reading again without repeating any write', async t => {
+  const f = fixture(t, { hiddenUntil: 3 });
+  const release = await finalize(f.dir, f.deps);
+  assert.equal(release.id, 123);
+  assert.equal(release.draft, false);
+  assert.deepEqual(f.state.delays, [1000, 2000, 4000]);
+  assert.deepEqual(f.state.writes.map(a => a[1]), ['create', 'upload', 'upload', 'edit']);
+});
+
+test('a draft that never appears times out without a second create or upload', async t => {
+  const f = fixture(t, { hiddenUntil: Infinity });
+  await assert.rejects(finalize(f.dir, f.deps), /Created draft not found/);
+  assert.equal(f.state.delays.reduce((a, b) => a + b, 0), 60_000);
+  assert.deepEqual(f.state.writes.map(a => a[1]), ['create']);
+  assert.equal(fs.existsSync(f.state.snapshot), false);
+});
+
+test('a delayed draft with the wrong target fails as soon as it appears', async t => {
+  const f = fixture(t, { hiddenUntil: 1, createdTarget: OTHER });
+  await assert.rejects(finalize(f.dir, f.deps), /Draft target/);
+  assert.deepEqual(f.state.delays, [1000]);
+  assert.deepEqual(f.state.writes.map(a => a[1]), ['create']);
 });

@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { NAME, REPOSITORY, verify, registry, sha256 } from './release-candidate.mjs';
 import { npmCommand } from './npm-command.mjs';
+import { PendingRead, retryRead } from './release-retry.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 class FinalizeError extends Error {}
@@ -91,7 +92,7 @@ export async function finalize(dir, deps = {}) {
   };
   const latest = () => {
     const npm = (deps.npmCommand ?? npmCommand)();
-    const parsed = parse(command(npm.command, [...npm.args, 'view', NAME, 'dist-tags.latest', '--json',
+    const parsed = parse(command(npm.command, [...npm.args, 'view', NAME, 'dist-tags.latest', '--json', '--prefer-online',
       '--registry=https://registry.npmjs.org/']));
     // npm 12 (pinned in release workflows) wraps scalars in a single-element array.
     check(!Array.isArray(parsed) || parsed.length === 1, 'Ambiguous registry latest');
@@ -165,8 +166,13 @@ export async function finalize(dir, deps = {}) {
         const notes = path.join(temporary, 'notes.md');
         fs.writeFileSync(notes, `${NAME} ${candidate.version}\n\nSource commit: ${candidate.sourceCommit}\nTarball SHA-256: ${candidate.sha256}\n`, { flag: 'wx', mode: 0o600 });
         gh(['create', tag, '--draft', '--target', candidate.sourceCommit, '--title', tag, '--notes-file', notes]);
-        release = findRelease();
-        check(release !== null, 'Created draft not found');
+        // GitHub can acknowledge creation before the authenticated list
+        // contains the draft. Keep creation outside the polling loop.
+        release = await retryRead(() => {
+          const created = findRelease();
+          if (created === null) throw new PendingRead('Created draft not found');
+          return created;
+        }, [1, 2, 4, 8, 15, 30], deps.sleep);
         releaseIdentity(release, tag, candidate.sourceCommit);
         check(release.draft, 'New release must remain a draft');
         checkTag(false);
@@ -209,7 +215,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     const result = await main(process.argv.slice(2));
     console.log(`finalize: ${result.tag_name} published and verified`);
   } catch (error) {
-    console.error(`release-finalize: ${error instanceof FinalizeError ? error.message : 'Operation failed; external error details suppressed'}`);
+    console.error(`release-finalize: ${error instanceof FinalizeError || error instanceof PendingRead ? error.message : 'Operation failed; external error details suppressed'}`);
     process.exitCode = 1;
   }
 }
