@@ -4,13 +4,12 @@ on:
   pull_request:
     paths: &ci-paths
       - '**'
-      - '!README.md'
-      - '!PRIVACY.md'
-      - '!ROADMAP.md'
       - '!SECURITY.md'
       - '!web/README.md'
       - '!docs/**/*.md'
       - 'docs/tools.md'
+      - 'docs/quickstart.md'
+      - 'docs/quickstart.es.md'
   push:
     branches: [main]
     paths: *ci-paths
@@ -42,12 +41,15 @@ jobs:
       - id: detect
         name: Detect changed areas
         run: node scripts/ci-changed.mjs
+      - name: Check required package documents without installing dependencies
+        if: steps.detect.outputs.package_docs == 'true'
+        run: node --test test/package-documents.test.mjs
       - name: Check catalog documentation and release metadata
         if: steps.detect.outputs.contracts_only == 'true'
         run: |
           npm ci --ignore-scripts
           npm run build:node
-          node --test test/documentation-contract.test.mjs test/release-metadata.test.mjs
+          node --test test/package-documents.test.mjs test/documentation-contract.test.mjs test/release-metadata.test.mjs
 
   node:
     name: Node 24 (${{ matrix.os }})

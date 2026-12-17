@@ -1,28 +1,56 @@
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
+import { REQUIRED } from '../scripts/release-candidate.mjs';
 import { classify, parseNameStatus, describeEvent, main } from '../scripts/ci-changed.mjs';
 
-const none = { mcp_changed: false, bun_changed: false, web_changed: false, contracts_only: false };
+const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8').replace(/\r/g, '');
+const none = { mcp_changed: false, bun_changed: false, web_changed: false, contracts_only: false, package_docs: false };
 const web = { ...none, web_changed: true };
 const core = { ...none, mcp_changed: true, bun_changed: true };
 const all = { ...core, web_changed: true };
 
 test('the PR and main path filters exclude only editorial documentation', () => {
-  const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8').replace(/\r/g, '');
   assert.match(ci, /pull_request:\n    paths: &ci-paths/);
   assert.match(ci, /push:\n    branches: \[main\]\n    paths: \*ci-paths/);
   const filters = ci.split('paths: &ci-paths\n')[1].split('  push:')[0];
   assert.deepEqual([...filters.matchAll(/- '([^']+)'/g)].map(m => m[1]), [
-    '**', '!README.md', '!PRIVACY.md', '!ROADMAP.md', '!SECURITY.md', '!web/README.md',
-    '!docs/**/*.md', 'docs/tools.md',
+    '**', '!SECURITY.md', '!web/README.md', '!docs/**/*.md',
+    'docs/tools.md', 'docs/quickstart.md', 'docs/quickstart.es.md',
   ]);
-  for (const file of ['README.md', 'PRIVACY.md', 'SECURITY.md', 'ROADMAP.md', 'web/README.md',
-    'docs/quickstart.es.md', 'docs/release-checklist.md', 'docs/sub/guide.md']) {
+  for (const file of ['SECURITY.md', 'web/README.md', 'docs/release-checklist.md', 'docs/sub/guide.md']) {
     assert.deepEqual(classify([file]), none, file);
     assert.deepEqual(classify([file, 'web/src/routes/index.tsx']), web);
     assert.deepEqual(classify([file, 'src/server.ts']), core);
   }
+});
+
+test('required package documents select a dependency-free check, including removals and renames', () => {
+  assert.match(ci, /if: steps\.detect\.outputs\.package_docs == 'true'\n +run: node --test test\/package-documents\.test\.mjs/);
+  const docs = ['README.md', 'PRIVACY.md', 'ROADMAP.md', 'docs/quickstart.md', 'docs/quickstart.es.md'];
+  for (const file of docs) {
+    const lightweight = { ...none, package_docs: true };
+    assert.deepEqual(classify([file]), lightweight, file);
+    assert.deepEqual(classify(parseNameStatus(`D\0${file}\0`)), lightweight, file);
+    assert.deepEqual(classify(parseNameStatus(`R100\0${file}\0docs/renamed.md\0`)), lightweight, file);
+    assert.deepEqual(classify([file, 'web/src/lib/site.ts']), { ...web, package_docs: true });
+    assert.deepEqual(classify([file, 'src/server.ts']), core);
+    assert.deepEqual(classify([file, 'docs/tools.md']), { ...none, contracts_only: true });
+    assert.deepEqual(classify(['CHANGELOG.md', file]), { ...web, contracts_only: true });
+  }
+  for (const file of REQUIRED.filter(name => name.endsWith('.md'))) {
+    const result = classify([file]);
+    assert.ok(result.package_docs || result.mcp_changed || result.contracts_only, file);
+    if (file.startsWith('docs/')) assert.ok(ci.includes(`- '${file}'`), file);
+  }
+});
+
+test('website-only metadata stays separate from shared package identity', () => {
+  assert.deepEqual(classify(['web/src/lib/site.ts']), web);
+  assert.deepEqual(classify(['web/src/lib/site.ts', 'web/src/components/site-header.tsx']), web);
+  assert.deepEqual(classify(['web/src/lib/package-info.ts']), all);
+  assert.deepEqual(classify(['web/src/lib/site.ts', 'web/src/lib/package-info.ts']), all);
+  assert.deepEqual(classify(['web/src/lib/site.ts', 'package.json']), all);
 });
 
 test('web and design edits skip all runtime suites', () => {
@@ -54,7 +82,7 @@ test('core changes include Node and Bun, shared inputs also check the site', () 
     assert.deepEqual(classify([file]), core, file);
   }
   for (const file of ['package.json', 'package-lock.json', 'src/version.ts', 'manifest.json',
-    'web/src/lib/site.ts', '.github/workflows/ci.yml', 'scripts/ci-changed.mjs',
+    'web/src/lib/package-info.ts', '.github/workflows/ci.yml', 'scripts/ci-changed.mjs',
     'test/ci-changed.test.mjs', 'src/gsc/catalog.ts']) {
     assert.deepEqual(classify([file]), all, file);
   }

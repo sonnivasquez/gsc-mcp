@@ -1,8 +1,5 @@
-// Single source of truth for product facts shown on this site.
-// Values mirror the MCP package root: package.json, README.md, PRIVACY.md.
-export const PKG_NAME = "@sonnivasquez/gsc-mcp";
-export const PKG_VERSION = "1.3.2";
-export const PINNED_SPEC = `${PKG_NAME}@${PKG_VERSION}`;
+import { PKG_NAME } from "./package-info";
+export { PKG_NAME, PKG_VERSION, PINNED_SPEC } from "./package-info";
 
 export const TOKEN_DIR = "~/.gsc-mcp/";
 export const TOKEN_DIR_MODE = "0700";

@@ -8,7 +8,7 @@ The release automation is intentionally bound to the original project. It will r
 
 Review these places together:
 
-- `package.json`, `package-lock.json`, `bun.lock`, `manifest.json` and `web/src/lib/site.ts` for package and version identity.
+- `package.json`, `package-lock.json`, `bun.lock`, `manifest.json` and `web/src/lib/package-info.ts` for package and version identity.
 - `scripts/release-candidate.mjs` for `NAME`, `REPOSITORY`, expected tarball names, npm URLs and repository validation.
 - `scripts/release-github.mjs` for repository identity, package validation and candidate filenames.
 - `scripts/release-oidc.mjs`, `scripts/release-check-auth.mjs` and `scripts/release-publish.mjs` for the trusted workflow, scoped registry endpoint and tarball name.
@@ -49,17 +49,17 @@ If npm succeeded but finalization failed, inspect the registry and the failed ch
 
 ## CI and retries
 
-The CI workflow uses the same path filters for pull requests and pushes to `main`. Editorial Markdown in `docs/`, the project and website READMEs, privacy, security and roadmap edits skip the workflow. The tool catalog (`docs/tools.md`) still runs documentation and version checks. A manual CI run checks everything.
+The CI workflow uses the same path filters for pull requests and pushes to `main`. Editorial Markdown outside the package in `docs/`, the website README and `SECURITY.md` skip CI. Changes to the project README, privacy policy, roadmap or either quickstart run a file check in the Linux detector without installing dependencies. It checks that required documents are regular, nonempty files listed in `package.json`. The tool catalog (`docs/tools.md`) also runs documentation and version checks. A manual CI run checks everything.
 
 One Linux job classifies the complete diff, including both sides of renames. Unrecognized files or an unreadable diff select all checks.
 
 | Change | Checks |
 | --- | --- |
 | MCP source, build output, tests, scripts or skills | Node 24 on Linux, Windows and macOS, plus one full Bun suite on Linux |
-| Website or design inputs | Web only |
+| Website or design inputs, including `web/src/lib/site.ts` | Web only |
 | Website installer | Node on all three systems and Web |
 | Changelog or website release data | Web and release metadata checks |
-| Shared package versions, dependencies, catalog source or workflows | All checks |
+| Shared package versions (including `web/src/lib/package-info.ts`), dependencies, catalog source or workflows | All checks |
 
 Mixed changes combine the applicable checks. The full Node suite already includes the documentation and metadata checks. Spanish locale reruns cover the localization tests only. Windows retains isolated CLI, APPDATA and MCP shutdown checks.
 
@@ -79,7 +79,7 @@ If installation still fails before publication, inspect the logs and confirm the
 
 ## Website deployment
 
-Website deployment is separate from npm publication. Adapt `web/wrangler.jsonc`, the domain/package references in `web/src/lib/site.ts`, public metadata and installer URLs for your fork. Use your own Cloudflare account and credentials.
+Website deployment is separate from npm publication. Adapt `web/wrangler.jsonc`, the domain in `web/src/lib/site.ts`, the package identity in `web/src/lib/package-info.ts`, public metadata and installer URLs for your fork. Use your own Cloudflare account and credentials.
 
 The release workflows do not deploy the website, make the repository public, or remove private Git history or older release assets.
 

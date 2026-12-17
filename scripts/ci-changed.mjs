@@ -3,11 +3,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
+import { REQUIRED } from './release-candidate.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 const SHARED_EXACT = new Set([
-  'web/src/lib/site.ts',
+  'web/src/lib/package-info.ts',
   'package.json',
   'package-lock.json',
   'src/version.ts',
@@ -29,9 +30,10 @@ const MCP_ROOT_EXACT = new Set([
 ]);
 
 // Also handle editorial paths excluded by ci.yml when they occur in mixed diffs.
-const EDITORIAL = new Set(['README.md', 'PRIVACY.md', 'ROADMAP.md', 'SECURITY.md', 'web/README.md']);
+const EDITORIAL = new Set(['SECURITY.md', 'web/README.md']);
+export const PACKAGE_DOCS = Object.freeze(REQUIRED.filter(file => file.endsWith('.md') && !file.startsWith('skills/')));
 const WEB_ONLY = new Set(['DESIGN.md', '.impeccable/design.json']);
-const ALL = { mcp_changed: true, bun_changed: true, web_changed: true, contracts_only: false };
+const ALL = { mcp_changed: true, bun_changed: true, web_changed: true, contracts_only: false, package_docs: false };
 
 const HEX_SHA = /^[a-f0-9]{40}(?:[a-f0-9]{24})?$/;
 const ZERO_SHA = /^0+$/;
@@ -46,12 +48,15 @@ export function classify(files) {
   let bun = false;
   let web = false;
   let contracts = false;
+  let docs = false;
   for (const file of files) {
     if (typeof file !== 'string' || !file) return { ...ALL };
     if (file === 'docs/tools.md') {
       contracts = true;
     } else if (file === 'web/src/data/releases.json' || file === 'CHANGELOG.md') {
       contracts = web = true;
+    } else if (PACKAGE_DOCS.includes(file)) {
+      docs = true;
     } else if (EDITORIAL.has(file) || (file.startsWith('docs/') && file.endsWith('.md'))) {
       continue;
     } else if (file === 'web/public/install.sh') {
@@ -66,8 +71,12 @@ export function classify(files) {
       return { ...ALL };
     }
   }
-  // The Node suite already covers both contracts whenever it runs.
-  return { mcp_changed: mcp, bun_changed: bun, web_changed: web, contracts_only: contracts && !mcp };
+  // The contracts step includes the document check. The Node suite covers both.
+  return {
+    mcp_changed: mcp, bun_changed: bun, web_changed: web,
+    contracts_only: contracts && !mcp,
+    package_docs: docs && !contracts && !mcp,
+  };
 }
 
 export function parseNameStatus(raw) {

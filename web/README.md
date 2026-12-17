@@ -30,7 +30,7 @@ Bun alternatives are `bun install --frozen-lockfile`, `bun run typecheck`, `bun 
 Before deployment, review:
 
 - `wrangler.jsonc`: replace the original account ID, Worker name and custom-domain route with your own deployment settings.
-- `src/lib/site.ts`: update the package, repository, version and website references.
+- Update the package name and version in `src/lib/package-info.ts`. Keep repository and website references in `src/lib/site.ts`.
 - `public/install.sh`: adapt the npm package and download URLs if your fork uses another package identity.
 - `public/robots.txt`, `public/sitemap.xml` and `scripts/generate-sitemap.mjs`: use your own canonical domain. Each URL `lastmod` comes from the Git history of the source files and individual MCP examples that build that page.
 - `src/routes/privacy.tsx` and `terms.tsx`: review the statements and maintainer contact for your fork.
