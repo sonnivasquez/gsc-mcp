@@ -22,7 +22,8 @@ const pkg = () => ({
 });
 const fixture = () => REQUIRED.map(name => ({
   name: `package/${name}`,
-  body: name === 'package.json' ? JSON.stringify(pkg()) : name === 'dist/version.js' ?
+  body: name === 'CHANGELOG.md' ? '# Changelog\n\n## 1.0.0\n\n**First release** · 2026-10-11\n\n- Install the CLI.\n' :
+    name === 'package.json' ? JSON.stringify(pkg()) : name === 'dist/version.js' ?
     'exports.CLI_VERSION = "1.0.0";' : name.endsWith('/SKILL.md') ?
     '---\nmetadata:\n  version: "1.0.0"\n---\n' : 'public fixture\n',
 }));
@@ -294,7 +295,7 @@ test('prepare and verify work in an isolated checkout without changing package i
   fs.writeFileSync(path.join(root, 'manifest.json'), JSON.stringify({ version: '1.0.0' }));
   fs.mkdirSync(path.join(root, 'src'));
   fs.writeFileSync(path.join(root, 'src/version.ts'), 'export const CLI_VERSION = "1.0.0";');
-  for (const name of ['release-candidate.mjs', 'release-retry.mjs', 'npm-command.mjs']) {
+  for (const name of ['release-candidate.mjs', 'release-retry.mjs', 'release-notes.mjs', 'npm-command.mjs']) {
     fs.copyFileSync(path.join(ROOT, 'scripts', name), path.join(root, 'scripts', name));
   }
   // A symbolic HEAD with an existing-looking object ID is enough for rev-parse;
@@ -319,6 +320,13 @@ test('prepare and verify work in an isolated checkout without changing package i
   assert.deepEqual(fs.readFileSync(path.join(root, 'package.json')), before);
   assert.equal(run('prepare').status, 1, 'must not overwrite a candidate');
   assert.equal(run('prepare', path.join(base, 'fork'), { GITHUB_REPOSITORY: 'other/repo' }).status, 1);
+  const changelog = path.join(root, 'CHANGELOG.md');
+  const originalNotes = fs.readFileSync(changelog, 'utf8');
+  fs.writeFileSync(changelog, originalNotes.replace('## 1.0.0', '## 1.0.1'));
+  const rejectedNotes = run('prepare', path.join(base, 'wrong-notes'));
+  assert.equal(rejectedNotes.status, 1, 'packaged notes must match before publication');
+  assert.ok(!fs.existsSync(path.join(base, 'wrong-notes', 'candidate.json')));
+  fs.writeFileSync(changelog, originalNotes);
   const snapshot = directory => fs.readdirSync(directory).sort().flatMap(name => {
     const file = path.join(directory, name);
     return fs.lstatSync(file).isDirectory() ? [[file, 'directory'], ...snapshot(file)] : [[file, sha256(fs.readFileSync(file))]];

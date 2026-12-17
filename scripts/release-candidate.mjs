@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import { gunzipSync } from 'node:zlib';
 import { execFileSync } from 'node:child_process';
+import { parseChangelog } from './release-notes.mjs';
 import { npmCommand } from './npm-command.mjs';
 import { PendingRead, retryRead } from './release-retry.mjs';
 
@@ -148,7 +149,7 @@ export function auditArchive(bytes) {
     skillVersions[0][1] === pkg.version, 'Embedded skill version mismatch');
   const entries = [...files].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)
     .map(([name, body]) => ({ path: name, size: body.length, sha256: sha256(body) }));
-  return { pkg, entries };
+  return { pkg, entries, changelog: files.get('CHANGELOG.md').toString('utf8') };
 }
 
 export function validateCandidate(manifest, bytes) {
@@ -280,6 +281,8 @@ export function prepare(dir) {
   check(packed.version === pkg.version, 'Packed root version mismatch');
   const bytes = readRegular(path.join(destination, packed.filename), MAX_ARCHIVE);
   const audited = auditArchive(bytes);
+  // Reject an unusable changelog during preparation, before npm publication.
+  parseChangelog(audited.changelog, pkg.version);
   check(packed.integrity === integrity(bytes), 'npm pack integrity mismatch');
   const manifest = {
     name: pkg.name, version: pkg.version, filename: packed.filename,

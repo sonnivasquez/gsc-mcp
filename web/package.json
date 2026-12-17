@@ -9,8 +9,8 @@
     "bun": ">=1"
   },
   "scripts": {
-    "build": "bun --bun scripts/generate-sitemap.mjs && bunx --bun vite build",
-    "build:node": "node scripts/generate-sitemap.mjs && node ./node_modules/vite/bin/vite.js build",
+    "build": "bun ../scripts/release-prepare-notes.mjs sync && bun --bun scripts/generate-sitemap.mjs && bunx --bun vite build",
+    "build:node": "node ../scripts/release-prepare-notes.mjs sync && node scripts/generate-sitemap.mjs && node ./node_modules/vite/bin/vite.js build",
     "sitemap": "bun --bun scripts/generate-sitemap.mjs",
     "sitemap:node": "node scripts/generate-sitemap.mjs",
     "typecheck": "bunx --bun tsc --noEmit",

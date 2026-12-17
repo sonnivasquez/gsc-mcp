@@ -40,13 +40,13 @@ Do not deploy this checkout into the original maintainer's Cloudflare account or
 
 ## Release notes
 
-`/changelog` lists server releases in English. Keep `src/data/releases.json` in the same order as the version headings in the root `CHANGELOG.md`. Use the UTC publication date from npm. Set `github` to true only for versions with a public GitHub release. The release metadata test checks coverage and the current version.
+`/changelog` lists server releases in English. Edit the root [changelog](../CHANGELOG.md) and run `npm run notes:sync` from the repository root. Both web builds regenerate `src/data/releases.json` from the reviewed titles, dates and highlights. CI checks the committed output. For new versions, follow [English release notes](../docs/release-automation.md#english-release-notes) before publishing. Check the npm date and public GitHub link before website deployment.
 
 The separate `/docs/history` guide explains local records of site changes and Search Console metrics.
 
 ## Documentation routes
 
-The site includes `/docs`, `/docs/credentials`, `/docs/clients`, `/docs/commands`, `/docs/troubleshooting` and `/docs/uninstall`, plus `/privacy` and `/terms`.
+The site includes `/docs`, `/docs/credentials`, `/docs/clients`, `/docs/commands`, `/docs/troubleshooting` and `/docs/uninstall`, plus `/changelog`, `/privacy` and `/terms`.
 
 To add a page:
 

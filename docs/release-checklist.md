@@ -5,8 +5,8 @@ Use this checklist for a new release of your fork. It describes checks to perfor
 ## Before building
 
 - Choose your own npm package name and GitHub repository. Review the fork adaptation notes in [release automation](release-automation.md).
-- Update the version consistently in `package.json`, `package-lock.json`, `manifest.json`, `src/version.ts`, `web/src/lib/package-info.ts` and `CHANGELOG.md`.
-- Add an English summary to `web/src/data/releases.json` for each new version in `CHANGELOG.md`. Put the newest entry first. Before deploying the website, check the UTC date against npm and confirm the GitHub release link exists.
+- Update the version consistently in `package.json`, `package-lock.json`, `manifest.json`, `server.json`, `src/version.ts`, the bundled skill and `web/src/lib/package-info.ts`.
+- Follow [English release notes](release-automation.md#english-release-notes). Run `npm run notes:prepare` with local Codex or pass reviewed JSON with `--stdin`. Check the English wording and planned UTC date in `CHANGELOG.md`. Run `npm run notes:sync` after edits and commit the generated `web/src/data/releases.json` with the changelog.
 - Preserve [LICENSE](../LICENSE) and [NOTICE](../NOTICE), and review the package's `files` allowlist.
 - Check the public files, Git history and release assets for credentials, real property data, local diagnostics and private documentation. `.gitignore` only affects untracked files.
 
@@ -14,6 +14,7 @@ Use this checklist for a new release of your fork. It describes checks to perfor
 
 ```bash
 npm ci
+npm run notes:check
 npm run typecheck:node
 npm run test:node
 bun --test test
@@ -41,7 +42,7 @@ npm run build:node
 - Review the workflow rehearsal with both switches off before enabling publication.
 - Configure npm publishing for your own repository and package. Never publish under the original maintainer's namespace.
 - Authorize both publications explicitly with `check_auth=false` and `stage=true`. This single dispatch publishes to npm and starts automatic GitHub finalization.
-- Monitor both workflows. Let the [automatic retries](release-automation.md#ci-and-retries) finish before intervening. Confirm npm version, integrity, installation and GitHub release checks passed for the same candidate. Use manual finalization only for recovery.
+- Monitor both workflows. Let the [automatic retries](release-automation.md#ci-and-retries) finish before intervening. Confirm the npm version, UTC publication date, integrity, installation and GitHub release notes and assets for the same candidate. Use manual finalization only for recovery.
 - Deploy the website separately with your own Cloudflare account and domain, then verify the actual deployed pages.
 
 If a publication request fails, check whether the exact version already reached npm before retrying. Do not rebuild different bytes under the same release identity.

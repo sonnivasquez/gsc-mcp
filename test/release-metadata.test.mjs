@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import fs from "node:fs";
+import { websiteJson } from "../scripts/release-notes.mjs";
 import { CLI_VERSION } from "../dist/version.js";
 
 const read = (path) => fs.readFileSync(new URL(`../${path}`, import.meta.url), "utf8").replace(/\r\n/g, "\n");
@@ -32,6 +33,8 @@ test("Bun workspace metadata names the published package", () => {
 
 test("website release notes cover every changelog version, newest first", () => {
   const releases = json("web/src/data/releases.json");
+  assert.equal(read("web/src/data/releases.json"), websiteJson(read("CHANGELOG.md"), pkg.version),
+    "Run npm run notes:sync to refresh the website highlights");
   const versions = [...read("CHANGELOG.md").matchAll(/^## (\d+\.\d+\.\d+)\b/gm)].map(match => match[1]);
   assert.deepEqual(releases.map(release => release.version), versions);
   assert.equal(new Set(versions).size, versions.length);
