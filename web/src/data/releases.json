@@ -1,0 +1,74 @@
+[
+  {
+    "version": "1.3.2",
+    "date": "2026-12-17",
+    "github": true,
+    "title": "Clearer reports when data is missing",
+    "changes": [
+      "Comparisons now distinguish a missing value from zero. If a period has no observations, the reported change is null.",
+      "Reports flag partial results. If a later page request fails, recommendations keep the results already collected.",
+      "Period comparisons now flag an unsupported scope as an error.",
+      "Simultaneous requests share one OAuth refresh per session. A late response can no longer overwrite a newer sign-in.",
+      "Web audits check redirect destinations, limit downloads and reuse images found more than once."
+    ]
+  },
+  {
+    "version": "1.3.1",
+    "date": "2026-12-10",
+    "github": true,
+    "title": "AI click share and local update notices",
+    "changes": [
+      "The setup examples show how to divide AI clicks by total clicks using the same property, dates and filters.",
+      "Local and npx installations can report available updates without changing the version pinned in your MCP client."
+    ]
+  },
+  {
+    "version": "1.3.0",
+    "date": "2026-12-09",
+    "github": true,
+    "title": "Google AI traffic and verified profiles",
+    "changes": [
+      "Measure clicks, impressions and click-through rate from Google AI features across Web, multimodal search and Discover.",
+      "Use verified creator profiles as Search Console properties. Read-only and full-access sessions stay separate for each OAuth client.",
+      "Global npm and Bun installations can notify you when an update is available. You decide when to install it."
+    ]
+  },
+  {
+    "version": "1.2.0",
+    "date": "2026-11-20",
+    "github": true,
+    "title": "Brand filters and multimodal search",
+    "changes": [
+      "Compare branded and non-branded searches on eligible properties, or explore traffic from Google Lens, Circle to Search and uploaded images.",
+      "Include multiple countries or devices in a single report and see when a row limit cuts the results short."
+    ]
+  },
+  {
+    "version": "1.1.0",
+    "date": "2026-10-28",
+    "github": true,
+    "title": "Five new tools for audits and change analysis",
+    "changes": [
+      "The catalog grew from 29 to 34 tools. Audit page content, indexing, internal links and migrations, or compare performance before and after a site change.",
+      "Save changes and snapshots locally when you opt in. Explore hourly search data, search appearance and timelines for competing URLs."
+    ]
+  },
+  {
+    "version": "1.0.0",
+    "date": "2026-10-11",
+    "github": false,
+    "title": "First stable release",
+    "changes": [
+      "The 29 existing tools moved to the stable release with read-only access by default. Existing users could upgrade without migrating their configuration."
+    ]
+  },
+  {
+    "version": "0.1.0",
+    "date": "2026-10-11",
+    "github": false,
+    "title": "First npm release",
+    "changes": [
+      "Install GSC MCP from npm, connect a Google account with OAuth and check your setup from the command line."
+    ]
+  }
+]

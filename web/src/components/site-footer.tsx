@@ -50,6 +50,11 @@ export function SiteFooter() {
                   </a>
                 </li>
               ))}
+              <li>
+                <Link to="/changelog" activeProps={{ "data-active": "true" }} className={footerLinkClassName}>
+                  Changelog
+                </Link>
+              </li>
             </ul>
           </div>
 

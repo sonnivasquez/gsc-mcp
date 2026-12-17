@@ -38,6 +38,12 @@ Before deployment, review:
 
 Do not deploy this checkout into the original maintainer's Cloudflare account or domain. The server and website have separate runtimes; no Google credentials are needed for the website build.
 
+## Release notes
+
+`/changelog` lists server releases in English. Keep `src/data/releases.json` in the same order as the version headings in the root `CHANGELOG.md`. Use the UTC publication date from npm. Set `github` to true only for versions with a public GitHub release. The release metadata test checks coverage and the current version.
+
+The separate `/docs/history` guide explains local records of site changes and Search Console metrics.
+
 ## Documentation routes
 
 The site includes `/docs`, `/docs/credentials`, `/docs/clients`, `/docs/commands`, `/docs/troubleshooting` and `/docs/uninstall`, plus `/privacy` and `/terms`.

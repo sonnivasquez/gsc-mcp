@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { H2, Lead, Note, TopicLinks } from "@/components/doc";
 import { McpExample } from "@/components/mcp-example";
 import { pageHead } from "@/lib/site";
@@ -22,7 +22,7 @@ function AnalyticsPage() {
       <Lead>Use these inputs with the named MCP tool. Replace the example property, dates and appearance value with your own.</Lead>
       <Note tone="info" label="Release availability">
         AI performance and platform profiles require gsc-mcp 1.3.0 or later. Brand classification, country and device lists, and web multimodal reports are available from 1.2.0.{" "}
-        <a href="https://github.com/sonnivasquez/gsc-mcp/blob/main/CHANGELOG.md" className={referenceLink}>See the changelog</a>.
+        <Link to="/changelog" className={referenceLink}>See the changelog</Link>.
       </Note>
 
       <H2 id="generative-ai">How many clicks came from Google AI features?</H2>

@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { H2, Lead, TopicLinks } from "@/components/doc";
 import { McpExample } from "@/components/mcp-example";
 import { pageHead } from "@/lib/site";
@@ -6,7 +6,8 @@ export const Route = createFileRoute("/docs/history")({ head: () => pageHead({ p
 const p = "mt-3 text-base leading-relaxed text-ink-soft";
 function HistoryPage() { return <article>
 <h1 className="mt-0 font-display font-semibold tracking-[-0.02em] text-balance text-ink">Change impact and local history</h1>
-<Lead>Compare observed Search Console metrics around a change. History is optional and local; the comparison is descriptive, not causal.</Lead>
+<Lead>Compare Search Console metrics before and after a change to your site. Local history is optional. A comparison alone cannot establish what caused a change in traffic.</Lead>
+<p className={p}>Looking for software updates? Read the <Link to="/changelog" className="text-cobalt-deep underline">GSC MCP changelog</Link>.</p>
 <H2 id="enable">Enable history</H2><p className={p}>Set <code>GSC_HISTORY=1</code> in the MCP server environment and restart your client to record, list or delete changes and save snapshots. This is independent of exports and adds no Google scope. Analysis with a transient <code>change</code> needs no history and writes no files.</p>
 <H2 id="record">Record a change</H2><p className={p}>Use <code>action=record</code> with a date and 1–100 URLs. The label and description are optional; an optional <code>idempotencyKey</code> avoids duplicate records for the same request.</p><McpExample example="record" />
 <H2 id="analyze">Analyze a change</H2><p className={p}>Use either an inline <code>change</code> or a saved <code>changeId</code>, not both. Up to three explicit <code>controlUrls</code> must differ from changed URLs. Batch size defaults to one, maximum three. Default windows are 28 days before, seven transition days including the change day, and 28 days after. A still-incomplete after window is preliminary; no extrapolation is made. Saved snapshots require <code>saveSnapshot=true</code>, a saved <code>changeId</code>, and history enabled. Saving occurs on the explicitly requested call; do not assume a snapshot represents only a completed session.</p><McpExample example="analyze" /><McpExample example="saveSnapshot" />
