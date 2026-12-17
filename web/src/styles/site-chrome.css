@@ -1,81 +1,181 @@
-/* The shared footer layout needs the spacing alias normally set by home. */
-[data-site-chrome-variant="internal"] {
-  --home-group-gap: var(--ds-space-8);
+.site-nav-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  min-width: 44px;
+  color: var(--color-ink-soft);
+  text-underline-offset: 6px;
+  text-decoration-thickness: 1px;
+  transition: color var(--ds-duration-hover);
 }
 
-header[data-site-chrome-variant="internal"] {
-  border-bottom-color: var(--color-line);
-  background-color: var(--color-paper);
+.site-nav-link:is(:hover, :focus-visible, [aria-current="page"]) {
+  color: var(--color-ink);
+  text-decoration-line: underline;
+  text-decoration-color: var(--color-cobalt);
 }
 
-header[data-site-chrome-variant="internal"] > nav {
-  height: 88px;
-  gap: 36px;
-  max-width: 86rem;
-  padding-inline: 0;
-  width: min(calc(100% - 2rem), 86rem);
-}
-
-/* Shared header adapts to available inline size in rem, so enlarged root
-   fonts enter the compact disclosure layout at the same 768px breakpoint.
-   The header queries its own width; only descendants change. */
-header[data-site-chrome="header"] {
+/* Query the usable row after the home container's gutters and width cap. */
+.site-header-bar {
   container: site-header / inline-size;
+  display: flex;
+  align-items: center;
+  gap: var(--ds-space-3);
+  min-height: var(--ds-space-18);
 }
 
-header[data-site-chrome="header"] > nav .site-header-nav,
-header[data-site-chrome="header"] > nav .home-header-github,
-header[data-site-chrome="header"] > nav .home-nav-install {
-  display: none;
+.site-header-links {
+  display: flex;
+  gap: 4px;
+  font-weight: 500;
 }
 
-@container site-header (min-width: 48rem) {
-  header[data-site-chrome="header"] > nav .site-header-nav {
-    display: flex;
+.site-header-github,
+.site-header-start {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--ds-space-2);
+  min-height: 44px;
+  padding: var(--ds-space-2) var(--ds-space-4);
+  border-radius: var(--ds-radius-sm);
+}
+
+.site-header-github {
+  margin-block: var(--ds-space-2);
+  padding-inline: 15px;
+  border: 1px solid var(--color-line);
+  font-weight: 400;
+}
+
+.site-header-github:hover {
+  background: var(--color-card);
+  border-color: var(--color-line-strong);
+}
+
+.site-header-start {
+  background: var(--ds-action-surface);
+  color: var(--ds-action-ink);
+}
+
+.site-header-start:hover {
+  background: var(--ds-action-hover);
+}
+
+@container site-header (width < 44rem) {
+  .site-header-menu {
+    position: absolute;
+    inset: 100% 0 auto;
+    max-height: calc(100dvh - 100% - 1px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    background: var(--color-paper);
+    border-block: 1px solid var(--color-line);
+    padding-block: var(--ds-space-3) var(--ds-space-5);
   }
-  header[data-site-chrome="header"] > nav .home-header-github {
-    display: inline-flex;
-  }
-  header[data-site-chrome="header"] > nav .home-nav-install {
-    display: inline-flex;
-  }
-  header[data-site-chrome="header"] > nav .site-header-toggle {
+
+  .site-header-toggle[aria-expanded="false"] + .site-header-menu {
     display: none;
   }
-  header[data-site-chrome="header"] .site-header-menu {
-    display: none;
+
+  .site-header-links {
+    flex-direction: column;
   }
 }
 
-/* Leave room for the fourth navigation link and the longer home CTA. */
-@container site-header (min-width: 48rem) and (max-width: 54rem) {
-  header[data-site-chrome][data-site-chrome-variant="home"] > nav {
-    gap: var(--ds-space-3);
+@container site-header (min-width: 44rem) {
+  .site-header-toggle,
+  .site-header-links .site-header-legal {
+    display: none;
   }
-  header[data-site-chrome] .site-header-nav .site-nav-link {
+
+  .site-header-menu {
+    flex: 1;
+  }
+
+  .site-header-links.home-container {
+    width: 100%;
+    min-height: 88px;
+    align-items: center;
+  }
+
+  .site-header-links .site-nav-link {
     padding-inline: var(--ds-space-2);
   }
+
+  .site-header-github,
+  .site-header-start {
+    font-size: var(--ds-type-label);
+  }
+
+  .site-header-github {
+    margin: 0 var(--ds-space-2) 0 auto;
+  }
 }
 
-header[data-site-chrome-variant="internal"] .home-nav-install {
-  border-radius: var(--ds-radius-sm);
-  background-color: var(--ds-action-surface);
-  color: var(--ds-action-ink);
+@container site-header (min-width: 50rem) {
+  .site-header-menu {
+    margin-inline-start: var(--ds-space-6);
+  }
+
+  .site-header-links .site-nav-link {
+    padding-inline: var(--ds-space-3);
+  }
 }
 
-header[data-site-chrome-variant="internal"] .home-nav-install:hover {
-  background-color: var(--ds-action-hover);
-  color: var(--ds-action-ink);
+.site-footer {
+  container: site-footer / inline-size;
+  padding-block: var(--ds-space-8) var(--ds-space-4);
+  font-size: var(--ds-type-label);
+  overflow-wrap: anywhere;
 }
 
-footer[data-site-chrome-variant="internal"] {
-  background-color: var(--color-paper);
-  color: var(--color-ink);
+.site-footer-main,
+.site-footer-nav {
+  display: grid;
+  gap: var(--ds-space-6) var(--ds-space-8);
 }
 
-@media (max-width: 767px) {
-  header[data-site-chrome-variant="internal"] > nav {
-    height: 72px;
-    gap: var(--ds-space-4);
+.site-footer-nav h2 {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  font-weight: 600;
+}
+
+.site-footer-utility {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  column-gap: var(--ds-space-6);
+  margin-top: var(--ds-space-6);
+  padding-top: var(--ds-space-3);
+  border-top: 1px solid var(--color-line);
+  font-size: var(--ds-type-caption);
+  color: var(--color-ink-faint);
+}
+
+.site-footer-utility nav {
+  font-size: var(--ds-type-label);
+}
+
+@container site-footer (min-width: 17rem) {
+  .site-footer-nav {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: var(--ds-space-4);
+  }
+}
+
+@container site-footer (min-width: 40rem) {
+  .site-footer-nav {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    column-gap: var(--ds-space-6);
+  }
+}
+
+@container site-footer (min-width: 57rem) {
+  .site-footer-main {
+    grid-template-columns: 1fr 3fr;
   }
 }
