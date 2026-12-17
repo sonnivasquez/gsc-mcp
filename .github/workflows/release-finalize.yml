@@ -1,10 +1,14 @@
 name: Finalize npm release
 
 on:
+  workflow_run:
+    workflows: ['Stage npm release']
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
     inputs:
       source_run_id:
-        description: 'Successful Stage npm release run ID, after approving its package in npm'
+        description: 'Recovery only. Run ID that successfully published the package to npm'
         required: true
         type: string
 
@@ -12,26 +16,51 @@ permissions:
   contents: read
   actions: read
 
-concurrency:
-  group: npm-release-finalize
-  cancel-in-progress: false
-
 jobs:
-  verify:
+  origin:
+    if: >-
+      github.repository == 'sonnivasquez/gsc-mcp' && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event_name == 'workflow_run' &&
+        github.event.workflow_run.event == 'workflow_dispatch' &&
+        github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.path == '.github/workflows/release-stage.yml' &&
+        github.event.workflow_run.head_repository.full_name == github.repository))
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 5
     outputs:
       run-id: ${{ steps.origin.outputs.run-id }}
       run-attempt: ${{ steps.origin.outputs.run-attempt }}
       source-sha: ${{ steps.origin.outputs.source-sha }}
       artifact-name: ${{ steps.origin.outputs.artifact-name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Validate successful stage run, attempt, workflow and ancestry
+        id: origin
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN: ${{ github.event.workflow_run.id || inputs.source_run_id }}
+          SOURCE_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: node scripts/release-github.mjs origin "$SOURCE_RUN"
+
+  verify:
+    needs: origin
+    if: needs.origin.outputs.run-id != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
       sha256: ${{ steps.binding.outputs.sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Only main can finalize
-        run: test "$GITHUB_REF" = refs/heads/main
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '24'
@@ -39,34 +68,32 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: '1.4.2'
-      - run: npm install --global npm@12.2.0 --ignore-scripts
-      - name: Validate successful stage run, attempt, workflow and ancestry
-        id: origin
-        env:
-          GH_TOKEN: ${{ github.token }}
-          SOURCE_RUN: ${{ inputs.source_run_id }}
-        run: node scripts/release-github.mjs origin "$SOURCE_RUN"
+      - run: npm install --global npm@12.2.3 --ignore-scripts
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           github-token: ${{ github.token }}
-          run-id: ${{ steps.origin.outputs.run-id }}
-          name: ${{ steps.origin.outputs.artifact-name }}
+          run-id: ${{ needs.origin.outputs.run-id }}
+          name: ${{ needs.origin.outputs.artifact-name }}
           path: ${{ runner.temp }}/candidate
       - name: Verify artifact identity
         id: binding
         env:
-          SOURCE_RUN: ${{ steps.origin.outputs.run-id }}
-          SOURCE_ATTEMPT: ${{ steps.origin.outputs.run-attempt }}
-          SOURCE_SHA: ${{ steps.origin.outputs.source-sha }}
+          SOURCE_RUN: ${{ needs.origin.outputs.run-id }}
+          SOURCE_ATTEMPT: ${{ needs.origin.outputs.run-attempt }}
+          SOURCE_SHA: ${{ needs.origin.outputs.source-sha }}
         run: node scripts/release-github.mjs bind "$RUNNER_TEMP/candidate" "$SOURCE_RUN" "$SOURCE_ATTEMPT" "$SOURCE_SHA"
-      - name: Require the approved bytes to be available from npm
+      - name: Verify npm version, integrity and downloaded tarball against the candidate
         run: node scripts/release-candidate.mjs registry "$RUNNER_TEMP/candidate"
       - run: npm ci --ignore-scripts
       - name: Verify installed behavior of the same bytes
         run: node scripts/release-install.mjs "$RUNNER_TEMP/candidate"
 
   release:
-    needs: verify
+    needs: [origin, verify]
+    if: needs.origin.outputs.run-id != '' && needs.verify.outputs.sha256 != ''
+    concurrency:
+      group: npm-release-finalize
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -80,19 +107,19 @@ jobs:
         with:
           node-version: '24'
           package-manager-cache: false
-      - run: npm install --global npm@12.2.0 --ignore-scripts
+      - run: npm install --global npm@12.2.3 --ignore-scripts
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           github-token: ${{ github.token }}
-          run-id: ${{ needs.verify.outputs.run-id }}
-          name: ${{ needs.verify.outputs.artifact-name }}
+          run-id: ${{ needs.origin.outputs.run-id }}
+          name: ${{ needs.origin.outputs.artifact-name }}
           path: ${{ runner.temp }}/candidate
       - name: Bind again before granting release writes
         id: binding
         env:
-          SOURCE_RUN: ${{ needs.verify.outputs.run-id }}
-          SOURCE_ATTEMPT: ${{ needs.verify.outputs.run-attempt }}
-          SOURCE_SHA: ${{ needs.verify.outputs.source-sha }}
+          SOURCE_RUN: ${{ needs.origin.outputs.run-id }}
+          SOURCE_ATTEMPT: ${{ needs.origin.outputs.run-attempt }}
+          SOURCE_SHA: ${{ needs.origin.outputs.source-sha }}
         run: node scripts/release-github.mjs bind "$RUNNER_TEMP/candidate" "$SOURCE_RUN" "$SOURCE_ATTEMPT" "$SOURCE_SHA"
       - name: Require the hash verified by the unprivileged install job
         env:

@@ -1,6 +1,6 @@
 # Release automation
 
-The repository contains a staged npm release workflow and a separate finalization workflow. Neither runs merely because you push a commit. Their publication steps require a deliberate workflow dispatch.
+One authorized dispatch publishes to npm and starts GitHub release verification. A push or merge cannot publish. Both publishing controls default to off.
 
 ## Adapt a fork first
 
@@ -11,6 +11,7 @@ Review these places together:
 - `package.json`, `package-lock.json`, `bun.lock`, `manifest.json` and `web/src/lib/site.ts` for package and version identity.
 - `scripts/release-candidate.mjs` for `NAME`, `REPOSITORY`, expected tarball names, npm URLs and repository validation.
 - `scripts/release-github.mjs` for repository identity, package validation and candidate filenames.
+- `scripts/release-oidc.mjs`, `scripts/release-check-auth.mjs` and `scripts/release-publish.mjs` for the trusted workflow, scoped registry endpoint and tarball name.
 - `scripts/release-finalize.mjs` for expected candidate filenames. It imports package/repository identity from the candidate script.
 - The release tests for their expected identities and artifact names.
 - `.github/workflows/release-stage.yml` and `release-finalize.yml` for branch, runtime and publishing assumptions.
@@ -21,23 +22,30 @@ This guide does not configure a publisher or grant publishing permissions.
 
 ## Stage workflow
 
-`release-stage.yml` accepts a committed stable version and a boolean `stage` input, which defaults to `false`.
+Run **Stage npm release** (`release-stage.yml`) from `main`. Provide the stable version committed in `package.json`. The two switches select exactly one mode.
 
-The workflow checks the `main` branch, an unpublished version and successful push CI for the exact source commit. It builds one candidate tarball and a manifest, then tests the installed package on Linux and Windows with Node 22 and 26 and Bun 1.4.2.
+| check_auth | stage | Result |
+| --- | --- | --- |
+| false | false | Rehearse the build and installation. Skip OIDC and publication. |
+| true | false | Check the GitHub-to-npm OIDC exchange only. Skip packaging and publishing. |
+| false | true | Publish the audited npm tarball and automatically finalize the GitHub release. |
+| true | true | Reject the request before requesting an identity or building a package. |
 
-The manifest binds the candidate to its source commit, workflow run, attempt and file hashes. The package audit rejects unexpected paths and known credential patterns; it does not replace a review of the actual public content.
+Configure the npm trusted publisher for the exact repository and `release-stage.yml`, with direct `npm publish` allowed. These jobs use no GitHub environment. Do not add an npm access token or run an interactive login.
 
-With `stage=false`, the publishing job is skipped. With `stage=true`, the workflow deliberately attempts npm publication of the tested tarball using OIDC. The publish step requests a GitHub ID token for the npm registry and passes it to npm via `NPM_ID_TOKEN` for that process only. npm performs the registry exchange and signs provenance on public repositories. A GitHub identity failure stops before npm runs. For an npm authorization error, verify the trusted publisher repository, workflow filename, optional environment and publish permission. Check the registry before any retry. Never add a personal token to the workflow.
+The isolated authentication job requests a GitHub identity for `npm:registry.npmjs.org`. It exchanges that identity with npm for the scoped package, checks for a nonempty temporary credential and discards it in memory. It never runs npm or saves credentials as outputs. The exchange is package-specific and ignores the supplied version. A successful check proves authentication only. Registry write permission, provenance and publication still require a real authorized run.
 
-Use the Actions form to select the branch and inputs. Review the exact candidate before approving a publication run. Never treat the default rehearsal as permission to publish.
+Both rehearsal and publication require the exact source commit to have passed push CI on `main` and the version to be unpublished. Each run builds one candidate, binds its hashes to the commit, run ID and attempt, then tests those bytes on Linux and Windows with Node 22 and 26 and Bun 1.4.2. Review the rehearsal before authorizing publication. A separate publication run builds and tests its own candidate.
 
-## Finalization workflow
+Only the publishing job passes a masked GitHub identity to npm via `NPM_ID_TOKEN` for that process. npm exchanges it and signs provenance on public repositories. If authentication fails, check the publisher repository, workflow filename, environment and allowed actions before retrying.
 
-`release-finalize.yml` takes `source_run_id` from a successful stage run. It validates the run, attempt, workflow and ancestry, downloads the bound candidate and checks that its approved bytes are available from npm.
+## Automatic verification and recovery
 
-It tests that package again, then finalizes the GitHub release with the verified artifact. It does not create a replacement npm package to hide a failed check.
+**Finalize npm release** (`release-finalize.yml`) listens for completion of the stage workflow on `main`. Its read-only origin job checks the repository, event, workflow, SHA, attempt and stage job through the GitHub API. A skipped stage ends the automatic flow without emitting artifact outputs. A successful publishing job must also pass the ancestry check.
 
-Artifacts are retained for 30 days. If the verified artifact is unavailable, stop and recover the original bytes and manifest rather than assuming a rebuild is identical.
+The verifier downloads the original candidate, checks npm package identity, version and SHA-512 integrity, compares the downloaded bytes with the manifest and tests the same package again. Only then can a separate job write to GitHub. It rechecks the candidate SHA-256 and registry, requires the expected `latest` before writing, and verifies the release tag and asset digests. It never republishes to npm.
+
+If npm succeeded but finalization failed, inspect the registry and the failed check. Run **Finalize npm release** manually on `main` with the original successful publishing run's `source_run_id` to resume. Rehearsals and authentication checks cannot authorize recovery. Artifacts expire after 30 days. If an artifact is unavailable, recover the original bytes and manifest before continuing.
 
 ## CI and retries
 

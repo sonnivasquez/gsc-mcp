@@ -36,10 +36,11 @@ npm run build:node
 - Check the sitemap against the final Git history on `main`. A squash merge on a later date can change page timestamps. Run `npm run sitemap:node` from `web/` with full history and review any changes to `web/public/sitemap.xml`.
 - Require successful CI for the exact release commit, including the actual Node, Bun and Windows jobs. A web-only correction can skip those jobs. Verify that they ran before starting the rehearsal.
 - Build and review the tarball. Install and test those same bytes before publishing.
-- Review the workflow rehearsal with `stage=false` before deliberately enabling publication.
+- Check the OIDC exchange on `main` with `check_auth=true` and `stage=false`. Confirm the publishing job was skipped.
+- Review the workflow rehearsal with both switches off before enabling publication.
 - Configure npm publishing for your own repository and package. Never publish under the original maintainer's namespace.
-- Approve publication explicitly. A successful local build or workflow rehearsal is not proof of publication.
-- Verify the npm version and integrity, install from the registry, and check the GitHub release points to the same candidate.
+- Authorize both publications explicitly with `check_auth=false` and `stage=true`. This single dispatch publishes to npm and starts automatic GitHub finalization.
+- Monitor both workflows. Confirm npm version, integrity, installation and GitHub release checks passed for the same candidate. Use manual finalization only for recovery.
 - Deploy the website separately with your own Cloudflare account and domain, then verify the actual deployed pages.
 
 If a publication request fails, check whether the exact version already reached npm before retrying. Do not rebuild different bytes under the same release identity.

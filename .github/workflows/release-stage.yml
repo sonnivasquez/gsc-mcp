@@ -1,4 +1,5 @@
 name: Stage npm release
+run-name: ${{ inputs.check_auth && 'Verify npm OIDC' || inputs.stage && 'Publish npm and GitHub release' || 'Rehearse npm release' }}
 
 on:
   workflow_dispatch:
@@ -7,8 +8,13 @@ on:
         description: 'Stable version already committed on main, e.g. 1.0.0'
         required: true
         type: string
+      check_auth:
+        description: 'Only exchange OIDC credentials and discard them. Requires stage=false.'
+        required: true
+        default: false
+        type: boolean
       stage:
-        description: 'Publish the validated tarball to npm via OIDC (false = rehearsal only)'
+        description: 'Publish to npm and automatically finalize the GitHub release'
         required: true
         default: false
         type: boolean
@@ -22,7 +28,29 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  check-auth:
+    if: inputs.check_auth && github.repository == 'sonnivasquez/gsc-mcp' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Exchange GitHub identity with npm and discard the credential
+        env:
+          CHECK_AUTH: ${{ inputs.check_auth }}
+          STAGE: ${{ inputs.stage }}
+        run: node scripts/release-check-auth.mjs
+
   candidate:
+    if: ${{ !inputs.check_auth }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -87,7 +115,7 @@ jobs:
 
   stage:
     needs: [candidate, install]
-    if: ${{ inputs.stage }}
+    if: inputs.stage && !inputs.check_auth && github.repository == 'sonnivasquez/gsc-mcp' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -111,6 +139,8 @@ jobs:
         run: node scripts/release-github.mjs bind "$RUNNER_TEMP/candidate" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA"
       - name: Publish the exact audited artifact via OIDC
         env:
+          CHECK_AUTH: ${{ inputs.check_auth }}
+          STAGE: ${{ inputs.stage }}
           CANDIDATE_FILE: ${{ steps.verified.outputs.filename }}
           NPM_CONFIG_PROVENANCE: ${{ github.event.repository.private && 'false' || 'true' }}
         run: node scripts/release-publish.mjs
@@ -119,5 +149,5 @@ jobs:
           {
             echo '## npm publish completed'
             echo 'The audited tarball bytes tested by this run are now live on the registry.'
-            echo "Verify candidate.json hashes against the registry, then run Finalize npm release with source_run_id=$GITHUB_RUN_ID. Do not rerun staging to finish a release."
+            echo "Finalize npm release will verify npm and create the GitHub release automatically. For recovery use source_run_id=$GITHUB_RUN_ID. Never republish to retry finalization."
           } >> "$GITHUB_STEP_SUMMARY"

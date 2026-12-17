@@ -247,3 +247,31 @@ test('bind outputs survive the GITHUB_OUTPUT allowlist', () => {
     assert.throws(() => writeOutputs({ version: '1.2.3 please' }, file));
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('automatic finalization binds the exact triggering attempt and commit before reading artifacts', async () => {
+  const trigger = { GITHUB_EVENT_NAME: 'workflow_run', SOURCE_ATTEMPT: '2', SOURCE_SHA: sha };
+  const good = fixture();
+  await main(['origin', '100'], { ...good.deps, env: trigger });
+  assert.equal(good.emitted.length, 1);
+  for (const changes of [{ SOURCE_ATTEMPT: '1' }, { SOURCE_ATTEMPT: undefined },
+    { SOURCE_SHA: 'b'.repeat(40) }, { SOURCE_SHA: undefined }]) {
+    const f = fixture();
+    await assert.rejects(main(['origin', '100'], { ...f.deps, env: { ...trigger, ...changes } }));
+    assert.equal(f.emitted.length, 0);
+  }
+});
+
+test('automatic handoff skips only a single skipped stage from this attempt and grants no release outputs', async () => {
+  const trigger = { GITHUB_EVENT_NAME: 'workflow_run', SOURCE_ATTEMPT: '2', SOURCE_SHA: sha };
+  const skipped = stage({ conclusion: 'skipped' });
+  const diagnosis = fixture({ jobs: [{ name: 'check-auth', conclusion: 'success' }, skipped] });
+  await main(['origin', '100'], { ...diagnosis.deps, env: trigger });
+  assert.equal(diagnosis.emitted.length, 0);
+  assert.ok(!diagnosis.calls.some(([, args]) => args.at(-1).includes('/compare/')));
+  for (const jobs of [[], [skipped, stage()], [stage({ conclusion: 'failure' })],
+    [{ ...skipped, run_attempt: 1 }], [{ ...skipped, run_id: 99 }]]) {
+    const f = fixture({ jobs });
+    await assert.rejects(main(['origin', '100'], { ...f.deps, env: trigger }));
+    assert.equal(f.emitted.length, 0);
+  }
+});

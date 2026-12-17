@@ -51,7 +51,7 @@ export function validateWorkflow(run, metadata, expectedPath) {
   check(numericId(run?.workflow_id) === numericId(metadata?.id), 'Workflow ID mismatch');
   return metadata;
 }
-export function validateStageJobs(jobs, runId, attempt) {
+export function validateStageJobs(jobs, runId, attempt, { allowSkipped = false } = {}) {
   const id = numericId(runId);
   const runAttempt = numericId(attempt);
   check(Array.isArray(jobs), 'Invalid jobs response');
@@ -59,6 +59,7 @@ export function validateStageJobs(jobs, runId, attempt) {
   check(stages.length === 1, 'Missing or ambiguous stage job');
   const stage = stages[0];
   check(numericId(stage.run_id) === id && numericId(stage.run_attempt) === runAttempt, 'Stage job run or attempt mismatch');
+  if (allowSkipped && stage.status === 'completed' && stage.conclusion === 'skipped') return null;
   check(stage.status === 'completed' && stage.conclusion === 'success', 'Stage job did not complete successfully');
   return stage;
 }
@@ -191,13 +192,21 @@ export async function main(argv, deps = {}) {
     const id = numericId(args[0]);
     const current = api(`repos/${REPOSITORY}/actions/runs/${id}`);
     outputs = validateOrigin(current, id);
+    if (env.GITHUB_EVENT_NAME === 'workflow_run') {
+      check(numericId(env.SOURCE_ATTEMPT) === outputs['run-attempt'] &&
+        sourceSha(env.SOURCE_SHA) === outputs['source-sha'], 'Trigger does not match the current stage attempt');
+    }
     const metadata = api(`repos/${REPOSITORY}/actions/workflows/${numericId(current.workflow_id)}`);
     validateWorkflow(current, metadata, '.github/workflows/release-stage.yml');
     const attempt = outputs['run-attempt'];
     const endpoint = `repos/${REPOSITORY}/actions/runs/${id}/attempts/${attempt}/jobs?per_page=100`;
     const pages = parse(run('gh', ['api', '--hostname', 'github.com', '--paginate', '--slurp', endpoint]));
     check(Array.isArray(pages) && pages.length > 0 && pages.every(p => Array.isArray(p?.jobs)), 'Invalid jobs response');
-    validateStageJobs(pages.flatMap(p => p.jobs), id, attempt);
+    const stage = validateStageJobs(pages.flatMap(p => p.jobs), id, attempt, {
+      allowSkipped: env.GITHUB_EVENT_NAME === 'workflow_run',
+    });
+    // Auth checks and rehearsals also emit workflow_run. No outputs means no downstream jobs.
+    if (!stage) return;
     // gh authenticates private-repository access without changing local refs.
     const sha = outputs['source-sha'];
     validateAncestry(api(`repos/${REPOSITORY}/compare/${sha}...main`), sha);
