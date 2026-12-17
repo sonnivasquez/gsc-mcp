@@ -51,7 +51,17 @@ If npm succeeded but finalization failed, inspect the registry and the failed ch
 
 `scripts/ci-changed.mjs` routes MCP and web checks according to the changed paths. Unknown or unusable change information runs both groups. `README.md` and `PRIVACY.md` are package docs the site does not render, and `server.json` is registry metadata; those three run the MCP jobs only. The release preflight requires actual successful Node, Bun and Windows jobs for the relevant attempt, not just a successful workflow containing skipped jobs.
 
-For a candidate workflow retry, rerun all jobs so the artifact is rebuilt and bound to the new attempt. For an uncertain npm publication, first check the exact version in the registry; a network error does not prove that npm rejected it.
+The release scripts handle three temporary failures within the same workflow attempt. Logs show each retry. The scheduled waits below exclude time spent on requests.
+
+| Failure | Automatic recovery | Limit |
+| --- | --- | --- |
+| Windows npm installation reaches 180 seconds | Confirm process termination, revalidate the original candidate and install in a fresh prefix with a new profile and cache. | One more installation, also limited to 180 seconds. |
+| npm returns `E404` for the exact version or HTTP 404 for the tarball | Read fresh metadata, check identity, URL and integrity, then verify the downloaded bytes. | Ten retries per verification, with four minutes of total scheduled waits shared across both reads. |
+| GitHub acknowledges draft creation but the release list omits the draft | Read the authenticated listing again, then verify the unique release by ID, tag and target SHA. | Six retries with one minute of total scheduled waits. |
+
+The scripts never retry `npm publish` or GitHub writes. Access failures, ambiguous results, a wrong target, mismatched hashes or unconfirmed process termination stop the run. A failed CLI or MCP check also stops the run.
+
+If installation still fails before publication, inspect the logs and confirm the stage job was skipped. For a new workflow attempt, rerun all jobs so the artifact is rebuilt and bound to the new attempt. If npm publication is uncertain, check the exact version in the registry before taking any action. Once npm has accepted the version, use only the finalization recovery procedure above.
 
 ## Website deployment
 
