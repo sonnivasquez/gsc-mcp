@@ -10,6 +10,9 @@
     "gsc-mcp": "dist/index.js"
   },
   "scripts": {
+    "notes:prepare": "node scripts/release-prepare-notes.mjs prepare",
+    "notes:sync": "node scripts/release-prepare-notes.mjs sync",
+    "notes:check": "node scripts/release-prepare-notes.mjs check",
     "build": "bunx --bun tsc",
     "build:node": "node ./node_modules/typescript/bin/tsc",
     "typecheck": "bunx --bun tsc --noEmit",

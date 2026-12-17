@@ -20,6 +20,45 @@ Choose your own npm scope, configure publishing permission for that package and 
 
 This guide does not configure a publisher or grant publishing permissions.
 
+## English release notes
+
+`CHANGELOG.md` is the reviewed source for the package, website and GitHub. The release PR includes the new section and the generated `web/src/data/releases.json`. Prepare the notes before building the candidate. Keep the publication and website deployment decisions separate.
+
+### Prepare a release PR
+
+1. Commit the product changes and update the release version in the [checklist](release-checklist.md). Use a checkout with the previous release in its Git history.
+2. Run `npm run notes:prepare` from the repository root. For a new stable version, the script resolves the previous changelog version's tag locally or reads its reference from `origin`. It compares the tagged commit to `HEAD`. Uncommitted product changes are excluded.
+3. Review the new English section against the actual changes. Check the planned UTC publication date, which defaults to the day of preparation. Check technical terms, limits, compatibility and any action users must take. Correct the Markdown if needed.
+4. Run `npm run notes:sync` after edits and `npm run notes:check` to verify the result. Commit both files with the release PR. Repeating preparation for the same version reuses the reviewed text. It cannot silently replace an existing section.
+
+The drafting step runs [Codex CLI](https://developers.openai.com/codex/noninteractive/) with saved sign-in, a temporary directory, a read-only sandbox and a JSON schema. It uses the account's model quota. The prompt includes first-parent commit subjects and the net committed changes to `src/`, `scripts/`, `README.md`, `docs/tools.md` and `web/src/` except the generated summaries. Use this only for material approved for model processing. A credential pattern check and a 320,000-byte input limit protect the drafting step. Review the diff for sensitive material before sending it. No model or model credential is required in CI or during publication.
+
+For a draft prepared in an existing session, a large change or an offline review, pipe a reviewed JSON object into the same command. This path skips Git lookups and Codex.
+
+```sh
+npm run notes:prepare -- --stdin < /path/to/reviewed-notes.json
+```
+
+```json
+{
+  "title": "More accurate comparisons",
+  "changes": ["Reports distinguish missing observations from zero."],
+  "sections": [
+    { "heading": "Fixes", "items": ["Keep partial results when a later page fails."] }
+  ]
+}
+```
+
+Use a plain-text title of up to 100 characters and one to five single-line highlights of up to 280 characters each. Extra sections can be empty as a group (`"sections": []`). Available headings are New features, Improvements, Fixes, Security, Compatibility, Documentation and Distribution. The script supplies the version and date.
+
+### How the outputs stay in sync
+
+- Each `## x.y.z` heading in the Markdown starts a release. The next block is `**Title** · YYYY-MM-DD`, followed by a short bullet list and optional detailed sections starting at heading level three. Separate blocks with blank lines. Use English for all user-facing text.
+- Website builds regenerate the title, date and highlights from the Markdown. CI compares the complete committed JSON with the expected output, including order and text. The two npm-only versions, 0.1.0 and 1.0.0, have no GitHub link.
+- Candidate preparation checks the changelog inside the tarball before publication. GitHub finalization reads that verified tarball, selects only the matching version, links to the exact source commit and retains the SHA-256. This also works when `main` has advanced.
+- If an unpublished draft differs from the expected body, finalization stops. Compare it with the changelog in the original candidate before resuming. Verified public releases retain their existing notes. A retry never regenerates text with a model.
+- Before deploying the website, check the date against npm and confirm the GitHub release is public. If publication moved to another day, correct the date in the root changelog and run `npm run notes:sync`. Never rebuild published bytes.
+
 ## Stage workflow
 
 Run **Stage npm release** (`release-stage.yml`) from `main`. Provide the stable version committed in `package.json`. The two switches select exactly one mode.

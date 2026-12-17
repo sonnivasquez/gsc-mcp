@@ -22,14 +22,21 @@ function fixture(t, options = {}) {
   fs.writeFileSync(path.join(dir, 'candidate.json'), JSON.stringify(candidate));
   const expected = Object.entries({ [candidate.filename]: tar, 'candidate.json': Buffer.from(JSON.stringify(candidate)) })
     .map(([name, bytes]) => ({ name, digest: `sha256:${sha256(bytes)}`, state: 'uploaded' }));
+  const section = '**More reliable reports** · 2026-12-17\n\n- Reports retain valid rows.\n\n### Fixes\n\n- Retry delayed reads.';
+  const markdown = '# Changelog\n\n## 1.2.3\n\n' + section + '\n\n## 1.2.2\n\n**Older version** · 2026-11-10\n\n- Previous changes.\n';
+  const notes = `${NAME} 1.2.3\n\n${section}\n\n[Full changelog](https://github.com/${REPOSITORY}/blob/${SHA}/CHANGELOG.md)\n\nSource commit: ${SHA}\nTarball SHA-256: ${candidate.sha256}\n`;
   const state = { release: options.existing ? { id: 123, tag_name: 'v1.2.3', draft: !!options.draft,
-    prerelease: false, target_commitish: options.target ?? SHA } : null,
+    body: options.body ?? notes, prerelease: false, target_commitish: options.target ?? SHA } : null,
   tag: options.tag ?? (options.existing && !options.draft ? SHA : null),
   assets: options.assets ?? (options.existing ? structuredClone(expected) : []),
   writes: [], calls: [], order: [], delays: [], notes: null, snapshot: null, latestChecks: 0 };
   const response = (data, status = 200) => ({ status: status === 200 ? 0 : 1,
     stdout: `HTTP/2.0 ${status} Status\r\nContent-Type: application/json\r\n\r\n${JSON.stringify(data)}` });
   const deps = {
+    readArchive: bytes => {
+      assert.deepEqual(bytes, tar);
+      return new Map([['CHANGELOG.md', Buffer.from(markdown)]]);
+    },
     sleep: async ms => { state.delays.push(ms); },
     verify: d => { assert.equal(d, dir); state.order.push('verify'); return candidate; },
     registry: async d => {
@@ -83,7 +90,7 @@ function fixture(t, options = {}) {
         assert.ok(!notes.startsWith(ROOT));
         state.notes = fs.readFileSync(notes, 'utf8');
         state.snapshot = path.dirname(notes);
-        state.release = { id: 123, tag_name: 'v1.2.3', draft: true, prerelease: false, target_commitish: SHA };
+        state.release = { id: 123, tag_name: 'v1.2.3', draft: true, body: state.notes, prerelease: false, target_commitish: SHA };
         if (options.createdTarget) state.release.target_commitish = options.createdTarget;
         if (options.interruptCreation) return { status: 1, stdout: '' };
       } else if (operation === 'upload') {
@@ -103,7 +110,7 @@ function fixture(t, options = {}) {
       return { status: 0, stdout: '' };
     },
   };
-  return { dir, candidate, expected, state, deps };
+  return { dir, candidate, expected, state, deps, notes };
 }
 
 test('creates draft, uploads verified snapshots, publishes, then reruns without edits', async t => {
@@ -111,7 +118,8 @@ test('creates draft, uploads verified snapshots, publishes, then reruns without 
   const result = await main(['finalize', f.dir], f.deps);
   assert.equal(result.draft, false);
   assert.deepEqual(f.state.writes.map(a => a[1]), ['create', 'upload', 'upload', 'edit']);
-  assert.equal(f.state.notes, `${NAME} 1.2.3\n\nSource commit: ${SHA}\nTarball SHA-256: ${f.candidate.sha256}\n`);
+  assert.equal(f.state.notes, f.notes);
+  assert.ok(!f.state.notes.includes('Previous changes'));
   assert.equal(fs.existsSync(f.state.snapshot), false);
   f.state.writes.length = 0;
   await finalize(f.dir, f.deps);
@@ -119,7 +127,8 @@ test('creates draft, uploads verified snapshots, publishes, then reruns without 
 });
 
 test('existing valid public release succeeds without writes', async t => {
-  const f = fixture(t, { existing: true });
+  const f = fixture(t, { existing: true, body: 'Historical notes' });
+  f.deps.readArchive = () => assert.fail('Never regenerate a published body');
   await finalize(f.dir, f.deps);
   assert.deepEqual(f.state.writes, []);
 });
@@ -313,4 +322,23 @@ test('a delayed draft with the wrong target fails as soon as it appears', async 
   await assert.rejects(finalize(f.dir, f.deps), /Draft target/);
   assert.deepEqual(f.state.delays, [1000]);
   assert.deepEqual(f.state.writes.map(a => a[1]), ['create']);
+});
+
+test('missing or mismatched candidate notes prevent GitHub writes', async t => {
+  for (const text of ['', '# Changelog\n\n## 2.0.0\n\n**Wrong release** · 2026-01-01\n\n- Wrong notes.']) {
+    const f = fixture(t);
+    f.deps.readArchive = () => new Map([['CHANGELOG.md', Buffer.from(text)]]);
+    await assert.rejects(finalize(f.dir, f.deps), /invalid release notes/);
+    assert.deepEqual(f.state.writes, []);
+  }
+});
+
+test('a changed draft cannot be published or silently overwritten on resume', async t => {
+  const f = fixture(t, { existing: true, draft: true, body: 'Edited draft' });
+  await assert.rejects(finalize(f.dir, f.deps), /notes differ/);
+  assert.deepEqual(f.state.writes, []);
+  const ok = fixture(t, { existing: true, draft: true });
+  ok.state.release.body = ok.notes.trimEnd().replaceAll('\n', '\r\n');
+  await finalize(ok.dir, ok.deps);
+  assert.deepEqual(ok.state.writes.map(a => a[1]), ['edit']);
 });

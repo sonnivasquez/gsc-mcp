@@ -8,7 +8,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { NAME, REPOSITORY, verify, registry, sha256 } from './release-candidate.mjs';
+import { githubNotes } from './release-notes.mjs';
+import { NAME, REPOSITORY, verify, registry, sha256, readArchive } from './release-candidate.mjs';
 import { npmCommand } from './npm-command.mjs';
 import { PendingRead, retryRead } from './release-retry.mjs';
 
@@ -136,6 +137,23 @@ export async function finalize(dir, deps = {}) {
   check(sha256(tarball) === candidate.sha256 &&
     JSON.stringify(parse(manifest)) === JSON.stringify(candidate), 'Local candidate changed after verification');
   const expected = { [candidate.filename]: candidate.sha256, 'candidate.json': sha256(manifest) };
+  // Finalization can run on a later main. Trust only the verified candidate's
+  // release section. A complete public release remains a read-only no-op.
+  let body;
+  if (!release || release.draft) {
+    try {
+      const changelog = (deps.readArchive ?? readArchive)(tarball).get('CHANGELOG.md');
+      body = githubNotes(changelog.toString('utf8'), candidate);
+    } catch {
+      throw new FinalizeError('Missing or invalid release notes in the verified candidate');
+    }
+  }
+  const checkNotes = item => {
+    if (body !== undefined) {
+      check(item.body?.replaceAll('\r\n', '\n').trimEnd() === body.trimEnd(), 'GitHub release notes differ from the candidate');
+    }
+  };
+  if (release) checkNotes(release);
   const assets = () => {
     const all = [];
     for (let page = 1; ; page++) {
@@ -164,7 +182,7 @@ export async function finalize(dir, deps = {}) {
       }
       if (release === null) {
         const notes = path.join(temporary, 'notes.md');
-        fs.writeFileSync(notes, `${NAME} ${candidate.version}\n\nSource commit: ${candidate.sourceCommit}\nTarball SHA-256: ${candidate.sha256}\n`, { flag: 'wx', mode: 0o600 });
+        fs.writeFileSync(notes, body, { flag: 'wx', mode: 0o600 });
         gh(['create', tag, '--draft', '--target', candidate.sourceCommit, '--title', tag, '--notes-file', notes]);
         // GitHub can acknowledge creation before the authenticated list
         // contains the draft. Keep creation outside the polling loop.
@@ -175,6 +193,7 @@ export async function finalize(dir, deps = {}) {
         }, [1, 2, 4, 8, 15, 30], deps.sleep);
         releaseIdentity(release, tag, candidate.sourceCommit);
         check(release.draft, 'New release must remain a draft');
+        checkNotes(release);
         checkTag(false);
         missing = checkAssets(assets(), expected);
       }
@@ -185,6 +204,7 @@ export async function finalize(dir, deps = {}) {
     const current = readRelease(release.id);
     releaseIdentity(current, tag, candidate.sourceCommit);
     check(current.id === release.id, 'Release identity changed');
+    checkNotes(current);
     release = current;
     checkTag(!release.draft);
     if (release.draft) {
@@ -194,6 +214,7 @@ export async function finalize(dir, deps = {}) {
     const final = readRelease(release.id);
     releaseIdentity(final, tag, candidate.sourceCommit);
     check(final.id === release.id && !final.draft, 'Release is not published');
+    checkNotes(final);
     release = final;
     checkTag(true);
     check(checkAssets(assets(), expected).length === 0, 'Published release assets are missing');

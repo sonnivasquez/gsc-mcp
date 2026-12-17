@@ -35,7 +35,7 @@ function ChangelogPage() {
             How to update <ArrowRight className="size-4" aria-hidden="true" />
           </Link>
           <a href={`${MAINTAINER.github}/blob/main/CHANGELOG.md`} className={linkStyle}>
-            Full notes in Spanish <ArrowUpRight className="size-4" aria-hidden="true" />
+            Full release notes <ArrowUpRight className="size-4" aria-hidden="true" />
           </a>
         </div>
       </div>
