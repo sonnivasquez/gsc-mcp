@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { AgentInstall } from "@/components/agent-install";
 import { CmdBlock, H2, Lead, Note, TopicLinks } from "@/components/doc";
 import {
@@ -139,6 +139,7 @@ function InstallationPage() {
 
       <H2 id="update">Update or reinstall</H2>
       <p className="mt-3 text-base leading-relaxed text-ink-soft">
+        Check the <Link to="/changelog" className="text-cobalt-deep underline">changelog</Link> for fixes and new features before you update.{" "}
         Global npm and Bun installs can show update notices during setup, sign-in or read
         requests. For npx and local packages, the notice appears with the read result.
         Update the pinned version in the client, the plugin or the local package.

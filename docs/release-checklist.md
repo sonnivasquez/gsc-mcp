@@ -6,6 +6,7 @@ Use this checklist for a new release of your fork. It describes checks to perfor
 
 - Choose your own npm package name and GitHub repository. Review the fork adaptation notes in [release automation](release-automation.md).
 - Update the version consistently in `package.json`, `package-lock.json`, `manifest.json`, `src/version.ts`, `web/src/lib/site.ts` and `CHANGELOG.md`.
+- Add an English summary to `web/src/data/releases.json` for each new version in `CHANGELOG.md`. Put the newest entry first. Before deploying the website, check the UTC date against npm and confirm the GitHub release link exists.
 - Preserve [LICENSE](../LICENSE) and [NOTICE](../NOTICE), and review the package's `files` allowlist.
 - Check the public files, Git history and release assets for credentials, real property data, local diagnostics and private documentation. `.gitignore` only affects untracked files.
 

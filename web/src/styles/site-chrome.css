@@ -47,6 +47,16 @@ header[data-site-chrome="header"] > nav .home-nav-install {
   }
 }
 
+/* Leave room for the fourth navigation link and the longer home CTA. */
+@container site-header (min-width: 48rem) and (max-width: 54rem) {
+  header[data-site-chrome][data-site-chrome-variant="home"] > nav {
+    gap: var(--ds-space-3);
+  }
+  header[data-site-chrome] .site-header-nav .site-nav-link {
+    padding-inline: var(--ds-space-2);
+  }
+}
+
 header[data-site-chrome-variant="internal"] .home-nav-install {
   border-radius: var(--ds-radius-sm);
   background-color: var(--ds-action-surface);

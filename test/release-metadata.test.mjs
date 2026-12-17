@@ -33,3 +33,18 @@ test("npm includes the local documents linked from README and quickstarts", () =
     assert.ok(read(path).length > 0);
   }
 });
+
+test("website release notes cover every changelog version, newest first", () => {
+  const releases = json("web/src/data/releases.json");
+  const versions = [...read("CHANGELOG.md").matchAll(/^## (\d+\.\d+\.\d+)\b/gm)].map(match => match[1]);
+  assert.deepEqual(releases.map(release => release.version), versions);
+  assert.equal(new Set(versions).size, versions.length);
+  assert.equal(versions[0], pkg.version);
+  for (const [i, release] of releases.entries()) {
+    assert.equal(new Date(release.date).toISOString().slice(0, 10), release.date);
+    if (i) assert.ok(release.date <= releases[i - 1].date);
+    assert.ok(release.title.trim() && release.changes.length > 0);
+    assert.ok(release.changes.every(change => change.trim()));
+    assert.equal(typeof release.github, "boolean");
+  }
+});

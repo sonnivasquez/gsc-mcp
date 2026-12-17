@@ -12,6 +12,7 @@ node_modules/
 !/server.json
 !/glama.json
 !/web/components.json
+!/web/src/data/releases.json
 !/web/.impeccable/live/config.json
 demo-mock/
 probe-platform-properties.mjs

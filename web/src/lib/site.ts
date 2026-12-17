@@ -178,7 +178,7 @@ export const DOC_NAV: readonly DocNavItem[] = [
   },
   { to: "/docs/tools", label: "MCP tools", blurb: "Complete tool catalog and access" },
   { to: "/docs/audits", label: "On-demand audits", blurb: "Inputs, limits, and continuation" },
-  { to: "/docs/history", label: "Change history", blurb: "Optional records and snapshots" },
+  { to: "/docs/history", label: "Local history", blurb: "Site changes and performance snapshots" },
   { to: "/docs/analytics", label: "Analytics", blurb: "Brand filters, multimodal reports, hourly data and search appearance" },
   {
     to: "/docs/troubleshooting",

@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils";
 
 const NAV = [
   { to: "/docs", label: "Docs" },
+  { to: "/changelog", label: "Changelog" },
   { to: "/privacy", label: "Privacy" },
   { to: "/terms", label: "Terms" },
 ] as const;
@@ -66,7 +67,7 @@ export function SiteHeader() {
                 {label}
               </a>
             ))}
-          {NAV.filter((item) => item.to === "/docs").map((item) => (
+          {NAV.filter((item) => item.to === "/docs" || item.to === "/changelog").map((item) => (
             <Link
               key={item.to}
               to={item.to}
