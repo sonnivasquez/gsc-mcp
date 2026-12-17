@@ -65,7 +65,7 @@ test('latest push cannot fall back to an older success, including reruns', () =>
     assert.throws(() => validateLatestPush([push(), push({ run_attempt: 3, ...change })], WORKFLOWS[0], sha));
   }
   for (const change of [{ head_sha: 'b'.repeat(40) }, { event: 'pull_request' }, { head_branch: 'topic' },
-    { path: WORKFLOWS[1] }, { repository: null }]) {
+    { path: '.github/workflows/other.yml' }, { repository: null }]) {
     assert.throws(() => validateLatestPush([push(change)], WORKFLOWS[0], sha));
   }
   assert.throws(() => validateLatestPush([], WORKFLOWS[0], sha));
@@ -92,11 +92,11 @@ test('stage job must succeed in the exact latest attempt', () => {
 test('workflow metadata binds numeric workflow ID and exact requested path', () => {
   const metadata = { id: 10, path: WORKFLOWS[0] };
   assert.deepEqual(validateWorkflow(push(), metadata, WORKFLOWS[0]), metadata);
-  for (const changed of [{ ...metadata, id: 11 }, { ...metadata, path: WORKFLOWS[1] },
+  for (const changed of [{ ...metadata, id: 11 }, { ...metadata, path: '.github/workflows/other.yml' },
     { ...metadata, id: '../10' }]) {
     assert.throws(() => validateWorkflow(push(), changed, WORKFLOWS[0]));
   }
-  assert.throws(() => validateWorkflow(push({ path: WORKFLOWS[1] }), metadata, WORKFLOWS[0]));
+  assert.throws(() => validateWorkflow(push({ path: '.github/workflows/other.yml' }), metadata, WORKFLOWS[0]));
   assert.throws(() => validateWorkflow(push({ workflow_id: undefined }), metadata, WORKFLOWS[0]));
 });
 function fixture(options = {}) {
@@ -118,17 +118,12 @@ function fixture(options = {}) {
         return JSON.stringify(options.comparison ?? { status: 'ahead', merge_base_commit: { sha } });
       }
       if (endpoint.includes('/jobs?')) {
-        const ciJobs = [
-          { name: 'Node', run_id: 100, run_attempt: 2, head_sha: sha, status: 'completed', conclusion: 'success' },
-          { name: 'Bun', run_id: 100, run_attempt: 2, head_sha: sha, status: 'completed', conclusion: 'success' },
-          { name: 'Windows Node 22 and Bun 1.4.2', run_id: 100, run_attempt: 2, head_sha: sha, status: 'completed', conclusion: 'success' },
-          { name: 'Windows Node 26 and Bun 1.4.2', run_id: 100, run_attempt: 2, head_sha: sha, status: 'completed', conclusion: 'success' },
-        ];
+        const ciJobs = ['Node 24 (ubuntu-latest)', 'Node 24 (windows-latest)', 'Node 24 (macos-latest)', 'Bun']
+          .map(name => ({ name, run_id: 100, run_attempt: 2, head_sha: sha, status: 'completed', conclusion: 'success' }));
         return JSON.stringify(options.jobPages ?? [{ jobs: options.jobs ?? [stage(), ...ciJobs] }]);
       }
       if (endpoint.includes('/workflows/') && !endpoint.includes('/runs?')) {
-        workflow = endpoint.endsWith('/10') ? '.github/workflows/release-stage.yml' :
-          endpoint.endsWith('/windows-cli-startup.yml') ? WORKFLOWS[1] : WORKFLOWS[0];
+        workflow = endpoint.endsWith('/10') ? '.github/workflows/release-stage.yml' : WORKFLOWS[0];
         return JSON.stringify({ id: 10, path: workflow, ...options.metadata });
       }
       if (args.includes('--paginate')) {
@@ -138,7 +133,7 @@ function fixture(options = {}) {
     } };
   return { calls, emitted, deps };
 }
-test('preflight checks both workflows and public npm registry before emitting', async () => {
+test('preflight checks platform CI and public npm registry before emitting', async () => {
   const f = fixture();
   await main(['preflight', '1.2.3'], f.deps);
   assert.equal(f.emitted.length, 1);
@@ -209,7 +204,7 @@ test('CLI rejects forged workflow metadata and run workflow IDs', async () => {
     }
   }
   for (const options of [{ push: { workflow_id: 11 } }, { detail: push({ workflow_id: 11 }) },
-    { push: { path: WORKFLOWS[1] } }]) {
+    { push: { path: '.github/workflows/other.yml' } }]) {
     const f = fixture(options);
     await assert.rejects(main(['preflight', '1.2.3'], f.deps));
     assert.equal(f.emitted.length, 0);

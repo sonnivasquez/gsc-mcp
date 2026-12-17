@@ -3,38 +3,37 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
+import { REQUIRED } from './release-candidate.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 const SHARED_EXACT = new Set([
-  'web/src/lib/site.ts',
-  'web/public/install.sh',
+  'web/src/lib/package-info.ts',
   'package.json',
   'package-lock.json',
   'src/version.ts',
   'src/gsc/catalog.ts',
   'manifest.json',
-  'CHANGELOG.md',
-  'DESIGN.md',
-  '.impeccable/design.json',
-  'web/src/styles/tokens.css',
-  'web/scripts/sync-design-tokens.mjs',
   'scripts/ci-changed.mjs',
   'test/ci-changed.test.mjs',
 ]);
 
 const WORKFLOWS_PREFIX = '.github/workflows/';
 const WEB_PREFIX = 'web/';
-const MCP_PREFIXES = ['src/', 'test/', 'scripts/', 'skills/', 'docs/', 'fixtures/'];
+const MCP_PREFIXES = ['src/', 'test/', 'scripts/', 'skills/', 'fixtures/', 'dist/'];
 const MCP_ROOT_EXACT = new Set([
   'bun.lock',
   'tsconfig.json',
   'compatibility-manifest.json',
   '.mcpbignore',
-  'README.md',
-  'PRIVACY.md',
   'server.json',
 ]);
+
+// Also handle editorial paths excluded by ci.yml when they occur in mixed diffs.
+const EDITORIAL = new Set(['SECURITY.md', 'web/README.md']);
+export const PACKAGE_DOCS = Object.freeze(REQUIRED.filter(file => file.endsWith('.md') && !file.startsWith('skills/')));
+const WEB_ONLY = new Set(['DESIGN.md', '.impeccable/design.json']);
+const ALL = { mcp_changed: true, bun_changed: true, web_changed: true, contracts_only: false, package_docs: false };
 
 const HEX_SHA = /^[a-f0-9]{40}(?:[a-f0-9]{24})?$/;
 const ZERO_SHA = /^0+$/;
@@ -44,25 +43,40 @@ function isValidSha(value) {
 }
 
 export function classify(files) {
-  if (!Array.isArray(files) || files.length === 0) return { mcp_changed: true, web_changed: true };
+  if (!Array.isArray(files) || files.length === 0) return { ...ALL };
   let mcp = false;
+  let bun = false;
   let web = false;
+  let contracts = false;
+  let docs = false;
   for (const file of files) {
-    if (typeof file !== 'string' || file.length === 0) return { mcp_changed: true, web_changed: true };
-    if (SHARED_EXACT.has(file) || file.startsWith(WORKFLOWS_PREFIX)) {
-      mcp = true;
-      web = true;
-    } else if (file.startsWith(WEB_PREFIX)) {
+    if (typeof file !== 'string' || !file) return { ...ALL };
+    if (file === 'docs/tools.md') {
+      contracts = true;
+    } else if (file === 'web/src/data/releases.json' || file === 'CHANGELOG.md') {
+      contracts = web = true;
+    } else if (PACKAGE_DOCS.includes(file)) {
+      docs = true;
+    } else if (EDITORIAL.has(file) || (file.startsWith('docs/') && file.endsWith('.md'))) {
+      continue;
+    } else if (file === 'web/public/install.sh') {
+      mcp = web = true;
+    } else if (SHARED_EXACT.has(file) || file.startsWith(WORKFLOWS_PREFIX)) {
+      return { ...ALL };
+    } else if (file.startsWith(WEB_PREFIX) || WEB_ONLY.has(file)) {
       web = true;
     } else if (MCP_PREFIXES.some(prefix => file.startsWith(prefix)) || MCP_ROOT_EXACT.has(file)) {
-      mcp = true;
+      mcp = bun = true;
     } else {
-      mcp = true;
-      web = true;
+      return { ...ALL };
     }
   }
-  if (!mcp && !web) return { mcp_changed: true, web_changed: true };
-  return { mcp_changed: mcp, web_changed: web };
+  // The contracts step includes the document check. The Node suite covers both.
+  return {
+    mcp_changed: mcp, bun_changed: bun, web_changed: web,
+    contracts_only: contracts && !mcp,
+    package_docs: docs && !contracts && !mcp,
+  };
 }
 
 export function parseNameStatus(raw) {
@@ -143,7 +157,7 @@ function diffFilesForSpec(spec, exec = execGit) {
 
 export function writeOutputs(values, outputFile) {
   if (typeof outputFile !== 'string' || outputFile.length === 0) throw new Error('GITHUB_OUTPUT is required');
-  const lines = `mcp_changed=${values.mcp_changed ? 'true' : 'false'}\nweb_changed=${values.web_changed ? 'true' : 'false'}\n`;
+  const lines = Object.keys(ALL).map(key => `${key}=${values[key] ? 'true' : 'false'}\n`).join('');
   try {
     fs.appendFileSync(outputFile, lines);
   } catch {
@@ -158,7 +172,7 @@ export async function main(argv = [], deps = {}) {
   const emit = deps.emit ?? ((values) => writeOutputs(values, env.GITHUB_OUTPUT));
   const eventName = env.GITHUB_EVENT_NAME;
   const eventPath = env.GITHUB_EVENT_PATH;
-  let result = { mcp_changed: true, web_changed: true };
+  let result = { ...ALL };
   try {
     const data = readEvent(eventPath);
     const spec = describeEvent(eventName, data);
@@ -167,7 +181,7 @@ export async function main(argv = [], deps = {}) {
       result = classify(files);
     }
   } catch {
-    result = { mcp_changed: true, web_changed: true };
+    result = { ...ALL };
   }
   emit(result);
   return result;

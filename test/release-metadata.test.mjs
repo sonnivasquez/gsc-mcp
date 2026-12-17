@@ -18,20 +18,16 @@ test("release versions agree across package, lock, manifest, source and built CL
   assert.equal(lock.packages[""].version, pkg.version);
   assert.equal(lock.packages[""].name, pkg.name);
   assert.equal(read("src/version.ts").match(/CLI_VERSION = "([^"]+)"/)[1], pkg.version);
-  assert.equal(read("web/src/lib/site.ts").match(/PKG_VERSION = "([^"]+)"/)[1], pkg.version);
+  const website = read("web/src/lib/package-info.ts");
+  assert.equal(website.match(/PKG_NAME = "([^"]+)"/)[1], pkg.name);
+  assert.equal(website.match(/PKG_VERSION = "([^"]+)"/)[1], pkg.version);
+  assert.ok(read("web/scripts/generate-sitemap.mjs").includes('"web/src/lib/package-info.ts"'));
   assert.ok(read("CHANGELOG.md").includes(`## ${pkg.version}\n`));
 });
 
 test("Bun workspace metadata names the published package", () => {
   const workspace = read("bun.lock").split('"packages":')[0];
   assert.equal(workspace.match(/"name": "([^"]+)"/)[1], pkg.name);
-});
-
-test("npm includes the local documents linked from README and quickstarts", () => {
-  for (const path of ["PRIVACY.md", "ROADMAP.md", "docs/tools.md", "docs/quickstart.md", "docs/quickstart.es.md"]) {
-    assert.ok(pkg.files.includes(path), `missing packaged document: ${path}`);
-    assert.ok(read(path).length > 0);
-  }
 });
 
 test("website release notes cover every changelog version, newest first", () => {

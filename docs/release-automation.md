@@ -8,7 +8,7 @@ The release automation is intentionally bound to the original project. It will r
 
 Review these places together:
 
-- `package.json`, `package-lock.json`, `bun.lock`, `manifest.json` and `web/src/lib/site.ts` for package and version identity.
+- `package.json`, `package-lock.json`, `bun.lock`, `manifest.json` and `web/src/lib/package-info.ts` for package and version identity.
 - `scripts/release-candidate.mjs` for `NAME`, `REPOSITORY`, expected tarball names, npm URLs and repository validation.
 - `scripts/release-github.mjs` for repository identity, package validation and candidate filenames.
 - `scripts/release-oidc.mjs`, `scripts/release-check-auth.mjs` and `scripts/release-publish.mjs` for the trusted workflow, scoped registry endpoint and tarball name.
@@ -35,7 +35,7 @@ Configure the npm trusted publisher for the exact repository and `release-stage.
 
 The isolated authentication job requests a GitHub identity for `npm:registry.npmjs.org`. It exchanges that identity with npm for the scoped package, checks for a nonempty temporary credential and discards it in memory. It never runs npm or saves credentials as outputs. The exchange is package-specific and ignores the supplied version. A successful check proves authentication only. Registry write permission, provenance and publication still require a real authorized run.
 
-Both rehearsal and publication require the exact source commit to have passed push CI on `main` and the version to be unpublished. Each run builds one candidate, binds its hashes to the commit, run ID and attempt, then tests those bytes on Linux and Windows with Node 22 and 26 and Bun 1.4.2. Review the rehearsal before authorizing publication. A separate publication run builds and tests its own candidate.
+Both rehearsal and publication require the exact source commit to have passed push CI on `main` and the version to be unpublished. Each run builds one candidate, binds its hashes to the commit, run ID and attempt, then tests those bytes on Linux, Windows and macOS with Node 24 and Bun 1.4.2. A separate npm-only installation on Linux checks the supported Node 22 minimum. Review the rehearsal before authorizing publication. A separate publication run builds and tests its own candidate.
 
 Only the publishing job passes a masked GitHub identity to npm via `NPM_ID_TOKEN` for that process. npm exchanges it and signs provenance on public repositories. If authentication fails, check the publisher repository, workflow filename, environment and allowed actions before retrying.
 
@@ -49,7 +49,21 @@ If npm succeeded but finalization failed, inspect the registry and the failed ch
 
 ## CI and retries
 
-`scripts/ci-changed.mjs` routes MCP and web checks according to the changed paths. Unknown or unusable change information runs both groups. `README.md` and `PRIVACY.md` are package docs the site does not render, and `server.json` is registry metadata; those three run the MCP jobs only. The release preflight requires actual successful Node, Bun and Windows jobs for the relevant attempt, not just a successful workflow containing skipped jobs.
+The CI workflow uses the same path filters for pull requests and pushes to `main`. Editorial Markdown outside the package in `docs/`, the website README and `SECURITY.md` skip CI. Changes to the project README, privacy policy, roadmap or either quickstart run a file check in the Linux detector without installing dependencies. It checks that required documents are regular, nonempty files listed in `package.json`. The tool catalog (`docs/tools.md`) also runs documentation and version checks. A manual CI run checks everything.
+
+One Linux job classifies the complete diff, including both sides of renames. Unrecognized files or an unreadable diff select all checks.
+
+| Change | Checks |
+| --- | --- |
+| MCP source, build output, tests, scripts or skills | Node 24 on Linux, Windows and macOS, plus one full Bun suite on Linux |
+| Website or design inputs, including `web/src/lib/site.ts` | Web only |
+| Website installer | Node on all three systems and Web |
+| Changelog or website release data | Web and release metadata checks |
+| Shared package versions (including `web/src/lib/package-info.ts`), dependencies, catalog source or workflows | All checks |
+
+Mixed changes combine the applicable checks. The full Node suite already includes the documentation and metadata checks. Spanish locale reruns cover the localization tests only. Windows retains isolated CLI, APPDATA and MCP shutdown checks.
+
+The release preflight requires successful jobs for all three Node platforms and Bun from the exact `main` push and attempt. A skipped job, a web-only commit or a manual CI run cannot authorize a release. Include the version changes in the release commit.
 
 The release scripts handle three temporary failures within the same workflow attempt. Logs show each retry. The scheduled waits below exclude time spent on requests.
 
@@ -65,7 +79,7 @@ If installation still fails before publication, inspect the logs and confirm the
 
 ## Website deployment
 
-Website deployment is separate from npm publication. Adapt `web/wrangler.jsonc`, the domain/package references in `web/src/lib/site.ts`, public metadata and installer URLs for your fork. Use your own Cloudflare account and credentials.
+Website deployment is separate from npm publication. Adapt `web/wrangler.jsonc`, the domain in `web/src/lib/site.ts`, the package identity in `web/src/lib/package-info.ts`, public metadata and installer URLs for your fork. Use your own Cloudflare account and credentials.
 
 The release workflows do not deploy the website, make the repository public, or remove private Git history or older release assets.
 

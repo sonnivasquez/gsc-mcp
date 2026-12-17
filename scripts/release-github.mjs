@@ -6,7 +6,12 @@ import { execFileSync } from 'node:child_process';
 import { npmCommand } from './npm-command.mjs';
 
 export const REPOSITORY = 'sonnivasquez/gsc-mcp';
-export const WORKFLOWS = ['.github/workflows/ci.yml', '.github/workflows/windows-cli-startup.yml'];
+export const CI_REQUIRED_JOBS = {
+  '.github/workflows/ci.yml': [
+    'Node 24 (ubuntu-latest)', 'Node 24 (windows-latest)', 'Node 24 (macos-latest)', 'Bun',
+  ],
+};
+export const WORKFLOWS = Object.keys(CI_REQUIRED_JOBS);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 class ValidationError extends Error {}
 const check = (ok, message) => { if (!ok) throw new ValidationError(message); };
@@ -63,10 +68,6 @@ export function validateStageJobs(jobs, runId, attempt, { allowSkipped = false }
   check(stage.status === 'completed' && stage.conclusion === 'success', 'Stage job did not complete successfully');
   return stage;
 }
-export const CI_REQUIRED_JOBS = {
-  '.github/workflows/ci.yml': ['Node', 'Bun'],
-  '.github/workflows/windows-cli-startup.yml': ['Windows Node 22 and Bun 1.4.2', 'Windows Node 26 and Bun 1.4.2'],
-};
 export function validateCiJobs(jobs, runId, attempt, sha, workflow) {
   const id = numericId(runId);
   const runAttempt = numericId(attempt);

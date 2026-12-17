@@ -30,6 +30,7 @@ const SHELL = [
   "web/src/styles/docs.css",
   "web/src/styles/site-chrome.css",
   "web/src/lib/site.ts",
+  "web/src/lib/package-info.ts",
   "web/src/lib/utils.ts",
   "web/src/components/not-found.tsx",
   "web/src/components/site-footer.tsx",

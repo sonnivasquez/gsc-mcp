@@ -5,7 +5,7 @@ Use this checklist for a new release of your fork. It describes checks to perfor
 ## Before building
 
 - Choose your own npm package name and GitHub repository. Review the fork adaptation notes in [release automation](release-automation.md).
-- Update the version consistently in `package.json`, `package-lock.json`, `manifest.json`, `src/version.ts`, `web/src/lib/site.ts` and `CHANGELOG.md`.
+- Update the version consistently in `package.json`, `package-lock.json`, `manifest.json`, `src/version.ts`, `web/src/lib/package-info.ts` and `CHANGELOG.md`.
 - Add an English summary to `web/src/data/releases.json` for each new version in `CHANGELOG.md`. Put the newest entry first. Before deploying the website, check the UTC date against npm and confirm the GitHub release link exists.
 - Preserve [LICENSE](../LICENSE) and [NOTICE](../NOTICE), and review the package's `files` allowlist.
 - Check the public files, Git history and release assets for credentials, real property data, local diagnostics and private documentation. `.gitignore` only affects untracked files.
@@ -35,7 +35,7 @@ npm run build:node
 ## Candidate and publication
 
 - Check the sitemap against the final Git history on `main`. A squash merge on a later date can change page timestamps. Run `npm run sitemap:node` from `web/` with full history and review any changes to `web/public/sitemap.xml`.
-- Require successful CI for the exact release commit, including the actual Node, Bun and Windows jobs. A web-only correction can skip those jobs. Verify that they ran before starting the rehearsal.
+- Require successful CI for the exact release commit, including Node 24 on Linux, Windows and macOS and the Linux Bun job. A web-only correction can skip those jobs. Verify that they ran before starting the rehearsal.
 - Build and review the tarball. Install and test those same bytes before publishing.
 - Check the OIDC exchange on `main` with `check_auth=true` and `stage=false`. Confirm the publishing job was skipped.
 - Review the workflow rehearsal with both switches off before enabling publication.
