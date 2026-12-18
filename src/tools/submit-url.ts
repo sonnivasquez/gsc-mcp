@@ -34,10 +34,7 @@ function phrase(parts: readonly string[]): string {
   return parts.join("");
 }
 
-const SUCCESS_NOTE = phrase([
-  "Google has been notified. The Indexing API supports JobPosting ",
-  "and BroadcastEvent embedded in VideoObject. Indexing is not guaranteed.",
-]);
+const SUCCESS_NOTE = "Google received the URL notification.";
 
 const FAILURE_NOTE = phrase([
   "Submission failed. Ensure the Indexing ",
@@ -46,7 +43,7 @@ const FAILURE_NOTE = phrase([
   "owner access in Search Console.",
 ]);
 
-const QUOTA_LIMIT = 200;
+const MAX_BATCH_SIZE = 200;
 const PACE_AFTER = 10;
 const PACE_MS = 100;
 
@@ -122,13 +119,8 @@ export async function submitBatch(
   results: SubmitResult[];
   summary: { total: number; succeeded: number; failed: number; note: string };
 }> {
-  if (urls.length > QUOTA_LIMIT) {
-    throw new Error(phrase([
-      "Google's Indexing API has a daily quota ",
-      "of 200 requests. You provided ",
-      String(urls.length),
-      " URLs. Please reduce to 200 or fewer.",
-    ]));
+  if (urls.length > MAX_BATCH_SIZE) {
+    throw new Error(`Received ${urls.length} URLs. Submit up to ${MAX_BATCH_SIZE} per call.`);
   }
 
   const results: SubmitResult[] = [];
@@ -158,13 +150,7 @@ export async function submitBatch(
       total: urls.length,
       succeeded,
       failed: failedCount,
-      note: phrase([
-        "Daily quota is 200 URL notifications. ",
-        String(succeeded),
-        " submitted successfully, ",
-        String(failedCount),
-        " failed.",
-      ]),
+      note: `${succeeded} submitted successfully, ${failedCount} failed.`,
     },
   };
 }

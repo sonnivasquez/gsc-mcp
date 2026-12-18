@@ -43,17 +43,14 @@ const fs = __importStar(require("fs"));
 function phrase(parts) {
     return parts.join("");
 }
-const SUCCESS_NOTE = phrase([
-    "Google has been notified. The Indexing API supports JobPosting ",
-    "and BroadcastEvent embedded in VideoObject. Indexing is not guaranteed.",
-]);
+const SUCCESS_NOTE = "Google received the URL notification.";
 const FAILURE_NOTE = phrase([
     "Submission failed. Ensure the Indexing ",
     "API is enabled in your Google Cloud ",
     "project and the service account has ",
     "owner access in Search Console.",
 ]);
-const QUOTA_LIMIT = 200;
+const MAX_BATCH_SIZE = 200;
 const PACE_AFTER = 10;
 const PACE_MS = 100;
 function assertUrlAllowed(url) {
@@ -115,13 +112,8 @@ async function submitUrl(url, action = "URL_UPDATED", clientOverride) {
     }
 }
 async function submitBatch(urls, action = "URL_UPDATED", clientOverride) {
-    if (urls.length > QUOTA_LIMIT) {
-        throw new Error(phrase([
-            "Google's Indexing API has a daily quota ",
-            "of 200 requests. You provided ",
-            String(urls.length),
-            " URLs. Please reduce to 200 or fewer.",
-        ]));
+    if (urls.length > MAX_BATCH_SIZE) {
+        throw new Error(`Received ${urls.length} URLs. Submit up to ${MAX_BATCH_SIZE} per call.`);
     }
     const results = [];
     let client = clientOverride;
@@ -152,13 +144,7 @@ async function submitBatch(urls, action = "URL_UPDATED", clientOverride) {
             total: urls.length,
             succeeded,
             failed: failedCount,
-            note: phrase([
-                "Daily quota is 200 URL notifications. ",
-                String(succeeded),
-                " submitted successfully, ",
-                String(failedCount),
-                " failed.",
-            ]),
+            note: `${succeeded} submitted successfully, ${failedCount} failed.`,
         },
     };
 }

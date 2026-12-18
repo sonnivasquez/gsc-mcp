@@ -134,6 +134,11 @@ test("registered MCP tools preserve the 29-name snapshot and expose the extended
     assert.equal(messages.get(1).result.serverInfo.name, "gsc-mcp");
     assert.equal(currentToolList.length, 34);
     assert.deepEqual(messages.get(2).result.tools, currentToolList);
+    for (const name of ["gsc_submit_url", "gsc_submit_batch"]) {
+      const { description } = currentToolList.find(tool => tool.name === name);
+      assert.match(description, /write access/i);
+      assert.doesNotMatch(description, /JobPosting|BroadcastEvent|livestream/i);
+    }
     for (const old of toolList) {
       const current = currentToolList.find(t => t.name === old.name);
       assert.ok(current, old.name);
@@ -444,7 +449,7 @@ test("submitSitemap builds property candidates, default feeds, and failure hints
   );
 });
 
-test("submitUrl and submitBatch build Indexing API arguments and quota notes", async () => {
+test("submitUrl and submitBatch report notification outcomes and enforce the per-call limit", async () => {
   const calls = [];
   const client = {
     urlNotifications: {
@@ -458,10 +463,7 @@ test("submitUrl and submitBatch build Indexing API arguments and quota notes", a
   const one = await withEnv(WRITE, () => submitUrl("https://example.com/a", "URL_DELETED", client));
   assert.deepEqual(calls, [{ requestBody: { url: "https://example.com/a", type: "URL_DELETED" } }]);
   assert.equal(one.notifyTime, "2026-02-02T00:00:00Z");
-  assert.equal(
-    one.note,
-    "Google has been notified. The Indexing API supports JobPosting and BroadcastEvent embedded in VideoObject. Indexing is not guaranteed."
-  );
+  assert.equal(one.note, "Google received the URL notification.");
   const failed = await withEnv(WRITE, () =>
     submitUrl("https://example.com/b", "URL_UPDATED", {
       urlNotifications: {
@@ -480,7 +482,7 @@ test("submitUrl and submitBatch build Indexing API arguments and quota notes", a
     (err) => {
       assert.equal(
         err.message,
-        "Google's Indexing API has a daily quota of 200 requests. You provided 201 URLs. Please reduce to 200 or fewer."
+        "Received 201 URLs. Submit up to 200 per call."
       );
       return true;
     }
@@ -494,12 +496,13 @@ test("submitUrl and submitBatch build Indexing API arguments and quota notes", a
   );
   assert.ok(Date.now() - started < 500);
   assert.deepEqual(calls, [{ requestBody: { url: "https://example.com/ok", type: "URL_UPDATED" } }]);
+  assert.equal(batch.results[0].note, "Google received the URL notification.");
   assert.equal(batch.results[1].success, false);
   assert.match(batch.results[1].error, /PROPERTY_NOT_ALLOWED/);
   assert.equal(batch.summary.total, 2);
   assert.equal(batch.summary.succeeded, 1);
   assert.equal(batch.summary.failed, 1);
-  assert.equal(batch.summary.note, "Daily quota is 200 URL notifications. 1 submitted successfully, 1 failed.");
+  assert.equal(batch.summary.note, "1 submitted successfully, 1 failed.");
   setInstanceAllowlist(null);
 });
 
