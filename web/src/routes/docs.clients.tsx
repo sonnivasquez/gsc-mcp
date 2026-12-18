@@ -4,6 +4,10 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { pageHead } from "@/lib/site";
 
 export const Route = createFileRoute("/docs/clients")({
+  validateSearch: (search: Record<string, unknown>): { client?: string } => {
+    const match = CLIENTS.find(({ key }) => key === search.client);
+    return match ? { client: match.key } : {};
+  },
   head: () =>
     pageHead({
       path: "/docs/clients",
@@ -24,6 +28,12 @@ const CLIENTS = [
 ] as const;
 
 function ClientsPage() {
+  const { client = "desktop" } = Route.useSearch();
+  const navigate = Route.useNavigate();
+  function changeClient(key: string) {
+    void navigate({ search: { client: key }, resetScroll: false });
+  }
+
   return (
     <article>
       <h1 className="mt-0 font-display font-semibold tracking-[-0.02em] text-balance text-ink">
@@ -40,7 +50,13 @@ function ClientsPage() {
         Setup runs quietly by default; add <code className="font-mono text-sm text-ink">--verbose</code> or{" "}
         <code className="font-mono text-sm text-ink">--dry-run</code> for the full detail.
       </p>
-      <Tabs defaultValue="desktop" className="mt-4">
+      <div className="client-picker">
+        <label htmlFor="client-choice">MCP client</label>
+        <select id="client-choice" value={client} onChange={(event) => changeClient(event.target.value)}>
+          {CLIENTS.map(({ key, label }) => <option key={key} value={key}>{label}</option>)}
+        </select>
+      </div>
+      <Tabs value={client} onValueChange={changeClient} className="client-tabs mt-4">
         <TabsList aria-label="Choose an MCP client" className="flex h-auto flex-wrap">
           {CLIENTS.map((client) => (
             <TabsTrigger key={client.key} value={client.key}>

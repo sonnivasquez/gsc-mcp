@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { ArrowRight, Menu, X } from "lucide-react";
+import { Menu, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { BrandMark } from "@/components/brand-mark";
 import { GitHubIcon } from "@/components/github-icon";
@@ -92,10 +92,6 @@ export function SiteHeader() {
             >
               <GitHubIcon className="size-4" />
               GitHub
-            </a>
-            <a href="/docs" className="site-header-start font-semibold transition-colors" onClick={closeMenu}>
-              Get started
-              <ArrowRight aria-hidden="true" className="size-4" />
             </a>
           </div>
         </div>

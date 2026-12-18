@@ -3,18 +3,12 @@ import { ArrowUpRight } from "lucide-react";
 import { BrandMark } from "@/components/brand-mark";
 import {
   CHANGELOG_LINK,
-  DOC_NAV,
-  GUIDE_GROUPS,
+  groupedGuides,
   HOME_SECTIONS,
   LEGAL_LINKS,
   MAINTAINER,
   PKG_VERSION,
 } from "@/lib/site";
-
-const guideGroups = GUIDE_GROUPS.map((heading) => ({
-  heading,
-  links: DOC_NAV.filter((item) => item.footerGroup === heading),
-}));
 
 export function SiteFooter() {
   return (
@@ -55,7 +49,7 @@ export function SiteFooter() {
               </li>
             </ul>
           </div>
-          {guideGroups.map(({ heading, links }) => (
+          {groupedGuides.map(({ heading, links }) => (
             <div key={heading}>
               <h2>{heading}</h2>
               <ul>

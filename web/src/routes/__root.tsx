@@ -1,9 +1,10 @@
-import { HeadContent, Outlet, Scripts, createRootRoute } from "@tanstack/react-router";
+import { HeadContent, Outlet, Scripts, useLocation, createRootRoute } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import archivoLatin from "@fontsource-variable/archivo/files/archivo-latin-wght-normal.woff2?url";
 import jbMonoLatin from "@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2?url";
 import { NotFoundPage, RouteErrorPage } from "@/components/not-found";
 import { SiteFooter } from "@/components/site-footer";
+import { DOC_NAV } from "@/lib/site";
 import { SiteHeader } from "@/components/site-header";
 import "@/styles.css";
 
@@ -32,9 +33,11 @@ export const Route = createRootRoute({
 });
 
 function RootComponent() {
+  const path = useLocation({ select: (location) => location.pathname.replace(/\/+$/, "") });
+  const isGuide = DOC_NAV.some((guide) => guide.to === path);
   return (
     <RootDocument>
-      <a href="#main-content" className="skip-link">
+      <a href={isGuide ? "#docs-article" : "#main-content"} className="skip-link">
         Skip to content
       </a>
       <div className="flex min-h-screen flex-col">

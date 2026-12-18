@@ -1,15 +1,15 @@
 import { INSTALL_PROMPT } from "@/lib/install-prompt";
 import { AgentInstall } from "@/components/agent-install";
 import { Link, createFileRoute } from "@tanstack/react-router";
-import { ArrowRight, BookOpen, ChartNoAxesColumnIncreasing, Eye, FileSearch, FileText, Lock, Map, Pause, Play, Server, ShieldCheck, Terminal } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { ArrowRight, Eye, Lock, Server, ShieldCheck, Terminal } from "lucide-react";
+import { useState } from "react";
 import { BrandMark } from "@/components/brand-mark";
 import { ClientLogo } from "@/components/client-logo";
 import { CopyButton } from "@/components/copy-button";
 import { GitHubIcon } from "@/components/github-icon";
 import { HomeFaq } from "@/components/home-faq";
 import { QuestionLibrary } from "@/components/home-questions";
-import { HomeUseCases } from "@/components/home-use-cases";
+import { FeaturedExample } from "@/components/home-use-cases";
 import { InstallWorkbench } from "@/components/install-workbench";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -38,14 +38,9 @@ export const Route = createFileRoute("/")({
 
 const HERO_RUNTIMES: readonly Runtime[] = ["node", "bun"];
 const HERO_RUNTIME_LABEL = { bun: "bun", node: "npm" } as const;
-// One brand entry for Claude; the client guide still covers Desktop and Code.
 const NAMED_CLIENTS = CLIENTS.filter(
-  (client) => client.kind !== "generic" && client.kind !== "print" && client.kind !== "code",
-).map((client) => ({
-  ...client,
-  label: client.kind === "desktop" ? "Claude" : client.label,
-  setupLabel: client.kind === "desktop" ? "Claude Desktop and Claude Code setup" : `${client.label} setup`,
-}));
+  (client) => client.kind !== "generic" && client.kind !== "print",
+);
 
 function HeroSetup() {
   const [runtime, setRuntime] = useState<Runtime | "agent" | "curl">("curl");
@@ -84,106 +79,18 @@ function HeroSetup() {
     </div>
   );
 }
-const HERO_AGENTS = ["Codex.", "Claude.", "Cursor.", "AI Agent."] as const;
-
-function HeroHeading() {
-  const [userPaused, setUserPaused] = useState(false);
-  const [reducedMotion, setReducedMotion] = useState(false);
-  const [autoPaused, setAutoPaused] = useState(false);
-  const rotatorRef = useRef<HTMLSpanElement | null>(null);
-
-  useEffect(() => {
-    const element = rotatorRef.current;
-    if (!element) return;
-    const preference = window.matchMedia("(prefers-reduced-motion: reduce)");
-    let visible = true;
-    let hidden = document.hidden;
-    setReducedMotion(preference.matches);
-    setAutoPaused(!visible || hidden);
-    const observer = "IntersectionObserver" in window
-      ? new IntersectionObserver(
-          (entries) => {
-            visible = entries.some((entry) => entry.isIntersecting);
-            setAutoPaused(!visible || hidden);
-          },
-          { threshold: 0 },
-        )
-      : null;
-    const onVisibilityChange = () => {
-      hidden = document.hidden;
-      setAutoPaused(!visible || hidden);
-    };
-    const onPreferenceChange = () => {
-      setReducedMotion(preference.matches);
-    };
-    preference.addEventListener("change", onPreferenceChange);
-    document.addEventListener("visibilitychange", onVisibilityChange);
-    if (observer) observer.observe(element);
-    return () => {
-      observer?.disconnect();
-      preference.removeEventListener("change", onPreferenceChange);
-      document.removeEventListener("visibilitychange", onVisibilityChange);
-    };
-  }, []);
-
-  const rotatorClass = `home-agent-rotator${userPaused ? " home-agent-rotator--pinned" : ""}${autoPaused && !userPaused ? " home-agent-rotator--suspended" : ""}`;
-
-  return (
-    <>
-      <h1 id="hero-heading">
-        <span className="sr-only">Google Search Console MCP, inside your AI agent.</span>
-        <span aria-hidden="true" className="home-hero-title">
-          Google Search Console MCP
-          <br />
-          inside your{" "}
-          <span ref={rotatorRef} className={rotatorClass}>
-            {HERO_AGENTS.map((agent) => (
-              <span key={agent} className="home-agent-word">
-                {agent}
-              </span>
-            ))}
-          </span>
-        </span>
-      </h1>
-      <button
-        type="button"
-        className="home-rotator-toggle"
-        disabled={reducedMotion}
-        aria-label={userPaused ? "Resume animation" : "Pause animation"}
-        title={reducedMotion ? "Animation is already off because your system prefers reduced motion." : userPaused ? "Resume animation" : "Pause animation"}
-        aria-describedby={reducedMotion ? "hero-rotator-status" : undefined}
-        onClick={() => setUserPaused((paused) => !paused)}
-      >
-        {userPaused ? <Play aria-hidden="true" className="size-4" /> : <Pause aria-hidden="true" className="size-4" />}
-      </button>
-      {reducedMotion ? (
-        <span id="hero-rotator-status" className="sr-only">
-          Animation is off because your system prefers reduced motion.
-        </span>
-      ) : null}
-    </>
-  );
-}
-
-const TOOL_GROUPS = [
-  { name: "Performance", icon: ChartNoAxesColumnIncreasing, description: "Compare clicks, impressions and CTR to understand what changed." },
-  { name: "Search opportunities", icon: FileText, description: "Find searches and pages with room to grow." },
-  { name: "URL indexing", icon: FileSearch, description: "Check whether a page is indexed and investigate issues." },
-  { name: "Sitemaps", icon: Map, description: "Review your submitted sitemaps and spot errors or warnings." },
-];
 
 function HomePage() {
-  const [question, setQuestion] = useState("traffic");
+  const [question, setQuestion] = useState("indexing");
   return (
     <div data-home-theme>
       <section className="home-hero home-container" aria-labelledby="hero-heading">
         <div className="home-hero-content">
-          <HeroHeading />
-          <p className="home-hero-description">Connect your assistant to a local Google Search Console MCP.<br className="hidden sm:block" /> Analyze performance, explore queries, and inspect URLs.</p>
+          <h1 id="hero-heading">Google Search Console <br />for your <span>MCP client</span></h1>
+          <p className="home-hero-description">Compare clicks, find queries with low CTR and check if Google indexed a URL. The MCP server runs on your machine.</p>
           <HeroSetup />
           <div className="home-hero-actions">
             <Button asChild size="lg" className="home-primary h-auto max-w-full min-h-11 py-2 text-center leading-snug whitespace-normal"><Link to="/docs">Read the setup guide<ArrowRight aria-hidden="true" /></Link></Button>
-            <Button asChild size="lg" variant="secondary" className="home-secondary h-auto max-w-full min-h-11 py-2 text-center leading-snug whitespace-normal"><a href="#use-cases"><BookOpen aria-hidden="true" />Explore use cases</a></Button>
           </div>
           <ul className="home-product-facts">
             <li><ShieldCheck aria-hidden="true" />{CANONICAL_TOOLS.length} tools</li>
@@ -192,26 +99,27 @@ function HomePage() {
             <li><Eye aria-hidden="true" />Provider-visible results</li>
           </ul>
         </div>
+        <FeaturedExample />
         <div className="home-clients">
-          <p>Works with the tools you already use</p>
+          <p>Choose your client for setup instructions</p>
           <ul>
             {NAMED_CLIENTS.map((client) => (
               <li key={client.kind}>
-                <Link to="/docs/clients" aria-label={client.setupLabel} className="home-client-link">
+                <Link to="/docs/clients" search={{ client: client.kind }} hash="connect" className="home-client-link">
                   <ClientLogo kind={client.kind} />
                   <span>{client.label}</span>
                 </Link>
               </li>
             ))}
             <li>
-              <a href="https://opencode.ai/docs/mcp-servers/#local" target="_blank" rel="noreferrer" aria-label="OpenCode local MCP setup, external guide" className="home-client-link">
+              <Link to="/docs/clients" search={{ client: "opencode" }} hash="connect" className="home-client-link">
                 <ClientLogo kind="opencode" /><span>OpenCode</span>
-              </a>
+              </Link>
             </li>
             <li className="home-client-other">
-              <Link to="/docs/clients" className="home-client-link">
+              <Link to="/docs/clients" hash="other-clients" className="home-client-link">
                 <span className="home-client-more" aria-hidden="true">···</span>
-                <span>Other MCP clients</span>
+                <span>Other clients</span>
                 <ArrowRight aria-hidden="true" className="home-client-arrow" />
               </Link>
             </li>
@@ -219,36 +127,28 @@ function HomePage() {
         </div>
       </section>
 
-      <HomeUseCases onSelectQuestion={setQuestion} />
+      <section id="use-cases" className="home-container home-question-section" aria-label="Search Console use cases">
+        <QuestionLibrary value={question} onValueChange={setQuestion} />
+      </section>
 
       <section id="tools" aria-labelledby="tools-heading" className="home-container home-tools">
         <div className="home-tools-heading home-section-heading">
-          <div><p className="home-section-label">Tools</p><h2 id="tools-heading">Your Google Search Console MCP toolkit.</h2><p>Four ways to put your Search Console data to work.</p></div>
-          <Link to="/docs/tools" className="home-text-link">Explore all tools<ArrowRight aria-hidden="true" className="size-4" /></Link>
-        </div>
-        <div className="home-tool-grid">
-          {TOOL_GROUPS.map((group) => (
-            <div key={group.name} className="home-tool-group">
-              <h3><span><group.icon aria-hidden="true" /></span>{group.name}</h3>
-              <p>{group.description}</p>
-            </div>
-          ))}
-        </div>
-        <div className="home-tool-group mt-4 flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
-          <div className="min-w-0 flex-1 basis-80">
-            <h3>Google AI traffic and verified profiles in 1.3.0</h3>
-            <p>See which pages earn clicks from Google’s AI features and track how often your verified YouTube, Instagram, TikTok or X profile appears on Google.</p>
+          <div>
+            <h2 id="tools-heading">MCP tools and guides</h2>
+            <p>Find a tool by task, check its access requirements or follow a worked example.</p>
           </div>
-          <Link to="/docs/analytics" className="home-text-link">
-            Try the reports<ArrowRight aria-hidden="true" />
-          </Link>
+          <Link to="/docs/tools" className="home-text-link">Explore all {CANONICAL_TOOLS.length} tools<ArrowRight aria-hidden="true" /></Link>
         </div>
+        <nav className="home-guide-links" aria-label="Workflow guides">
+          <Link to="/docs/analytics" className="home-text-link">Google AI traffic and verified profiles</Link>
+          <Link to="/docs/audits" className="home-text-link">Page and indexing audits</Link>
+          <Link to="/docs/history" className="home-text-link">Change history</Link>
+          <Link to="/docs/credentials" hash="scopes" className="home-text-link">Read and write permissions</Link>
+        </nav>
       </section>
 
-      <section className="home-container home-question-section" aria-label="Copy an example question"><QuestionLibrary value={question} onValueChange={setQuestion} /></section>
-
       <section aria-labelledby="workflow-heading" className="home-container home-workflow">
-        <div className="home-section-heading"><p className="home-section-label">Local by design</p><h2 id="workflow-heading">Your machine. Your credentials. Your choice.</h2><p>This MCP for Google Search Console runs locally, with permissions you control.</p></div>
+        <div className="home-section-heading"><h2 id="workflow-heading">Where credentials and results go</h2></div>
         <div className="home-trust-grid">
           <div><Lock aria-hidden="true" /><h3>Credentials stay local</h3><p>Tokens stay in <code>{TOKEN_DIR}</code> on your machine. This website never runs your queries or collects credentials.</p></div>
           <div><ShieldCheck aria-hidden="true" /><h3>Start with read-only</h3><p>Quick Connect is read-only. Write operations require explicit full access and your own OAuth client or service account.</p></div>

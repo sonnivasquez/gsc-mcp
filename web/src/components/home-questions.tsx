@@ -1,10 +1,10 @@
-import { Check, CircleUserRound } from "lucide-react";
+import { CircleUserRound } from "lucide-react";
 import { ClientLogo } from "@/components/client-logo";
 import { ConversationStream } from "@/components/conversation-stream";
 import { HOME_EXAMPLES } from "@/components/home-example-data";
 import { CopyButton } from "@/components/copy-button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { TableScrollHint } from "@/components/table-scroll-hint";
+import { ExampleResult } from "@/components/home-use-cases";
 import { useConversationMotion } from "@/components/use-conversation-motion";
 import { EXAMPLE_DOMAIN_PROPERTY, EXAMPLE_URL_PROPERTY } from "@/lib/site";
 
@@ -28,8 +28,8 @@ export interface HomeJob {
 export const HOME_JOBS = [
   {
     id: "traffic",
-    tab: "Traffic drops",
-    question: "Did my traffic really drop — or just move?",
+    tab: "Traffic",
+    question: "How did clicks and impressions change over the last 28 days?",
     prompt: `For ${EXAMPLE_DOMAIN_PROPERTY}, compare clicks and impressions for the last 28 days against the previous 28 days, split by page and query. Show totals, the timeline, and the coverage each answer is based on. If a confirmed Google update overlaps the window, note it as timing only, never as the cause. Replace the example property with your exact Search Console property.`,
     inspects:
       "Period and segment comparisons of clicks and impressions, plus which confirmed Google updates overlap the window.",
@@ -101,8 +101,8 @@ export function QuestionLibrary({
   return (
     <div id={id} className="scroll-mt-20 home-demo-layout">
       <div className="home-demo-intro">
-        <h2>See a question become evidence.</h2>
-        <p>Choose a question and explore a sample answer from your agent.</p>
+        <h2>What can you ask Search Console?</h2>
+        <p>Choose a task to see the result and copy a prompt for your own property.</p>
         <p className="home-demo-note">Illustrative data for example.com. This demo makes no Google or AI calls.</p>
       </div>
       <Tabs value={job.id} onValueChange={onValueChange} className="home-demo home-underline-tabs">
@@ -112,32 +112,36 @@ export function QuestionLibrary({
           </TabsList>
           <span className="home-demo-sample">Sample conversation</span>
         </div>
-        <TabsContent value={job.id} className="home-demo-panel">
-        <div ref={motion.ref} className="home-demo-thread" data-chat-phase={motion.phase}>
-          <div className="home-demo-user">
-            <span className="home-demo-speaker"><CircleUserRound aria-hidden="true" />You</span>
-            <p data-chat-step="prompt">{job.question}</p>
-          </div>
-          <div className="home-demo-answer" aria-live="polite" aria-atomic="true">
-              <span className="home-demo-speaker"><ClientLogo kind={example.clientKind} />{example.client}<span className="home-example-label">Sample answer</span></span>
-              <p className="home-demo-answer-intro"><ConversationStream text={example.answer} characters={motion.characters} streaming={motion.phase === "streaming"} /></p>
-              <div className="home-tool-call" data-chat-step="tool"><span className="home-tool-check"><Check aria-hidden="true" className="size-3" /></span><code>{example.tool}</code><span className="home-example-label">Example tool result</span></div>
-              <div className={`home-table-scroll ${example.columns.length === 2 ? "home-table-fields" : ""}`} tabIndex={0} role="region" aria-label="Sample answer data, scrollable table">
-                <table>
-                  <caption className="sr-only">Illustrative {example.label.toLowerCase()} data for example.com, not a live query.</caption>
-                  <thead><tr>{example.columns.map((column) => <th key={column} scope="col">{column}</th>)}</tr></thead>
-                  <tbody>{example.rows.map((row) => <tr key={row[0]} data-chat-step="row">{row.map((cell, index) => index === 0 ? <th key={index} scope="row">{cell}</th> : <td key={index} className={cell.startsWith("+") ? "home-positive" : undefined}>{cell}</td>)}</tr>)}</tbody>
-                </table>
-              </div>
-              <TableScrollHint />
-              <p className="home-demo-evidence">{job.evidence}</p>
-          </div>
-        </div>
-        <div className="home-demo-footer">
-          <p>Paste this question into your agent, then replace the example property with yours.</p>
-          <CopyButton text={job.prompt ?? ""} label="Copy question for your agent" />
-        </div>
-        </TabsContent>
+        {HOME_EXAMPLES.map((entry) => (
+          <TabsContent key={entry.id} value={entry.id} className="home-demo-panel">
+            {entry.id === job.id && (
+              <>
+                <div ref={motion.ref} className="home-demo-thread" data-chat-phase={motion.phase}>
+                  <div className="home-demo-user">
+                    <span className="home-demo-speaker"><CircleUserRound aria-hidden="true" />You</span>
+                    <p data-chat-step="prompt">{job.question}</p>
+                  </div>
+                  <div className="home-demo-answer" aria-live="polite" aria-atomic="true">
+                    <span className="home-demo-speaker">
+                      <ClientLogo kind={example.clientKind} />{example.client}
+                      <span className="home-example-label">Sample answer</span>
+                    </span>
+                    <p className="home-demo-answer-intro">
+                      <ConversationStream text={example.answer} characters={motion.characters}
+                        streaming={motion.phase === "streaming"} />
+                    </p>
+                    <ExampleResult example={example} />
+                    <p className="home-demo-evidence">{job.evidence}</p>
+                  </div>
+                </div>
+                <div className="home-demo-footer">
+                  <p>Replace example.com with your property before running the prompt.</p>
+                  <CopyButton text={job.prompt} label="Copy question for your agent" />
+                </div>
+              </>
+            )}
+          </TabsContent>
+        ))}
       </Tabs>
     </div>
   );

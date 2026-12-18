@@ -31,7 +31,7 @@ function CommandsPage() {
         copyLabel="Copy common commands"
       />
 
-      <H2 id="setup">Connect Google and a client</H2>
+      <H2 id="setup"><code>gsc setup</code> — Connect Google and a client</H2>
       <CmdBlock
         title="Example: connect Cursor with read-only Quick Connect"
         command="gsc setup --client cursor --auth shared --access readonly"
@@ -109,7 +109,7 @@ function CommandsPage() {
       <H2 id="analytics">Analytics dimensions</H2>
       <p className="mt-3 text-base leading-relaxed text-ink-soft">See <a href="/docs/analytics" className="text-cobalt-deep underline">analytics and timelines</a> for brand classification, country and device lists, web multimodal reports, hourly data, and search appearances.</p>
 
-      <H2 id="doctor">Diagnose the installation</H2>
+      <H2 id="doctor"><code>gsc doctor</code> — Diagnose the installation</H2>
       <CmdBlock
         title="Run local or online checks"
         command={`gsc doctor\ngsc doctor --online`}
@@ -126,7 +126,7 @@ function CommandsPage() {
         copyLabel="Copy update check command"
       />
 
-      <H2 id="auth">Manage Google sign-in</H2>
+      <H2 id="auth"><code>gsc auth</code> — Manage Google sign-in</H2>
       <CmdBlock
         title="Check the current session locally and with Google"
         command={`gsc auth status\ngsc auth status --online`}

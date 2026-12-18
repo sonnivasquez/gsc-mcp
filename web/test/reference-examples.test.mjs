@@ -114,3 +114,21 @@ test('sitemap example dates follow the commits that changed them across a merge'
     assert.ok(sitemap.includes(`<loc>https://gscmcp.dev/docs/${page}</loc>\n    <lastmod>${date}</lastmod>`), page);
   }
 });
+
+test('each guide index follows its article headings exactly once in reading order', async () => {
+  const read = path => readFile(new URL(path, import.meta.url), 'utf8');
+  const layout = await read('../src/components/docs-layout.tsx');
+  const navigation = await read('../src/lib/site.ts');
+  const guides = [...navigation.matchAll(/to: "(\/docs[^"]*)"/g)].map(match => match[1]);
+  assert.ok(guides.includes('/docs') && guides.includes('/docs/commands'));
+  for (const path of guides) {
+    const slug = path.split('/')[2] || 'index';
+    const article = await read(`../src/routes/docs.${slug}.tsx`);
+    const index = layout.split(`"${path}": [`)[1]?.split(']')[0];
+    assert.ok(index, `Missing section list for ${path}`);
+    const headings = [...article.matchAll(/<H2\s+id="([^"]+)"/g)].map(match => match[1]);
+    const links = [...index.matchAll(/id: "([^"]+)"/g)].map(match => match[1]);
+    assert.equal(new Set(headings).size, headings.length, path);
+    assert.deepEqual(links, headings, path);
+  }
+});

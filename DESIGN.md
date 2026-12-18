@@ -204,7 +204,7 @@ Archivo carries explanation, headings and navigation. JetBrains Mono marks comma
 Runtime palette values live in `web/src/styles/tokens.css`; this document describes their roles and usage. The shared palette pairs a midnight canvas and ice text with a restrained cyan signal. Ice is the action surface; cyan identifies links, selected steps and active states.
 
 ### Primary
-- **Cyan Signal** (`cobalt`): links, active tabs and steps, product marks, and the hero's changing agent name. The brighter cyan role is reserved for text on dark surfaces; the tinted role marks supporting surfaces. Text selections use the cyan signal with `ink-on-cobalt` text.
+- **Cyan Signal** (`cobalt`): links, active tabs and steps, product marks, and the static hero title. The brighter cyan role is reserved for text on dark surfaces; the tinted role marks supporting surfaces. Text selections use the cyan signal with `ink-on-cobalt` text.
 - **Ice Action** (`action-surface`, `action-ink`, `action-hover`): the primary action treatment uses a pale surface with dark text, then shifts to its hover ice tone.
 - **Ink on Cyan** (`ink-on-cobalt`): dark text on cyan selections and the home skip-link focus state.
 
@@ -237,7 +237,7 @@ Homepage aliases in the `home-*` namespace carry the remaining resting states at
 
 The root uses `100%`: 1rem is 16px at browser defaults and respects user font preferences. Sizes live in `web/src/styles/tokens.css`; use those roles rather than component-specific sizes.
 
-- **Display:** responsive 2.25–4rem, weight 600, homepage hero only.
+- **Display:** weight 600, with a split hero scale of 2–3.25rem and a stacked scale of 1.75–2.75rem.
 - **Page title:** responsive 1.75–2rem, weight 600, internal H1.
 - **Section heading:** 1.5rem, weight 600, H2.
 - **Subheading:** 1.25rem, weight 600, H3 and card titles.
@@ -250,11 +250,11 @@ Use line-height 1.2 for headings, 1.6 for prose/code and 1.4 for labels. Use wei
 
 ## Layout
 
-The homepage uses a centered 1120px content container, a 4px-based spacing rhythm and generous separation between use cases. Section padding uses `--home-section-pad` (64px desktop, 40px below 768px); use-case groups use `--home-case-gap` (96px desktop, 72px below 768px), while each case keeps a 20px text/evidence gap on mobile. Keep copy and its evidence together as one task.
+The homepage uses a centered 1120px container. Pair a static title and local installer with the illustrative comparison. Stack them below 1024px. Each client link opens the matching setup command. Keep all six tasks in one selector with a copyable prompt, evidence and limitations.
 
-Internal documentation uses a centered shell capped at 86rem. At wide widths, the guide rail and page index flank a readable article capped at 52.5rem, with 13.75rem and 12.5rem side columns. Below 1280px, the side rails become native mobile disclosures above the article. The collapse decision reads full-viewport inline size in rem through the scoped `docs-page` container (79.99rem), so enlarged root fonts reach the disclosure layout while the normal breakpoints stay exact. The two critical Latin variable fonts preload from the root head with hash-imported URLs, anonymous cross-origin, and high priority, matching the same faces the CSS already serves. Keep the article at full available width within the shell and retain the existing narrow-screen gutters.
+Internal documentation uses an 86rem shell. At 80rem and wider, two sticky rails (13.75rem and 12.5rem) flank an article capped at 52.5rem, with prose limited to 74ch. From 60rem to 80rem keep the guide rail and collapse the local index above the article. Below 60rem use a single sticky row of disclosures. Guides with fewer than four sections omit the index. Use the docs-page container so larger type triggers the compact layout. Preload the two critical Latin variable fonts from the root head with hash-imported URLs, anonymous cross-origin and high priority.
 
-Homepage tools move from four columns to two, then one below 480px. Use-case evidence stacks below 768px. Documentation keeps its article measure and swaps its side navigation to the disclosures described above. Breakpoints in the sidecar reflect the current layout rules; adjust component content for available width rather than device categories.
+Below 46rem of article space, stack catalog cells into readable rows and use the native client selector. Keep tool names and commands selectable and give long values room to wrap.
 
 ## Elevation & Depth
 
@@ -266,7 +266,7 @@ The system is flat at rest. Surface tone, thin borders, spacing and typography e
 
 Use the small, medium and large radius tokens for controls, disclosures and evidence surfaces. The signature form is rectangular with gently softened corners. The homepage demo keeps its local larger radius; prompt bubbles, pills and circular status or step markers remain local shapes with their current meaning.
 
-Borders are quiet and consistent. Underline navigation and tabs; use a rail border for guide navigation and small filled surfaces for disclosures. Avoid enclosing every section in a card.
+Borders are quiet and consistent. Underline navigation and tabs; use a rail border for the section index and a filled surface for the selected guide. Avoid enclosing every section in a card.
 
 ## Components
 
@@ -278,13 +278,12 @@ Borders are quiet and consistent. Underline navigation and tabs; use a rail bord
 - **Recovery wrapping:** docs 404 recovery actions wrap their full labels within the container at automatic height with a 44px minimum.
 - **Hero CTA wrapping:** the homepage hero actions reuse the recovery-wrapping treatment so full labels wrap without clipping at 200% root text, keeping the 44px minimum and the normal single-line layout.
 - **Workbench wrapping:** the install-workbench note and panel headers give flexible text `min-width: 0` with anywhere wrapping and let header rows flex-wrap, so full pinned metadata and the Copy control stay inside the rounded panels under text enlargement; wide layouts keep the single row.
-- **Rotator pause:** the hero's agent-name rotator (four words, 12s cycle, inline-grid reservation) ships an in-page `home-rotator-toggle` action outside the `h1` (44px minimum, `Pause animation` / `Resume animation`, no `aria-pressed`). Pausing pins the fully legible canonical word `Codex.`; the accessible `h1` name stays stable with an `aria-hidden` visual. The loop suspends offscreen or when the document is hidden and resumes on return; the manual choice survives focus, hover, and offscreen transitions. `prefers-reduced-motion` is independent: the control disables with an explanation, CSS keeps the static first word (SSR-safe), and preference changes never overwrite the manual choice.
 
 ### Navigation
-- **Header:** every route uses the homepage container, brand, Use cases and Tools anchors, Docs, Changelog, GitHub and the ice Get started action linking to `/docs`. Hover and current-page feedback use a cyan underline. Below 44rem of usable row width, the same links appear in a scrollable menu with Privacy and Terms. Escape returns focus to the toggle.
-- **Guide rail:** muted guide titles and blurbs sit beside a thin rail. The current guide uses primary text and a cyan rail marker.
-- **Page index:** text links stay unboxed and underline on hover or focus. On narrow screens, guide and section links use native disclosures with keyboard behavior intact.
-- **Footer:** pair the brand, package version and maintainer with Product, Get started, Workflows and Reference. Each guide in `DOC_NAV` declares its footer group independently of guide reading order. Use exact active matching so Installation never reads current on child guides. Four columns become two or one as space decreases or text grows. A divider separates copyright, license, Privacy and Terms from the main groups. Keep 44px link targets with visible focus.
+- **Header:** every route uses the homepage container, brand, Use cases and Tools anchors, Docs, Changelog and GitHub. Hover and current-page feedback use a cyan underline. Below 44rem of usable row width, the same links appear in a scrollable menu with Privacy and Terms. Escape returns focus to the toggle.
+- **Guide rail:** group concise titles in the same order as the footer and previous/next links. Mark the current page with heavier type on a tinted surface.
+- **Page index:** mark the section in view with a cyan line, heavier type and aria-current="location". Keep the index before the article in keyboard order and provide skip links.
+- **Footer:** pair the brand, package version and maintainer with Product, Get started, Workflows and Reference. Each guide in `DOC_NAV` declares its navigation group. Use exact active matching so Installation never reads current on child guides. Four columns become two or one as space decreases or text grows. A divider separates copyright, license, Privacy and Terms from the main groups. Keep 44px link targets with visible focus.
 
 ### Tabs and step navigation
 Guide runtime tabs and homepage use-case tabs use an underline to signal selection. The detailed homepage install workbench keeps its filled ice active state. Guide stage links connect numbered steps with a subtle rule and keep their text labels visible at every width.
@@ -307,7 +306,6 @@ Homepage conversation examples use the raised midnight surface, a prompt bubble 
 - **Do** preserve underlines for text-link state, visible focus, 44px copy targets and native keyboard behavior.
 - **Do** label examples as illustrative and retain complete content when reduced motion is enabled.
 - **Do** group each homepage use case with its evidence and let wide data scroll.
-- **Do** keep the hero rotator pausable in-page with a pinned legible word, and keep reduced-motion static without erasing the manual pause/resume choice.
 - **Do** label the `/docs/commands` `--help` block as an abridged summary and keep the installed `gsc-mcp --help` as the authoritative text.
 - **Do** use the `bright` token utilities (`text-bright`, `bg-bright/10`, `decoration-bright`) for white on dark panels — never raw `white` — and `ink-on-cobalt` for text on the cobalt signal.
 - **Do** keep standalone targets (client brand links, docs heading anchors, the focused skip link) at a 44px minimum without enlarging inline prose links.
@@ -319,4 +317,3 @@ Homepage conversation examples use the raised midnight surface, a prompt bubble 
 - **Don't** put an exterior card around the homepage FAQ or split an explanation from its evidence.
 - **Don't** make status depend on color alone, shrink table data to force a fit, or hide full answers for motion effects.
 - **Don't** change factual claims, publication status, privacy boundaries or permissions as a visual effect.
-- **Don't** freeze the hero rotator mid-fade on user pause; pin the canonical word instead.

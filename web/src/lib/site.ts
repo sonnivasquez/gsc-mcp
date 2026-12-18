@@ -164,7 +164,6 @@ export interface DocNavItem {
   footerGroup: (typeof GUIDE_GROUPS)[number];
   to: string;
   label: string;
-  blurb: string;
 }
 
 export const DOC_NAV: readonly DocNavItem[] = [
@@ -172,60 +171,55 @@ export const DOC_NAV: readonly DocNavItem[] = [
     to: "/docs",
     footerGroup: "Get started",
     label: "Installation",
-    blurb: "Prerequisites, the one setup command, and verification",
   },
   {
     to: "/docs/credentials",
     footerGroup: "Get started",
     label: "Credentials",
-    blurb: "Quick Connect, Desktop OAuth, and service accounts",
   },
   {
     to: "/docs/clients",
     footerGroup: "Get started",
     label: "Clients",
-    blurb: "Connect Claude Desktop, Code, Cursor, Codex, or generic",
   },
   {
     to: "/docs/commands",
     footerGroup: "Reference",
     label: "Commands",
-    blurb: "setup, serve, doctor, auth, and config reference",
   },
   {
     to: "/docs/tools",
     footerGroup: "Reference",
     label: "MCP tools",
-    blurb: "Complete tool catalog and access",
   },
   {
     to: "/docs/audits",
     footerGroup: "Workflows",
     label: "On-demand audits",
-    blurb: "Inputs, limits, and continuation",
   },
   {
     to: "/docs/history",
     footerGroup: "Workflows",
     label: "Local history",
-    blurb: "Site changes and performance snapshots",
   },
   {
     to: "/docs/analytics",
     footerGroup: "Workflows",
     label: "Analytics",
-    blurb: "Brand filters, multimodal reports, hourly data and search appearance",
   },
   {
     to: "/docs/troubleshooting",
     footerGroup: "Reference",
     label: "Troubleshooting",
-    blurb: "Named errors, what each means, and the exact fix",
   },
   {
     to: "/docs/uninstall",
     footerGroup: "Reference",
     label: "Uninstall",
-    blurb: "Remove the client entry, local state, and access",
   },
 ] as const;
+
+export const groupedGuides = GUIDE_GROUPS.map((heading) => ({
+  heading,
+  links: DOC_NAV.filter((guide) => guide.footerGroup === heading),
+}));

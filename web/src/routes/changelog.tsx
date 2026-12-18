@@ -19,12 +19,12 @@ const linkStyle = "inline-flex min-h-11 items-center gap-1.5 text-sm font-medium
 
 function ChangelogPage() {
   return (
-    <div className="mx-auto max-w-5xl px-5 py-10 sm:px-8 sm:py-16">
+    <div className="mx-auto max-w-5xl [overflow-wrap:anywhere] px-5 py-10 sm:px-8 sm:py-16">
       <div className="border-b border-line pb-7 sm:pb-10">
         <p className="flex items-center gap-2 font-mono text-xs tracking-[0.14em] text-cobalt-deep">
           <GitBranch className="size-4" aria-hidden="true" /> GSC MCP
         </p>
-        <h1 className="mt-3 font-display text-[length:var(--ds-type-display)] leading-tight font-semibold tracking-[-0.035em]">
+        <h1 className="mt-3 font-display text-[length:var(--ds-type-page)] leading-tight font-semibold tracking-[-0.035em]">
           Changelog
         </h1>
         <p className="mt-3 text-lg leading-relaxed text-ink-soft">

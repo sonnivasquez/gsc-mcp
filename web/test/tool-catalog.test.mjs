@@ -13,6 +13,7 @@ test("the website renders the canonical catalog and derives its displayed counts
     read("../src/routes/index.tsx"), read("../src/components/data-flow.tsx"),
   ]);
   assert.match(source, /export\s*\{\s*CANONICAL_TOOLS\s*\}\s*from\s*["']\.\.\/\.\.\/\.\.\/src\/gsc\/catalog["']/);
-  assert.match(commands, /CANONICAL_TOOLS\.map\(/);
+  assert.match(commands, /CANONICAL_TOOLS\.filter\(/);
+  assert.match(commands, /tools\.map\(/);
   for (const content of [commands, home, flow]) assert.match(content, /CANONICAL_TOOLS\.length/);
 });
