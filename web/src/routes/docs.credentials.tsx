@@ -29,8 +29,8 @@ function CredentialsPage() {
       </Lead>
       <H2 id="setup-step-1">Answer setup step 1</H2>
       <p className="mt-3 text-base leading-relaxed text-ink-soft">
-        Setup asks two questions up front. Press Enter to accept each default, or type the number
-        of the option you want.
+        Choose how to sign in. If you use your own credentials, choose an access level too.
+        Press Enter to accept the default or type the number of the option you want.
       </p>
       <ol className="mt-3 list-decimal space-y-3 pl-5 text-base leading-relaxed text-ink-soft">
         <li>
@@ -41,8 +41,8 @@ function CredentialsPage() {
         </li>
         <li>
           Access level (skipped for Quick Connect): <code className="font-mono text-sm text-ink">Read only (data only)</code> or{" "}
-          <code className="font-mono text-sm text-ink">Full (data + indexing)</code>. Full access asks
-          a separate confirmation before enabling Google write operations.
+          <code className="font-mono text-sm text-ink">Full (data + indexing, includes Google writes)</code>.
+          Choosing Full enables write operations.
         </li>
       </ol>
 
@@ -76,15 +76,22 @@ function CredentialsPage() {
           only <code className="font-mono text-sm text-ink">webmasters.readonly</code> and enables Search Console reads.
         </li>
         <li>
-          <code className="font-mono text-sm text-ink">Full (data + indexing)</code> adds the Search Console write
+          <code className="font-mono text-sm text-ink">Full</code> adds the Search Console write
           scope <code className="font-mono text-sm text-ink">webmasters</code> and Indexing API scope{" "}
           <code className="font-mono text-sm text-ink">indexing</code>. It can submit sitemaps and send URL
           notifications. Indexing API notifications are limited to eligible pages with JobPosting or
-          BroadcastEvent markup. Setup still asks a separate yes-or-no question before enabling writes.
+          BroadcastEvent markup.
         </li>
         <li>
           Quick Connect is read-only. Choose custom OAuth or a service account for full access.
           The authenticated Google account or service account still needs permission for each property.
+        </li>
+        <li>
+          To check an existing connection, look at the MCP client’s environment settings.{" "}
+          <code className="font-mono text-sm text-ink">GSC_ACCESS_MODE=full</code> enables writes.
+          If <code className="font-mono text-sm text-ink">GSC_ACCESS_MODE</code> is absent, older configurations
+          require both <code className="font-mono text-sm text-ink">GSC_SCOPES=full</code> and{" "}
+          <code className="font-mono text-sm text-ink">GSC_ENABLE_WRITE=1</code> for writes.
         </li>
         <li>
           <code className="font-mono text-sm text-ink">--yes</code> accepts the defaults, so it never

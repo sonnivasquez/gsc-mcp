@@ -60,7 +60,6 @@ const HOME = [
   "web/src/components/agent-install.tsx",
   "web/src/components/client-logo.tsx",
   "web/src/components/copy-button.tsx",
-  "web/src/components/conversation-stream.tsx",
   "web/src/components/home-example-data.ts",
   "web/src/components/home-faq.tsx",
   "web/src/components/home-questions.tsx",
@@ -68,7 +67,6 @@ const HOME = [
   "web/src/components/install-workbench.tsx",
   "web/src/components/table-scroll-hint.tsx",
   "web/src/components/ui/tabs.tsx",
-  "web/src/components/use-conversation-motion.ts",
 ];
 
 const EXAMPLE_COMPONENT = "web/src/components/mcp-example.tsx";

@@ -8,7 +8,7 @@ import { ClientLogo } from "@/components/client-logo";
 import { CopyButton } from "@/components/copy-button";
 import { GitHubIcon } from "@/components/github-icon";
 import { HomeFaq } from "@/components/home-faq";
-import { QuestionLibrary } from "@/components/home-questions";
+import { HomeUseCases } from "@/components/home-questions";
 import { FeaturedExample } from "@/components/home-use-cases";
 import { InstallWorkbench } from "@/components/install-workbench";
 import { Button } from "@/components/ui/button";
@@ -81,7 +81,6 @@ function HeroSetup() {
 }
 
 function HomePage() {
-  const [question, setQuestion] = useState("indexing");
   return (
     <div data-home-theme>
       <section className="home-hero home-container" aria-labelledby="hero-heading">
@@ -127,9 +126,7 @@ function HomePage() {
         </div>
       </section>
 
-      <section id="use-cases" className="home-container home-question-section" aria-label="Search Console use cases">
-        <QuestionLibrary value={question} onValueChange={setQuestion} />
-      </section>
+      <HomeUseCases />
 
       <section id="tools" aria-labelledby="tools-heading" className="home-container home-tools">
         <div className="home-tools-heading home-section-heading">

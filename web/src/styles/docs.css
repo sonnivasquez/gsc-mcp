@@ -562,6 +562,17 @@
 .docs-main > article :not(pre) > code { font-size: var(--ds-type-code); }
 
 .docs-main { container: article / inline-size; }
+@container article (width < 20rem) {
+  .docs-command-heading { padding-inline: .375rem; }
+  .docs-command-copy {
+    max-width: 100%;
+    min-height: 44px;
+    height: auto;
+    gap: .25rem;
+    padding-inline: .375rem;
+    white-space: normal;
+  }
+}
 .docs-main [role="tablist"] {
   max-width: 100%;
   flex-wrap: wrap;

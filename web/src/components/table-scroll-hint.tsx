@@ -1,16 +1,20 @@
 import { MoveHorizontal } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 
-/** Show a scrolling cue only when the preceding table actually overflows. */
-export function TableScrollHint() {
-  const hintRef = useRef<HTMLParagraphElement>(null);
+/** The scroll hint and keyboard stop follow the same overflow measurement. */
+export function TableWithScrollHint({ label, className, children }: {
+  label: string;
+  className?: string;
+  children: ReactNode;
+}) {
+  const regionRef = useRef<HTMLDivElement>(null);
   const [overflowing, setOverflowing] = useState(false);
 
   useEffect(() => {
-    const region = hintRef.current?.previousElementSibling;
+    const region = regionRef.current;
     const table = region?.querySelector("table");
-    if (!(region instanceof HTMLElement) || !table) return;
-    const measure = () => setOverflowing(region.scrollWidth > region.clientWidth + 1);
+    if (!region || !table) return;
+    const measure = () => setOverflowing(region.scrollWidth > region.clientWidth);
     const observer = new ResizeObserver(measure);
     observer.observe(region);
     observer.observe(table);
@@ -18,5 +22,20 @@ export function TableScrollHint() {
     return () => observer.disconnect();
   }, []);
 
-  return <p ref={hintRef} hidden={!overflowing} className="home-table-hint"><MoveHorizontal aria-hidden="true" />Scroll sideways to see every column.</p>;
+  return (
+    <>
+      <div
+        ref={regionRef}
+        className={className}
+        tabIndex={overflowing ? 0 : undefined}
+        role={overflowing ? "region" : undefined}
+        aria-label={overflowing ? `${label} example data, scrollable table` : undefined}
+      >
+        {children}
+      </div>
+      <p hidden={!overflowing} className="home-table-hint">
+        <MoveHorizontal aria-hidden="true" />Scroll sideways to see every column.
+      </p>
+    </>
+  );
 }

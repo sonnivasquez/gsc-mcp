@@ -1,148 +1,111 @@
-import { CircleUserRound } from "lucide-react";
-import { ClientLogo } from "@/components/client-logo";
-import { ConversationStream } from "@/components/conversation-stream";
-import { HOME_EXAMPLES } from "@/components/home-example-data";
+import { Link } from "@tanstack/react-router";
+import { ArrowDown, ChevronDown } from "lucide-react";
 import { CopyButton } from "@/components/copy-button";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { HOME_EXAMPLES } from "@/components/home-example-data";
 import { ExampleResult } from "@/components/home-use-cases";
-import { useConversationMotion } from "@/components/use-conversation-motion";
 import { EXAMPLE_DOMAIN_PROPERTY, EXAMPLE_URL_PROPERTY } from "@/lib/site";
 
-export interface HomeJob {
-  id: string;
-  /** Short label for the conversation's question selector. */
-  tab?: string;
-  /** The concrete question, in the visitor's own words. */
-  question: string;
-  /** Copyable prompt template. */
-  prompt?: string;
-  /** What the server can inspect for this job. */
-  inspects: string;
-  /** The evidence behind the answer, and its honest limit. */
-  evidence: string;
-}
-
-/**
- * The homepage jobs share prompts and evidence with the use-case examples.
- */
-export const HOME_JOBS = [
-  {
-    id: "traffic",
-    tab: "Traffic",
-    question: "How did clicks and impressions change over the last 28 days?",
-    prompt: `For ${EXAMPLE_DOMAIN_PROPERTY}, compare clicks and impressions for the last 28 days against the previous 28 days, split by page and query. Show totals, the timeline, and the coverage each answer is based on. If a confirmed Google update overlaps the window, note it as timing only, never as the cause. Replace the example property with your exact Search Console property.`,
-    inspects:
-      "Period and segment comparisons of clicks and impressions, plus which confirmed Google updates overlap the window.",
-    evidence:
-      "Each comparison returns its date window and coverage; an overlapping update is timing only, never proof of cause.",
+const CASES = {
+  indexing: {
+    title: "URL inspection",
+    question: "Is this page indexed?",
+    answer: "Google reports that /guide is indexed. The canonical URL matches the page we checked.",
+    note: "Inspection shows the last reported state. It doesn’t request indexing.",
+    prompt: `For ${EXAMPLE_DOMAIN_PROPERTY}, check whether ${EXAMPLE_URL_PROPERTY}guide is indexed, report its coverage state, and list the sitemaps that include it. Replace the example property and URL with your own.`,
   },
-  {
-    id: "opportunities",
-    tab: "Opportunities",
-    question: "Which searches already show me but rarely earn the click?",
+  opportunities: {
+    title: "Search opportunities",
+    question: "Which queries get impressions but few clicks?",
+    answer: "“seo checklist” appeared 8,420 times and earned 124 clicks. Start by reviewing the page title and snippet.",
+    note: "Position is an impression-weighted average across searches.",
     prompt: `For ${EXAMPLE_DOMAIN_PROPERTY} over the last 28 days, find queries with high impressions but low click-through rates sitting around positions 5 to 20. Show clicks, impressions, click-through rate, and position for each row, plus the coverage behind it. Replace the example property with your exact Search Console property.`,
-    inspects:
-      "High-impression, low-CTR queries and striking-distance positions across your pages.",
-    evidence:
-      "Position is an impression-weighted average, not a rank tracker — read it as direction, not rank.",
   },
-  {
-    id: "indexing",
-    tab: "Indexing",
-    question: "Is this URL indexed, and what does Google report about it?",
-    prompt: `For ${EXAMPLE_DOMAIN_PROPERTY}, check whether ${EXAMPLE_URL_PROPERTY} is indexed, report its coverage state, and list the sitemaps that include it. Replace the example property and URL with your own.`,
-    inspects:
-      "Google's reported indexing state and the property sitemaps.",
-    evidence:
-      "Shows Google's reported status; inspecting a URL does not request or guarantee indexing.",
+  traffic: {
+    title: "Traffic comparison",
+    question: "Which pages gained the most clicks?",
+    answer: "The site gained 2,340 clicks in 28 days. The guide accounted for 1,420 of them.",
+    note: "Compare equal periods. An overlapping Google update alone can’t explain a change.",
+    prompt: `For ${EXAMPLE_DOMAIN_PROPERTY}, compare clicks and impressions for the last 28 days against the previous 28 days, split by page and query. Show totals, the timeline, and the coverage each answer is based on. If a confirmed Google update overlaps the window, note it as timing only, never as the cause. Replace the example property with your exact Search Console property.`,
   },
-  {
-    id: "reporting",
-    tab: "Reports",
-    prompt: `For ${EXAMPLE_DOMAIN_PROPERTY}, generate a weekly Markdown report comparing the last 7 days with the previous period. Include totals, page and query movers, opportunities, and coverage limitations. Return the report without saving a file. Replace the example property with your exact Search Console property.`,
-    question: "Can I get a weekly report I can cite?",
-    inspects:
-      "A server-built Search Console report — totals, movers, opportunities — for a 7-day window against the previous period.",
-    evidence:
-      "Server-generated Markdown export with a limitations section. Review the returned coverage before using it.",
+  reporting: {
+    title: "Weekly reports",
+    question: "What changed this week?",
+    answer: "See which pages gained or lost clicks this week, along with traffic totals and search opportunities.",
+    note: "The prompt returns the report in the conversation without saving a file.",
+    prompt: `For ${EXAMPLE_DOMAIN_PROPERTY}, generate a Markdown report for the last 7 days. Include total clicks and impressions, changes in clicks by page compared with the previous 7 days, search opportunities, and coverage limitations. Return the report without saving a file. Replace the example property with your exact Search Console property.`,
   },
-  {
-    id: "sitemaps",
-    tab: "Sitemaps",
-    question: "Which sitemaps are registered, and do they have errors?",
+  sitemaps: {
+    title: "Sitemap checks",
+    question: "Which sitemap needs attention?",
+    answer: "Google reported one warning for /sitemap-posts.xml. The other two sitemaps have no errors or warnings.",
+    note: "Listing sitemaps is read-only. A listed URL may still be missing from the index.",
     prompt: `For ${EXAMPLE_DOMAIN_PROPERTY}, list the registered sitemaps and their reported errors and warnings. Keep this read-only: do not submit or change anything. Replace the example property with your exact Search Console property.`,
-    inspects: "The sitemaps registered for your property and Google's reported errors and warnings.",
-    evidence: "Listing sitemaps is read-only. A submitted sitemap is not proof that its pages are indexed.",
   },
-  {
-    id: "automation",
-    tab: "Automation",
-    question: "Can I submit my updated sitemap from my agent?",
-    prompt: `For ${EXAMPLE_DOMAIN_PROPERTY}, show the sitemap submission you would make for https://example.com/sitemap.xml. Require full access and property permissions. Ask for my confirmation before submitting it. Replace the example property and sitemap with your own.`,
-    inspects: "A sitemap submission through Search Console with full access.",
-    evidence: "Sitemap submission requires full access and property permissions. It does not guarantee crawling or indexing.",
+  automation: {
+    title: "Sitemap submission",
+    question: "Can my agent submit an updated sitemap?",
+    answer: "Yes, if your connection allows writes and you have permission for the property. This prompt asks your agent to wait for your confirmation.",
+    note: "A successful submission doesn’t guarantee that Google will crawl or index the URLs.",
+    prompt: `For ${EXAMPLE_DOMAIN_PROPERTY}, preview the submission of https://example.com/sitemap.xml. Check that writes are enabled and I have permission for the property. Wait for my explicit confirmation before submitting. Replace the example property and sitemap with your own.`,
   },
-] as const satisfies readonly HomeJob[];
+} satisfies Record<(typeof HOME_EXAMPLES)[number]["id"], {
+  title: string;
+  question: string;
+  answer: string;
+  note: string;
+  prompt: string;
+}>;
 
-/** A bounded, local demo. Preset questions show illustrative evidence only. */
-export function QuestionLibrary({
-  id = "questions",
-  value,
-  onValueChange,
-}: {
-  id?: string;
-  value: string;
-  onValueChange: (value: string) => void;
-}) {
-  const job = HOME_JOBS.find((entry) => entry.id === value) ?? HOME_JOBS[0];
-  const example = HOME_EXAMPLES.find((entry) => entry.id === job.id) ?? HOME_EXAMPLES[0];
-  const motion = useConversationMotion(job.id, example.answer);
-
+export function HomeUseCases() {
   return (
-    <div id={id} className="scroll-mt-20 home-demo-layout">
-      <div className="home-demo-intro">
-        <h2>What can you ask Search Console?</h2>
-        <p>Choose a task to see the result and copy a prompt for your own property.</p>
-        <p className="home-demo-note">Illustrative data for example.com. This demo makes no Google or AI calls.</p>
+    <section id="use-cases" className="home-container home-question-section" aria-labelledby="use-cases-title">
+      <div className="home-section-heading" id="questions">
+        <h2 id="use-cases-title">What can you ask Search Console?</h2>
+        <p>These examples use sample data. Replace example.com with your property before running a prompt.</p>
       </div>
-      <Tabs value={job.id} onValueChange={onValueChange} className="home-demo home-underline-tabs">
-        <div className="home-demo-toolbar">
-          <TabsList aria-label="Choose a use case">
-            {HOME_EXAMPLES.map((entry) => <TabsTrigger key={entry.id} value={entry.id}>{HOME_JOBS.find((item) => item.id === entry.id)?.tab}</TabsTrigger>)}
-          </TabsList>
-          <span className="home-demo-sample">Sample conversation</span>
-        </div>
-        {HOME_EXAMPLES.map((entry) => (
-          <TabsContent key={entry.id} value={entry.id} className="home-demo-panel">
-            {entry.id === job.id && (
-              <>
-                <div ref={motion.ref} className="home-demo-thread" data-chat-phase={motion.phase}>
-                  <div className="home-demo-user">
-                    <span className="home-demo-speaker"><CircleUserRound aria-hidden="true" />You</span>
-                    <p data-chat-step="prompt">{job.question}</p>
-                  </div>
-                  <div className="home-demo-answer" aria-live="polite" aria-atomic="true">
-                    <span className="home-demo-speaker">
-                      <ClientLogo kind={example.clientKind} />{example.client}
-                      <span className="home-example-label">Sample answer</span>
-                    </span>
-                    <p className="home-demo-answer-intro">
-                      <ConversationStream text={example.answer} characters={motion.characters}
-                        streaming={motion.phase === "streaming"} />
-                    </p>
-                    <ExampleResult example={example} />
-                    <p className="home-demo-evidence">{job.evidence}</p>
-                  </div>
-                </div>
-                <div className="home-demo-footer">
-                  <p>Replace example.com with your property before running the prompt.</p>
-                  <CopyButton text={job.prompt} label="Copy question for your agent" />
-                </div>
-              </>
-            )}
-          </TabsContent>
+      <nav className="home-case-links" aria-label="Jump to a Search Console example">
+        {HOME_EXAMPLES.map(({ id }) => (
+          <a key={id} className="home-text-link" href={`#case-${id}`}>
+            {CASES[id].title}<ArrowDown aria-hidden="true" className="size-3.5" />
+          </a>
         ))}
-      </Tabs>
-    </div>
+      </nav>
+      {HOME_EXAMPLES.map((example) => {
+        const { id } = example;
+        const task = CASES[id];
+        return (
+          <article key={id} id={`case-${id}`} tabIndex={-1} className="home-case" aria-labelledby={`case-heading-${id}`}>
+            <div className="home-case-copy">
+              <p className="home-case-title">{task.title}</p>
+              <h3 id={`case-heading-${id}`}>{task.question}</h3>
+              <p>{task.answer}</p>
+              <div className="home-case-actions">
+                <CopyButton
+                  text={task.prompt}
+                  label={`Copy prompt for ${task.title.toLowerCase()}`}
+                  idleText="Copy prompt"
+                  targetId={`prompt-${id}`}
+                />
+                <details>
+                  <summary>View prompt <ChevronDown aria-hidden="true" className="size-4" /></summary>
+                  <p id={`prompt-${id}`} tabIndex={-1}>{task.prompt}</p>
+                </details>
+              </div>
+            </div>
+            <figure className="home-conversation home-case-result">
+              <ExampleResult example={example} />
+              <figcaption>
+                {task.note}{" "}
+                {id === "automation" && (
+                  <Link to="/docs/credentials" hash="scopes" className="text-cobalt underline underline-offset-4">
+                    Check write permissions
+                  </Link>
+                )}
+              </figcaption>
+            </figure>
+          </article>
+        );
+      })}
+    </section>
   );
 }

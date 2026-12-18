@@ -250,7 +250,7 @@ Use line-height 1.2 for headings, 1.6 for prose/code and 1.4 for labels. Use wei
 
 ## Layout
 
-The homepage uses a centered 1120px container. Pair a static title and local installer with the illustrative comparison. Stack them below 1024px. Each client link opens the matching setup command. Keep all six tasks in one selector with a copyable prompt, evidence and limitations.
+The homepage uses a centered 1120px container. Pair a static title and local installer with the illustrative comparison. Stack them below 1024px. Each client link opens the matching setup command. Show all six tasks in reading order with direct links to each example. Keep each question, sample result, limitation and copyable prompt together. Above 58rem, alternate the result between right and left, keeping the wider column for the table. On narrower screens, always place the question first.
 
 Internal documentation uses an 86rem shell. At 80rem and wider, two sticky rails (13.75rem and 12.5rem) flank an article capped at 52.5rem, with prose limited to 74ch. From 60rem to 80rem keep the guide rail and collapse the local index above the article. Below 60rem use a single sticky row of disclosures. Guides with fewer than four sections omit the index. Use the docs-page container so larger type triggers the compact layout. Preload the two critical Latin variable fonts from the root head with hash-imported URLs, anonymous cross-origin and high priority.
 
@@ -286,7 +286,7 @@ Borders are quiet and consistent. Underline navigation and tabs; use a rail bord
 - **Footer:** pair the brand, package version and maintainer with Product, Get started, Workflows and Reference. Each guide in `DOC_NAV` declares its navigation group. Use exact active matching so Installation never reads current on child guides. Four columns become two or one as space decreases or text grows. A divider separates copyright, license, Privacy and Terms from the main groups. Keep 44px link targets with visible focus.
 
 ### Tabs and step navigation
-Guide runtime tabs and homepage use-case tabs use an underline to signal selection. The detailed homepage install workbench keeps its filled ice active state. Guide stage links connect numbered steps with a subtle rule and keep their text labels visible at every width.
+Guide runtime tabs and homepage installation tabs use an underline to signal selection. The detailed homepage install workbench keeps its filled ice active state. Guide stage links connect numbered steps with a subtle rule and keep their text labels visible at every width.
 
 ### Command panels and copy controls
 Command panels use `panel`, a `panel-line` border and a large radius. Their header separates the command label from a dark outlined Copy button. The install-workbench headers wrap the same way: flexible labels shrink and break anywhere while Copy keeps its 44px target, so nothing leaves the rounded panel at large text. Keep command text horizontally scrollable and keyboard reachable; the copy action reports success only after the clipboard write succeeds.

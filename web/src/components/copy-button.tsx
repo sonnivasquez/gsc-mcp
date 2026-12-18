@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils";
 interface CopyButtonProps {
   text: string;
   label?: string;
+  idleText?: string;
   /** Element id whose contents get selected when the clipboard rejects the write. */
   targetId?: string;
   className?: string;
@@ -27,6 +28,7 @@ const FEEDBACK: Record<CopyStatus, string> = {
 export function CopyButton({
   text,
   label = "Copy to clipboard",
+  idleText = "Copy",
   targetId,
   className,
 }: CopyButtonProps) {
@@ -97,12 +99,12 @@ export function CopyButton({
   }
 
   return (
-    <span className="inline-flex flex-col items-end gap-1">
-       <Button
-         type="button"
-         variant="secondary"
-         size="copy"
-         onClick={handleCopy}
+    <span className="relative inline-flex max-w-full flex-col items-end gap-1">
+      <Button
+        type="button"
+        variant="secondary"
+        size="copy"
+        onClick={handleCopy}
         aria-label={label}
         aria-describedby={status === "failed" ? feedbackId : undefined}
         className={cn("shrink-0", className)}
@@ -116,9 +118,13 @@ export function CopyButton({
             <Copy />
           )}
         </span>
-        <span aria-hidden="true">{status === "copied" ? "Copied" : "Copy"}</span>
+        {/* Size the button to the wider label so adjacent controls stay put. */}
+        <span aria-hidden="true" className="inline-grid place-items-center">
+          <span className={cn("col-start-1 row-start-1", status === "copied" && "invisible")}>{idleText}</span>
+          <span className={cn("col-start-1 row-start-1", status !== "copied" && "invisible")}>Copied</span>
+        </span>
       </Button>
-      <span role="status" className="sr-only">
+      <span role="status" className="sr-only top-0 left-0">
         {status === "idle" ? "" : FEEDBACK[status]}
       </span>
       {status === "failed" ? (

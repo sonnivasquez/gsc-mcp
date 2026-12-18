@@ -1,12 +1,12 @@
 import { Check } from "lucide-react";
 import { ClientLogo } from "@/components/client-logo";
-import { HOME_EXAMPLES } from "@/components/home-example-data";
-import { TableScrollHint } from "@/components/table-scroll-hint";
+import { HERO_EXAMPLE, type HOME_EXAMPLES } from "@/components/home-example-data";
+import { TableWithScrollHint } from "@/components/table-scroll-hint";
 
-type Example = (typeof HOME_EXAMPLES)[number];
+type Example = typeof HERO_EXAMPLE | (typeof HOME_EXAMPLES)[number];
 
 export function FeaturedExample() {
-  const example = HOME_EXAMPLES[0];
+  const example = HERO_EXAMPLE;
   return (
     <figure className="home-conversation">
       <figcaption className="home-conversation-header">
@@ -23,15 +23,17 @@ export function FeaturedExample() {
 export function ExampleResult({ example }: { example: Example }) {
   return (
     <>
-      <div className="home-tool-call" data-chat-step="tool"><span className="home-tool-check"><Check aria-hidden="true" className="size-3" /></span><code>{example.tool}</code></div>
-      <div className={`home-table-scroll ${example.columns.length === 2 ? "home-table-fields" : ""}`} tabIndex={0} role="region" aria-label={`${example.label} example data, scrollable table`}>
+      <div className="home-tool-call"><span className="home-tool-check"><Check aria-hidden="true" className="size-3" /></span><code>{example.tool}</code></div>
+      <TableWithScrollHint
+        label={example.label}
+        className={`home-table-scroll ${example.columns.length === 2 ? "home-table-fields" : ""}`}
+      >
         <table>
           <caption className="sr-only">Illustrative {example.label.toLowerCase()} response with sample data, not a live query.</caption>
           <thead><tr>{example.columns.map((column) => <th key={column} scope="col">{column}</th>)}</tr></thead>
-          <tbody>{example.rows.map((row) => <tr key={row[0]} data-chat-step="row">{row.map((cell, index) => index === 0 ? <th scope="row" key={index}>{cell}</th> : <td key={index} className={cell.startsWith("+") ? "home-positive" : undefined}>{cell}</td>)}</tr>)}</tbody>
+          <tbody>{example.rows.map((row) => <tr key={row[0]}>{row.map((cell, index) => index === 0 ? <th scope="row" key={index}>{cell}</th> : <td key={index} className={cell.startsWith("+") ? "home-positive" : undefined}>{cell}</td>)}</tr>)}</tbody>
         </table>
-      </div>
-      <TableScrollHint />
+      </TableWithScrollHint>
     </>
   );
 }
