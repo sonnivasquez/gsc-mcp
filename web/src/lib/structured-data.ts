@@ -13,7 +13,7 @@ import { MAINTAINER, PKG_NAME, SITE_NAME, SITE_ORIGIN, siteOgImage } from "@/lib
  * renders, so the markup can never claim an answer the visitor cannot read.
  * Google treats that mismatch as a manual-action risk.
  */
-export function homeStructuredData(): Record<string, unknown>[] {
+export function homeStructuredData(description: string): Record<string, unknown>[] {
   return [
     {
       "@context": "https://schema.org",
@@ -35,8 +35,7 @@ export function homeStructuredData(): Record<string, unknown>[] {
           },
           url: SITE_ORIGIN,
           image: siteOgImage(),
-          description:
-            "Connect your AI assistant with a local Google Search Console MCP server. Analyze traffic, find search opportunities, and inspect indexing. Read-only by default.",
+          description,
           author: {
             "@type": "Person",
             name: MAINTAINER.name,

@@ -17,15 +17,17 @@ import { CLIENTS, MAINTAINER, QUICK_SETUP_COMMAND, TOKEN_DIR, pageHead, type Run
 import { homeStructuredData, toJsonLd } from "@/lib/structured-data";
 import { CANONICAL_TOOLS } from "@/lib/tools";
 
+const HOME_DESCRIPTION =
+  "Run Google Search Console MCP locally with Claude, Cursor or Codex. Read-only Quick Connect lets you inspect URLs without creating a Google Cloud project.";
+
 export const Route = createFileRoute("/")({
   head: () => {
-    const structured = homeStructuredData();
+    const structured = homeStructuredData(HOME_DESCRIPTION);
     return {
       ...pageHead({
         path: "/",
-        title: "Google Search Console MCP for your AI assistant | gsc-mcp",
-        description:
-          "Connect your AI assistant with a local Google Search Console MCP server. Analyze traffic, find search opportunities, and inspect indexing. Read-only by default.",
+        title: "Google Search Console MCP Server for Claude, Cursor & Codex",
+        description: HOME_DESCRIPTION,
       }),
       scripts: structured.map((data) => ({
         type: "application/ld+json",
@@ -85,11 +87,19 @@ function HomePage() {
     <div data-home-theme>
       <section className="home-hero home-container" aria-labelledby="hero-heading">
         <div className="home-hero-content">
-          <h1 id="hero-heading">Google Search Console <br />for your <span>MCP client</span></h1>
-          <p className="home-hero-description">Compare clicks, find queries with low CTR and check if Google indexed a URL. The MCP server runs on your machine.</p>
+          <h1 id="hero-heading">Google Search Console <span className="block">MCP server</span></h1>
+          <p className="home-hero-description">
+            Ask Claude, Cursor or Codex which pages lost clicks or whether Google indexed a URL.
+            Use{" "}
+            <Link to="/docs/credentials" hash="quick-connect" className="whitespace-nowrap font-medium text-cobalt-deep underline underline-offset-4 hover:text-cobalt">
+              Quick Connect
+            </Link>{" "}
+            for read-only access without creating a Google Cloud project.
+          </p>
           <HeroSetup />
           <div className="home-hero-actions">
-            <Button asChild size="lg" className="home-primary h-auto max-w-full min-h-11 py-2 text-center leading-snug whitespace-normal"><Link to="/docs">Read the setup guide<ArrowRight aria-hidden="true" /></Link></Button>
+            <Button asChild size="lg" className="home-primary h-auto max-w-full min-h-11 py-2 text-center leading-snug whitespace-normal"><Link to="/docs">Setup guide<ArrowRight aria-hidden="true" /></Link></Button>
+            <a href="#case-indexing" className="home-text-link">See a URL inspection</a>
           </div>
           <ul className="home-product-facts">
             <li><ShieldCheck aria-hidden="true" />{CANONICAL_TOOLS.length} tools</li>

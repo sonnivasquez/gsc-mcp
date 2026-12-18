@@ -24,6 +24,9 @@ interface HomeFaq {
   answerText: string;
 }
 
+const QUICK_CONNECT_ANSWER =
+  "Quick Connect gives you read-only access without creating a Google Cloud project. Sign in with a Google account that has access to your Search Console property. For write access, use your own OAuth client or a service account.";
+
 export const FAQS: readonly HomeFaq[] = [
   {
     question: "What is gsc-mcp?",
@@ -56,10 +59,14 @@ export const FAQS: readonly HomeFaq[] = [
     answerText: `${joinNames(NAMED_CLIENTS)}, and any other client that connects to a local MCP server. See client setup (/docs/clients) for the exact steps per client.`,
   },
   {
-    question: "Do I need Google credentials?",
-    answer: <p>You need a Google account with access to your Search Console property. Quick Connect uses Google sign-in for read-only access. Full access requires your own OAuth client or service account. Follow the <Link to="/docs/credentials" className="home-text-link">credentials guide</Link> for your chosen connection.</p>,
-    answerText:
-      "You need a Google account with access to your Search Console property. Quick Connect uses Google sign-in for read-only access. Full access requires your own OAuth client or service account. Follow the credentials guide (/docs/credentials) for your chosen connection.",
+    question: "Do I need a Google Cloud project to use Google Search Console MCP?",
+    answer: (
+      <p>
+        {QUICK_CONNECT_ANSWER}{" "}
+        <Link to="/docs/credentials" className="home-text-link">Compare credential options</Link>
+      </p>
+    ),
+    answerText: `${QUICK_CONNECT_ANSWER} Compare credential options`,
   },
   {
     question: "Is gsc-mcp free?",
