@@ -35,10 +35,14 @@ var __importStar = (this && this.__importStar) || (function () {
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.ALLOW_ALL_DISPLAY = exports.ALLOWLIST_ERROR_DETAIL = exports.DOCTOR_USAGE = exports.CLI_VERSION = exports.REGISTRY_VERSION_CACHE_TTL_MS = exports.REGISTRY_VERSION_CACHE_FILE = void 0;
 exports.runDoctor = runDoctor;
+exports.runDoctorLocal = runDoctorLocal;
 exports.runDoctorOnline = runDoctorOnline;
 const catalog_js_1 = require("./gsc/catalog.js");
 const fs = __importStar(require("node:fs"));
 const profiles_js_1 = require("./profiles.js");
+const client_config_js_1 = require("./client-config.js");
+const update_install_js_1 = require("./update-install.js");
+const update_compatibility_js_1 = require("./update-compatibility.js");
 const registry_version_js_1 = require("./registry-version.js");
 var registry_version_js_2 = require("./registry-version.js");
 Object.defineProperty(exports, "REGISTRY_VERSION_CACHE_FILE", { enumerable: true, get: function () { return registry_version_js_2.REGISTRY_VERSION_CACHE_FILE; } });
@@ -57,7 +61,7 @@ never prints secret material (paths and booleans, not contents).
   --online    Opt into bounded Google checks: exactly one sites.list call
               through the shared provider (cached session refresh only,
               never a browser prompt), plus selected-property and tool
-              catalog verification. Omit it to stay fully offline.
+              catalog verification and an npm release check. Omit it to stay offline.
   --help      Show this help
 `.trim();
 /**
@@ -70,10 +74,14 @@ exports.ALLOWLIST_ERROR_DETAIL = 'invalid GSC_SITE_URLS (allowlist_error): expec
 exports.ALLOW_ALL_DISPLAY = "all (explicit opt-in)";
 // Offline by default: reads local state only, never touches the network and
 // never prints secret material (paths and booleans, not contents).
-function runDoctor() {
-    const runtime = typeof Bun === "undefined" ? `node ${process.version}` : `bun ${Bun.version}`;
+function runDoctor(manager) {
+    const runtime = (0, update_compatibility_js_1.updateRuntime)();
+    const source = manager === "not-global" ? "not global (npx, plugin or local path)" :
+        manager ? `global ${manager}` : "unknown";
     const checks = [
-        { id: "runtime", ok: true, detail: `${runtime} on ${process.platform}-${process.arch}` },
+        { id: "runtime", ok: true, detail: `${runtime.name} ${runtime.version} on ${process.platform}-${process.arch}` },
+        { id: "installation", ok: true, detail: `GSC MCP ${version_js_1.CLI_VERSION}, manager: ${source}` },
+        { id: "launcher", ok: true, detail: `Setup command: ${JSON.stringify([process.execPath, (0, client_config_js_1.packageEntrypointPath)(), "serve"])}. Check existing clients separately.` },
     ];
     const mode = process.env.GSC_AUTH_MODE?.toLowerCase() === "oauth" ? "oauth" : "service_account";
     checks.push({ id: "auth_mode", ok: true, detail: mode });
@@ -151,7 +159,16 @@ function runDoctor() {
     const failed = checks.filter((c) => !c.ok).length;
     return { ok: checks.length - failed, failed, checks };
 }
-function formatVersionCheck(installed, latest) {
+/** Probe local global roots only. Do not consult the registry or read client configurations. */
+async function localManager() {
+    const found = await (0, update_install_js_1.findGlobalInstallation)((0, client_config_js_1.packageEntrypointPath)()).catch(() => undefined);
+    return found === "not-global" ? found : found?.manager;
+}
+async function runDoctorLocal() {
+    return runDoctor(await localManager());
+}
+function formatVersionCheck(installed, release, globalInstall, runtime) {
+    const latest = release.version;
     const cmp = (0, registry_version_js_1.compareSemver)(installed, latest);
     if (cmp === null) {
         return { id: "version", ok: true, detail: "registry latest unknown (unexpected-response); retry later" };
@@ -162,7 +179,10 @@ function formatVersionCheck(installed, latest) {
     if (cmp === 1) {
         return { id: "version", ok: true, detail: `installed ${installed} is ahead of registry latest ${latest}` };
     }
-    return { id: "version", ok: true, detail: `installed ${installed}, registry latest ${latest} — run gsc update` };
+    const guidance = (0, update_compatibility_js_1.updateBlock)(release, runtime) ??
+        (globalInstall ? `Compatible with this runtime. Run gsc update --to ${latest}.`
+            : "Compatible with this runtime. Check the npx version, local package or plugin in the MCP client.");
+    return { id: "version", ok: true, detail: `installed ${installed}, registry latest ${latest}. ${guidance}` };
 }
 /**
  * Non-failing registry version check: every outcome reports ok:true so it
@@ -174,7 +194,7 @@ async function resolveVersionCheck(opts) {
     if (!result.ok) {
         return { id: "version", ok: true, detail: `registry latest unknown (${result.reason}); retry later` };
     }
-    return formatVersionCheck(version_js_1.CLI_VERSION, result.latest);
+    return formatVersionCheck(version_js_1.CLI_VERSION, result, opts.globalInstall, opts.runtime);
 }
 /**
  * Map an online-check failure to a stable safe classification. Only
@@ -208,7 +228,8 @@ function classifyOnlineCheckError(err) {
  * never printed. Without `--online` the CLI never calls this.
  */
 async function runDoctorOnline(deps = {}) {
-    const base = runDoctor();
+    const manager = await localManager();
+    const base = runDoctor(manager);
     const checks = [...base.checks];
     if (deps.toolCount !== undefined) {
         const okTools = deps.toolCount === catalog_js_1.CANONICAL_TOOLS.length;
@@ -286,6 +307,8 @@ async function runDoctorOnline(deps = {}) {
     // Non-failing registry version check (cached for an hour): informational
     // only, every outcome reports ok:true so it never fails the run.
     checks.push(await resolveVersionCheck({
+        globalInstall: manager === "npm" || manager === "bun",
+        runtime: deps.runtime,
         fetchImpl: deps.versionFetchImpl ?? deps.fetchImpl ?? fetch,
         cacheDir: deps.cacheDir ?? (0, profiles_js_1.dataDir)(),
         nowMs: deps.now?.() ?? Date.now(),

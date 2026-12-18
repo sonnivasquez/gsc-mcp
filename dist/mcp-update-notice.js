@@ -5,6 +5,7 @@ exports.createReadToolRegistrar = createReadToolRegistrar;
 const types_js_1 = require("@modelcontextprotocol/sdk/types.js");
 const zod_1 = require("zod");
 const registry_version_js_1 = require("./registry-version.js");
+const update_compatibility_js_1 = require("./update-compatibility.js");
 const update_notice_js_1 = require("./update-notice.js");
 // Enforce the closed schemas advertised through tools/list. Dropping an
 // unknown key silently can broaden a request or discard a filter.
@@ -20,8 +21,8 @@ function text(text) {
 function createReadToolRegistrar(server, lookup = () => (0, update_notice_js_1.findAvailableUpdate)("mcp")) {
     let nextCheckAt = 0;
     let lastNoticedVersion;
-    function reserveVersion(version, local = false) {
-        const reservation = (0, update_notice_js_1.reserveUpdateNotice)(local ? `local-${version}` : version);
+    function reserveVersion(version, local = false, blocked = false) {
+        const reservation = (0, update_notice_js_1.reserveUpdateNotice)(blocked ? `blocked-${version}` : local ? `local-${version}` : version);
         // Another session can remove its delivery marker if its response is cancelled.
         if (reservation === "delivered")
             return undefined;
@@ -35,6 +36,7 @@ function createReadToolRegistrar(server, lookup = () => (0, update_notice_js_1.f
         const wrapped = async (input, extra) => {
             let version;
             let local = false;
+            let blocked;
             if (Date.now() >= nextCheckAt && process.env.GSC_UPDATE_CHECK !== "0") {
                 // Parallel calls proceed while the first call checks or asks. Retry
                 // transient failures on a later call, never in a background timer.
@@ -42,6 +44,7 @@ function createReadToolRegistrar(server, lookup = () => (0, update_notice_js_1.f
                 const update = await lookup();
                 if (update && !extra.signal.aborted) {
                     nextCheckAt = Date.now() + registry_version_js_1.REGISTRY_VERSION_CACHE_TTL_MS;
+                    blocked = (0, update_compatibility_js_1.updateBlock)(update);
                     local = update.installation === "not-global";
                     if (lastNoticedVersion !== update.version)
                         version = update.version;
@@ -50,11 +53,11 @@ function createReadToolRegistrar(server, lookup = () => (0, update_notice_js_1.f
             extra.signal.throwIfAborted();
             if (!version)
                 return callback(input, extra);
-            const guidance = local
+            const guidance = blocked ?? (local
                 ? "Update the npx version, local package or plugin in your MCP client, then reconnect and check gsc_capabilities."
-                : `Run gsc update --to ${version} with the CLI that runs this server, then reconnect GSC MCP.`;
+                : `Run gsc update --to ${version} with the CLI that runs this server, then reconnect GSC MCP.`);
             const elicitation = server.server.getClientCapabilities()?.elicitation;
-            if (!local && elicitation && (elicitation.form !== undefined || Object.keys(elicitation).length === 0)) {
+            if (!blocked && !local && elicitation && (elicitation.form !== undefined || Object.keys(elicitation).length === 0)) {
                 const reservation = reserveVersion(version);
                 if (!reservation)
                     return callback(input, extra);
@@ -92,7 +95,7 @@ function createReadToolRegistrar(server, lookup = () => (0, update_notice_js_1.f
                 extra.signal.throwIfAborted();
                 const notice = text(`GSC MCP ${version} is available. ${guidance}`);
                 const response = { ...result, content: [...result.content, notice] };
-                const undoDelivery = reserveVersion(version, local)?.complete();
+                const undoDelivery = reserveVersion(version, local, !!blocked)?.complete();
                 if (!undoDelivery)
                     return result;
                 lastNoticedVersion = version;

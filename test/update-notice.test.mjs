@@ -16,6 +16,7 @@ const { reserveUpdateNotice } = await import("../dist/update-notice.js");
 const { REGISTRY_VERSION_CACHE_TTL_MS } = await import("../dist/registry-version.js");
 const require = createRequire(import.meta.url);
 const version = "9.9.9";
+const engines = { node: ">=22.0.0", bun: ">=1.0.0" };
 
 function useNoticeDirectory(t) {
   const previousDir = process.env.GSC_DATA_DIR;
@@ -32,7 +33,7 @@ function useNoticeDirectory(t) {
   return cache;
 }
 
-async function withClient(action, use, onRead, installation) {
+async function withClient(action, use, onRead, installation, requirements = engines) {
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: "update-test", version: "1.0.0" }, {
     capabilities: action ? { elicitation: { form: {} } } : {},
@@ -51,7 +52,7 @@ async function withClient(action, use, onRead, installation) {
   }
 
   const server = new McpServer({ name: "update-test", version: "1.0.0" });
-  const readTool = createReadToolRegistrar(server, async () => ({ version, installation }));
+  const readTool = createReadToolRegistrar(server, async () => ({ version, installation, engines: requirements }));
   readTool("read", "Test read", { value: z.number() }, async ({ value }, extra) => {
     calls++;
     if (onRead) await onRead(extra);
@@ -186,7 +187,7 @@ test("MCP shows an update after the reservation of a terminated server expires",
       const { StdioServerTransport } = require(${JSON.stringify(require.resolve("@modelcontextprotocol/sdk/server/stdio.js"))});
       const { createReadToolRegistrar } = require(${JSON.stringify(require.resolve("../dist/mcp-update-notice.js"))});
       const server = new McpServer({ name: "update-test", version: "1.0.0" });
-      const readTool = createReadToolRegistrar(server, async () => ({ version: ${JSON.stringify(version)} }));
+      const readTool = createReadToolRegistrar(server, async () => ({ version: ${JSON.stringify(version)}, engines: ${JSON.stringify(engines)} }));
       readTool("read", "Test read", {}, async () => ({ content: [{ type: "text", text: "Read" }] }));
       server.connect(new StdioServerTransport()).catch(error => { console.error(error); process.exitCode = 1; });
     `],
@@ -247,14 +248,29 @@ test("automatic update retries missed and rejected installation probes, then cac
   };
   registry.cachedRegistryLatest = async () => {
     checks++;
-    return { ok: true, latest: version };
+    return { ok: true, version, engines };
   };
   assert.deepEqual(await Promise.all([findAvailableUpdate(), findAvailableUpdate()]), [undefined, undefined]);
   assert.equal(probes, 1);
   assert.equal(await findAvailableUpdate(), undefined);
   assert.equal(checks, 0);
-  assert.deepEqual(await findAvailableUpdate(), { version, installation });
-  assert.deepEqual(await findAvailableUpdate(), { version, installation });
+  assert.deepEqual(await findAvailableUpdate(), { version, installation, engines });
+  assert.deepEqual(await findAvailableUpdate(), { version, installation, engines });
   assert.equal(probes, 3);
   assert.equal(checks, 2);
 });
+
+for (const [reason, requirements] of [["missing", {}], ["incompatible", { node: ">=99.0.0", bun: ">=99.0.0" }]]) {
+  test("MCP keeps reading without an update prompt when engines are " + reason, async t => {
+    useNoticeDirectory(t);
+    await withClient("update", async ({ call, calls, prompts }) => {
+      const result = await call();
+      assert.equal(prompts(), 0);
+      assert.equal(calls(), 1);
+      assert.equal(result.content[0].text, '{"value":7}');
+      assert.match(result.content[1].text, /Keeping the installed version/);
+      assert.doesNotMatch(result.content[1].text, /gsc update|Update now/);
+      assert.equal((await call()).content.length, 1);
+    }, undefined, { manager: "bun" }, requirements);
+  });
+}

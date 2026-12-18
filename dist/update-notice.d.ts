@@ -1,11 +1,10 @@
+import { type RegistryRelease } from "./registry-version.js";
 import type { SetupLocale } from "./setup/i18n.js";
 import { type GlobalInstallation } from "./update-install.js";
-interface AvailableUpdate {
-    version: string;
+interface AvailableUpdate extends RegistryRelease {
     installation: GlobalInstallation;
 }
-type LocalUpdate = {
-    version: string;
+type LocalUpdate = RegistryRelease & {
     installation: "not-global";
 };
 export declare function findAvailableUpdate(): Promise<AvailableUpdate | undefined>;

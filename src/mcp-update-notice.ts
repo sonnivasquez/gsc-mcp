@@ -2,6 +2,7 @@ import type { McpServer, ToolCallback } from "@modelcontextprotocol/sdk/server/m
 import { ElicitResultSchema, type CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { REGISTRY_VERSION_CACHE_TTL_MS } from "./registry-version.js";
+import { updateBlock } from "./update-compatibility.js";
 import { findAvailableUpdate, reserveUpdateNotice } from "./update-notice.js";
 
 // Enforce the closed schemas advertised through tools/list. Dropping an
@@ -34,8 +35,8 @@ export function createReadToolRegistrar(
   let nextCheckAt = 0;
   let lastNoticedVersion: string | undefined;
 
-  function reserveVersion(version: string, local = false) {
-    const reservation = reserveUpdateNotice(local ? `local-${version}` : version);
+  function reserveVersion(version: string, local = false, blocked = false) {
+    const reservation = reserveUpdateNotice(blocked ? `blocked-${version}` : local ? `local-${version}` : version);
     // Another session can remove its delivery marker if its response is cancelled.
     if (reservation === "delivered") return undefined;
     if (reservation === "busy") {
@@ -49,6 +50,7 @@ export function createReadToolRegistrar(
     const wrapped: typeof callback = async (input, extra): Promise<CallToolResult> => {
       let version: string | undefined;
       let local = false;
+      let blocked: string | undefined;
       if (Date.now() >= nextCheckAt && process.env.GSC_UPDATE_CHECK !== "0") {
         // Parallel calls proceed while the first call checks or asks. Retry
         // transient failures on a later call, never in a background timer.
@@ -56,6 +58,7 @@ export function createReadToolRegistrar(
         const update = await lookup();
         if (update && !extra.signal.aborted) {
           nextCheckAt = Date.now() + REGISTRY_VERSION_CACHE_TTL_MS;
+          blocked = updateBlock(update);
           local = update.installation === "not-global";
           if (lastNoticedVersion !== update.version) version = update.version;
         }
@@ -63,11 +66,11 @@ export function createReadToolRegistrar(
       extra.signal.throwIfAborted();
       if (!version) return callback(input, extra);
 
-      const guidance = local
+      const guidance = blocked ?? (local
         ? "Update the npx version, local package or plugin in your MCP client, then reconnect and check gsc_capabilities."
-        : `Run gsc update --to ${version} with the CLI that runs this server, then reconnect GSC MCP.`;
+        : `Run gsc update --to ${version} with the CLI that runs this server, then reconnect GSC MCP.`);
       const elicitation = server.server.getClientCapabilities()?.elicitation;
-      if (!local && elicitation && (elicitation.form !== undefined || Object.keys(elicitation).length === 0)) {
+      if (!blocked && !local && elicitation && (elicitation.form !== undefined || Object.keys(elicitation).length === 0)) {
         const reservation = reserveVersion(version);
         if (!reservation) return callback(input, extra);
         const answer = await extra.sendRequest({
@@ -105,7 +108,7 @@ export function createReadToolRegistrar(
         extra.signal.throwIfAborted();
         const notice = text(`GSC MCP ${version} is available. ${guidance}`);
         const response = { ...result, content: [...result.content, notice] };
-        const undoDelivery = reserveVersion(version, local)?.complete();
+        const undoDelivery = reserveVersion(version, local, !!blocked)?.complete();
         if (!undoDelivery) return result;
         lastNoticedVersion = version;
         // The SDK can still discard the response if the request is cancelled.

@@ -285,7 +285,9 @@ Check for a newer release without installing it:
 gsc update --check
 ```
 
-Run `gsc update` for an assisted reinstall and verification, or reinstall with your package manager. Check `gsc --version` and restart your MCP client after updating.
+From 1.4.0, `gsc update` and `gsc update --to <version>` check the selected release against the Node or Bun process running the CLI. If the minimum is unknown or unmet, the installed copy stays in place. Run `gsc doctor` offline to see the runtime, installation manager and command that setup would write. Match the executable against your MCP client configuration. Bun can install a package that runs under Node.
+
+**Upgrading from before 1.4.0 or skipping it?** Older updaters lack this check. Before using an unpinned command, compare `npm view @sonnivasquez/gsc-mcp@latest engines` with `node --version` or `bun --version` for the client's executable. Upgrade that runtime first or pin an exact compatible 1.x release. For example, to keep 1.3.2 on Node 22, use `npm install -g @sonnivasquez/gsc-mcp@1.3.2` or pin `@sonnivasquez/gsc-mcp@1.3.2` in the npx arguments. Check `gsc --version`, reconnect and confirm the server version with `gsc_capabilities`.
 
 Uninstall with `npm uninstall -g @sonnivasquez/gsc-mcp` or `bun remove -g @sonnivasquez/gsc-mcp`. Removing the package does not revoke Google access or delete saved tokens. Follow the [uninstall guide](https://gscmcp.dev/docs/uninstall) to remove local data or revoke access.
 

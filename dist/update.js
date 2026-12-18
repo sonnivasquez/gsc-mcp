@@ -6,12 +6,14 @@ exports.reportUpdateFailure = reportUpdateFailure;
 const registry_version_js_1 = require("./registry-version.js");
 const client_config_js_1 = require("./client-config.js");
 const update_install_js_1 = require("./update-install.js");
+const update_compatibility_js_1 = require("./update-compatibility.js");
 const version_js_1 = require("./version.js");
 exports.UPDATE_USAGE = `
 Usage: gsc update [--check | --to <version>]
 
 Assisted update for global npm and Bun installations. Installs the selected
-release, verifies it, and reminds you to reload the MCP connection.
+release only after checking its runtime requirements, then verifies it.
+Check the executable configured in each MCP client before changing versions.
 
   --check          Compare installed and registry versions without installing
   --to <version>   Install a specific newer stable version
@@ -34,15 +36,20 @@ async function runUpdate(argv, deps = {}) {
         return 2;
     }
     const installed = deps.installedVersion ?? version_js_1.CLI_VERSION;
-    const result = target
-        ? { ok: true, latest: target }
-        : await (0, registry_version_js_1.fetchRegistryLatest)(deps.registryFetchImpl ?? fetch);
+    // Equal or older explicit targets remain offline no-ops.
+    const selectedOrder = target && (0, registry_version_js_1.compareSemver)(installed, target);
+    if (selectedOrder === 0 || selectedOrder === 1) {
+        console.log(selectedOrder === 0 ? `already up to date (${installed})` :
+            `installed ${installed} is ahead of requested version ${target}; nothing to update`);
+        return 0;
+    }
+    const result = await (0, registry_version_js_1.fetchRegistryRelease)(deps.registryFetchImpl ?? fetch, { target });
     if (!result.ok) {
-        console.log(`update check failed: registry latest unknown (${result.reason}); retry later.`);
+        console.log(`update check failed: ${target ? "requested version " + target : "registry latest"} unknown (${result.reason}). Keeping the installed version. Check gsc --version and retry later.`);
         return 1;
     }
-    const latest = result.latest;
-    const order = (0, registry_version_js_1.isStableVersion)(latest) ? (0, registry_version_js_1.compareSemver)(installed, latest) : null;
+    const latest = result.version;
+    const order = (0, registry_version_js_1.compareSemver)(installed, latest);
     if (order === null) {
         console.log("update check failed: registry latest unknown (unexpected-response); retry later.");
         return 1;
@@ -52,21 +59,29 @@ async function runUpdate(argv, deps = {}) {
         return 0;
     }
     if (order > 0) {
-        const label = target ? "requested version" : "registry latest";
-        console.log(`installed ${installed} is ahead of ${label} ${latest}; nothing to update`);
+        console.log(`installed ${installed} is ahead of registry latest ${latest}; nothing to update`);
         return 0;
     }
-    if (checkOnly) {
-        console.log(`installed ${installed}, registry latest ${latest} — run gsc update for global installs or update the npx version, local package or plugin and reconnect`);
-        return 0;
+    const blocked = (0, update_compatibility_js_1.updateBlock)(result, deps.runtime);
+    const summary = `installed ${installed}, ${target ? "requested" : "registry latest"} ${latest}`;
+    if (blocked) {
+        console.log(`${summary}. ${blocked}`);
+        return checkOnly ? 0 : 1;
     }
     const installation = await (deps.findInstallation ?? update_install_js_1.findGlobalInstallation)((0, client_config_js_1.packageEntrypointPath)());
+    if (checkOnly) {
+        const advice = installation && installation !== "not-global"
+            ? `Global ${installation.manager} install. Run gsc update --to ${latest}.`
+            : "Check the npx version, local package or plugin configured in the MCP client.";
+        console.log(`${summary}. Compatible with this runtime. ${advice}`);
+        return 0;
+    }
     if (!installation || installation === "not-global") {
         console.error("update: could not identify this global installation. Update it with its original package manager. For npx or a plugin, check the version in your MCP client and reconnect.");
         return 1;
     }
     console.log(`updating ${installed} -> ${latest} (${installation.manager})`);
-    const failure = (deps.install ?? update_install_js_1.installVersion)(installation, latest);
+    const failure = (deps.install ?? update_install_js_1.installVersion)(installation, result);
     if (failure) {
         reportUpdateFailure(failure);
         return 1;

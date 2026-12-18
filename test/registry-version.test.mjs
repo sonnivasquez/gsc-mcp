@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { compareSemver, fetchRegistryLatest, parseSemver } from "../dist/registry-version.js";
+import { compareSemver, fetchRegistryRelease, parseSemver } from "../dist/registry-version.js";
 
 test("registry comparison handles prereleases, metadata and invalid versions", () => {
   assert.equal(compareSemver("1.3.2-rc.2", "1.3.2-rc.10"), -1);
@@ -15,6 +15,6 @@ test("registry comparison handles prereleases, metadata and invalid versions", (
 test("registry deadline covers stalled transport and body even if abort is ignored", async () => {
   const stall = () => new Promise(() => {});
   for (const fetchImpl of [stall, async () => ({ ok: true, json: stall })]) {
-    assert.deepEqual(await fetchRegistryLatest(fetchImpl, 20), { ok: false, reason: "timeout" });
+    assert.deepEqual(await fetchRegistryRelease(fetchImpl, { timeoutMs: 20 }), { ok: false, reason: "timeout" });
   }
 });

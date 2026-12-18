@@ -134,8 +134,8 @@ async function runCli(argv, handlers) {
                 console.error("doctor: unknown flag. See: gsc doctor --help.");
                 return 2;
             }
-            const { runDoctor, runDoctorOnline } = await import("./doctor.js");
-            console.log(JSON.stringify(online ? await runDoctorOnline({ toolCount: catalog_js_1.CANONICAL_TOOLS.length }) : runDoctor(), null, 2));
+            const { runDoctorLocal, runDoctorOnline } = await import("./doctor.js");
+            console.log(JSON.stringify(online ? await runDoctorOnline({ toolCount: catalog_js_1.CANONICAL_TOOLS.length }) : await runDoctorLocal(), null, 2));
             return 0;
         }
         case "update": {
