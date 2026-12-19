@@ -235,6 +235,8 @@ function InstallationPage() {
       <H2 id="next">Next</H2>
       <TopicLinks
         items={[
+          { to: "/guides/google-search-console-claude", label: "Connect Search Console to Claude Desktop or Code" },
+          { to: "/guides/google-search-console-mcp-comparison", label: "Compare Google Search Console MCP servers" },
           { to: "/docs/clients", label: "Choose an MCP client" },
           { to: "/docs/credentials", label: "Compare Google credentials and access modes" },
           { to: "/docs/commands", label: "Browse the command reference" },

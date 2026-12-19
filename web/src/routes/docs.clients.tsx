@@ -109,6 +109,8 @@ function ClientsPage() {
       <H2 id="next">More help</H2>
       <TopicLinks
         items={[
+          { to: "/guides/google-search-console-claude", label: "Connect Search Console to Claude Desktop or Code" },
+          { to: "/guides/google-search-console-mcp-comparison", label: "Compare Google Search Console MCP servers" },
           { to: "/docs", label: "Install Google Search Console MCP" },
           { to: "/docs/credentials", label: "Choose a credential and access mode" },
           { to: "/docs/commands", label: "Browse the command reference" },

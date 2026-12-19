@@ -1,0 +1,25 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:09.000
+Install the local server. Use Node.js 22 or later. This example installs version 1.3.2.
+
+00:00:09.000 --> 00:00:18.000
+Preview Claude Desktop. The dry run shows the steps without signing in or writing files.
+
+00:00:18.000 --> 00:00:27.000
+Check the Desktop entry. Look for read-only access and just the property you selected.
+
+00:00:27.000 --> 00:00:36.000
+Preview Claude Code. Claude Code registers gsc at user scope. Review the command before you approve it.
+
+00:00:36.000 --> 00:00:45.000
+Sign in outside the chat. Choose one command. Sign in through Google and select your own property.
+
+00:00:45.000 --> 00:00:54.000
+Verify your connection. Run these in your terminal. Keep all credentials out of chat.
+
+00:00:54.000 --> 00:01:03.000
+Ask about one URL. Use a URL on your selected property. Inspection is a read-only check.
+
+00:01:03.000 --> 00:01:12.000
+Read the inspection result. The canonicals match. Compare the crawl time with your deployment time.
