@@ -53,6 +53,11 @@ const TABS = ["web/src/components/ui/tabs.tsx"];
 const TOOL_CATALOG = ["src/gsc/catalog.ts", "web/src/lib/tools.ts"];
 
 const HOME = [
+  "web/src/components/product-demo.tsx",
+  "web/src/lib/product-demo.ts",
+  "web/public/guides/inspection.png",
+  "web/public/guides/walkthrough.mp4",
+  "web/public/guides/walkthrough.vtt",
   ...TOOL_CATALOG,
   "web/src/routes/index.tsx",
   "web/src/lib/install-prompt.ts",
@@ -83,6 +88,18 @@ const DOCS_INDEX = [
 // pages but carry no search demand, so they stay listed and lowest priority.
 const ROUTES = [
   { path: "/", changefreq: "monthly", priority: "1.0", sources: [...SHELL, ...HOME] },
+  {
+    path: "/guides/google-search-console-claude", changefreq: "monthly", priority: "0.8",
+    sources: [
+      ...SHELL, "web/src/components/guide.tsx", "web/src/routes/guides.google-search-console-claude.tsx",
+      "web/src/components/doc.tsx", "web/src/components/copy-button.tsx",
+      "web/public/guides/desktop.png", "web/public/guides/code.png",
+    ],
+  },
+  {
+    path: "/guides/google-search-console-mcp-comparison", changefreq: "monthly", priority: "0.8",
+    sources: [...SHELL, "web/src/components/guide.tsx", "web/src/routes/guides.google-search-console-mcp-comparison.tsx"],
+  },
   { path: "/docs", changefreq: "monthly", priority: "0.9", sources: [...SHELL, ...DOC_CHROME, ...DOCS_INDEX] },
   { path: "/docs/credentials", changefreq: "monthly", priority: "0.8", sources: [...SHELL, ...DOC_CHROME, "web/src/routes/docs.credentials.tsx"] },
   { path: "/docs/clients", changefreq: "monthly", priority: "0.8", sources: [...SHELL, ...DOC_CHROME, ...TABS, "web/src/routes/docs.clients.tsx"] },

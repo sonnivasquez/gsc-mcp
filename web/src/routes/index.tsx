@@ -8,6 +8,7 @@ import { ClientLogo } from "@/components/client-logo";
 import { CopyButton } from "@/components/copy-button";
 import { GitHubIcon } from "@/components/github-icon";
 import { HomeFaq } from "@/components/home-faq";
+import { ProductDemo } from "@/components/product-demo";
 import { HomeUseCases } from "@/components/home-questions";
 import { FeaturedExample } from "@/components/home-use-cases";
 import { InstallWorkbench } from "@/components/install-workbench";
@@ -136,6 +137,7 @@ function HomePage() {
         </div>
       </section>
 
+      <ProductDemo />
       <HomeUseCases />
 
       <section id="tools" aria-labelledby="tools-heading" className="home-container home-tools">

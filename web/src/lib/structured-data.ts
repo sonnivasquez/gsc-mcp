@@ -1,3 +1,4 @@
+import { DEMO } from "@/lib/product-demo";
 import { FAQS } from "@/components/home-faq";
 import { MAINTAINER, PKG_NAME, SITE_NAME, SITE_ORIGIN, siteOgImage } from "@/lib/site";
 
@@ -22,6 +23,15 @@ export function homeStructuredData(description: string): Record<string, unknown>
           "@type": "WebSite",
           name: SITE_NAME,
           url: SITE_ORIGIN,
+        },
+        {
+          "@type": "VideoObject",
+          name: DEMO.name,
+          description: DEMO.description,
+          thumbnailUrl: SITE_ORIGIN + DEMO.poster,
+          contentUrl: SITE_ORIGIN + DEMO.video,
+          duration: "PT1M12S",
+          uploadDate: "2026-12-19T02:49:00-05:00",
         },
         {
           "@type": "SoftwareApplication",
