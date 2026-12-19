@@ -20,11 +20,13 @@ const analytics_rules_js_1 = require("./gsc/analytics-rules.js");
 function phrase(parts) {
     return parts.join("");
 }
-function textResult(value) {
+function textResult(value, compact = false) {
     return {
-        content: [{ type: "text", text: JSON.stringify(value, null, 2) }],
+        content: [{ type: "text", text: JSON.stringify(value, null, compact ? 0 : 2) }],
     };
 }
+// Apply formatting after the envelope's normal row budget and dataset registration.
+const compact = zod_1.z.boolean().optional().describe("Minify JSON without changing fields or rows.");
 const described = (label) => zod_1.z.string().describe(label);
 function indexingAction() {
     return zod_1.z.enum(["URL_UPDATED", "URL_DELETED"]).default("URL_UPDATED").describe(phrase([
@@ -134,7 +136,8 @@ async function serve(opts) {
         sortDirection: zod_1.z.string().optional().describe("asc or desc (default desc)"),
         resultLimit: zod_1.z.number().optional().describe("Rows returned, 1-200 (default 50)"),
         maxFetchRows: zod_1.z.number().optional().describe("Rows retrieved, 1-50000 (default 5000)"),
-    }, async (args) => textResult(await (0, tools_js_1.gscSearchAnalytics)(args)));
+        compact,
+    }, async ({ compact, ...args }) => textResult(await (0, tools_js_1.gscSearchAnalytics)(args), compact));
     readTool("gsc_inspect_urls", (0, tool_descriptions_js_1.toolDescription)("gsc_inspect_urls"), {
         siteUrl: described("Exact GSC property identifier"),
         urls: zod_1.z.array(zod_1.z.string()).min(1).max(10),
@@ -157,7 +160,8 @@ async function serve(opts) {
         includeTimeline: zod_1.z.boolean().optional(),
         includeComparison: zod_1.z.boolean().optional(),
         baseline: zod_1.z.string().optional().describe("previous_period, previous_year, or omitted"),
-    }, async (args) => textResult(await (0, tools_js_1.gscPerformanceOverview)(args)));
+        compact,
+    }, async ({ compact, ...args }) => textResult(await (0, tools_js_1.gscPerformanceOverview)(args), compact));
     readTool("gsc_compare_periods", (0, tool_descriptions_js_1.toolDescription)("gsc_compare_periods"), {
         siteUrl: described("Exact GSC property identifier"),
         dimension: described("page, query, country, device or none"),

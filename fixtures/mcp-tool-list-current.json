@@ -760,6 +760,10 @@
         "maxFetchRows": {
           "type": "number",
           "description": "Rows retrieved, 1-50000 (default 5000)"
+        },
+        "compact": {
+          "description": "Minify JSON without changing fields or rows.",
+          "type": "boolean"
         }
       },
       "required": [
@@ -900,6 +904,10 @@
         "baseline": {
           "type": "string",
           "description": "previous_period, previous_year, or omitted"
+        },
+        "compact": {
+          "description": "Minify JSON without changing fields or rows.",
+          "type": "boolean"
         }
       },
       "required": [

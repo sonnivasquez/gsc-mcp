@@ -134,6 +134,8 @@ test("registered MCP tools preserve the 29-name snapshot and expose the extended
     assert.equal(messages.get(1).result.serverInfo.name, "gsc-mcp");
     assert.equal(currentToolList.length, 34);
     assert.deepEqual(messages.get(2).result.tools, currentToolList);
+    assert.deepEqual(currentToolList.filter(t => t.inputSchema.properties.compact).map(t => t.name).sort(),
+      ["gsc_performance_overview", "gsc_search_analytics"]);
     for (const name of ["gsc_submit_url", "gsc_submit_batch"]) {
       const { description } = currentToolList.find(tool => tool.name === name);
       assert.match(description, /write access/i);
@@ -144,6 +146,12 @@ test("registered MCP tools preserve the 29-name snapshot and expose the extended
       assert.ok(current, old.name);
       for (const key of Object.keys(old.inputSchema.properties)) assert.ok(key in current.inputSchema.properties, `${old.name}.${key}`);
       assert.deepEqual(current.inputSchema.required, old.inputSchema.required);
+      if (old.name === "gsc_performance_overview") {
+        const { compact, ...properties } = current.inputSchema.properties;
+        assert.equal(compact.type, "boolean");
+        assert.deepEqual({ ...current, inputSchema: { ...current.inputSchema, properties } }, old);
+        continue;
+      }
       // These tools changed description only. Keep all other fields identical.
       if (["gsc_list_sites", "gsc_genai_conversation_queries"].includes(old.name)) {
         assert.deepEqual({ ...current, description: old.description }, old);

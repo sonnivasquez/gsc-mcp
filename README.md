@@ -85,6 +85,10 @@ Quick Connect is the path that skips creating a Google Cloud OAuth client. Custo
 
 These are analysis tools. Opportunity and cannibalization results are candidates to review, not proof that a particular SEO change will improve rankings.
 
+### Compact responses
+
+Starting in 1.4.0, add `"compact": true` to `gsc_search_analytics` or `gsc_performance_overview` for single-line JSON. This removes formatting whitespace and preserves the same fields, rows, warnings and limits. Omit the flag for indented JSON. For additional Search Analytics rows, pass `meta.datasetId` to `gsc_get_dataset` in the same session and profile. [Examples](docs/tools.md#respuestas-compactas).
+
 ### Google AI traffic and platform profiles in 1.3.0
 
 > How many clicks came from Google’s AI features in November? Show the total first, then the top ten pages by clicks.

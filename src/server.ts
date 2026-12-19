@@ -45,11 +45,14 @@ function phrase(parts: readonly string[]): string {
   return parts.join("");
 }
 
-function textResult(value: unknown) {
+function textResult(value: unknown, compact = false) {
   return {
-    content: [{ type: "text" as const, text: JSON.stringify(value, null, 2) }],
+    content: [{ type: "text" as const, text: JSON.stringify(value, null, compact ? 0 : 2) }],
   };
 }
+
+// Apply formatting after the envelope's normal row budget and dataset registration.
+const compact = z.boolean().optional().describe("Minify JSON without changing fields or rows.");
 
 const described = (label: string) => z.string().describe(label);
 function indexingAction() {
@@ -256,8 +259,9 @@ export async function serve(opts: ServeOpts): Promise<void> {
       sortDirection: z.string().optional().describe("asc or desc (default desc)"),
       resultLimit: z.number().optional().describe("Rows returned, 1-200 (default 50)"),
       maxFetchRows: z.number().optional().describe("Rows retrieved, 1-50000 (default 5000)"),
+      compact,
     },
-    async (args) => textResult(await gscSearchAnalytics(args)),
+    async ({ compact, ...args }) => textResult(await gscSearchAnalytics(args), compact),
   );
 
   readTool(
@@ -303,8 +307,9 @@ export async function serve(opts: ServeOpts): Promise<void> {
       includeTimeline: z.boolean().optional(),
       includeComparison: z.boolean().optional(),
       baseline: z.string().optional().describe("previous_period, previous_year, or omitted"),
+      compact,
     },
-    async (args) => textResult(await gscPerformanceOverview(args)),
+    async ({ compact, ...args }) => textResult(await gscPerformanceOverview(args), compact),
   );
 
   readTool(

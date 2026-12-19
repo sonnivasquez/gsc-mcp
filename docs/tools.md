@@ -65,6 +65,29 @@ Deltas: `deltaX = actual − base`; `%` solo con base positiva
 (`ZERO_BASELINE` si base = 0); `positionImprovement = base − actual`
 (positivo = mejora).
 
+## Respuestas compactas
+
+Desde la versión 1.4.0, `gsc_search_analytics` y `gsc_performance_overview` aceptan
+`"compact": true`. El resultado es el mismo JSON en una línea. Si omites el
+parámetro o usas `false`, conservas la sangría habitual. Los espacios dentro de
+los valores se conservan. Los filtros, las unidades, los avisos, los errores y
+los límites de filas se aplican igual en ambos formatos.
+
+```json
+{"tool":"gsc_search_analytics","arguments":{"siteUrl":"https://example.com/","startDate":"2026-11-01","endDate":"2026-11-30","dimensions":["query"],"resultLimit":50,"compact":true}}
+```
+
+Para consultar más filas ya recuperadas, pasa `meta.datasetId` a
+`gsc_get_dataset` en la misma sesión y perfil. Sigue `data.nextCursor` hasta
+que sea `null`. La paginación local evita nuevas consultas a Google.
+
+```json
+{"tool":"gsc_performance_overview","arguments":{"siteUrl":"https://example.com/","preset":"last_90_days","includeComparison":true,"compact":true}}
+```
+
+El resumen mantiene la serie temporal y la comparación solicitadas. Usa
+`includeTimeline: false` si prefieres omitir la serie.
+
 ## Catálogo
 
 | Tool | Tipo | Hace |

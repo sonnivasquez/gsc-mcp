@@ -60,6 +60,7 @@ const DOC_SECTIONS: Record<string, readonly SectionLink[]> = {
     { id: "multimodal", label: "Web multimodal performance" },
     { id: "hourly", label: "Hourly data" },
     { id: "appearance", label: "Search appearance" },
+    { id: "compact", label: "Compact responses" },
     { id: "report-rules", label: "Report rules" },
     { id: "timeline", label: "Cannibalization timeline" },
     { id: "evidence", label: "Coverage and evidence" },
