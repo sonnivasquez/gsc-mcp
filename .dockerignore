@@ -16,6 +16,7 @@ dist
 web/node_modules
 web/dist
 web/.wrangler
+telemetry
 web/coverage
 coverage
 

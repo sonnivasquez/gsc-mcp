@@ -1,6 +1,7 @@
 import { terminalPromptAdapter, type PromptAdapter } from "../setup/flow.js";
 import { resolveSetupLocale, translateSetup, type SetupLocale } from "../setup/i18n.js";
 import type { CountsV1 } from "./contract.js";
+import type { Receiver } from "./session.js";
 import {
   deleteTelemetry, disableTelemetry, requestConsent, resetTelemetry, telemetryBlocked, telemetryStatus,
 } from "./preferences.js";
@@ -42,7 +43,9 @@ async function showStatus(locale: SetupLocale): Promise<void> {
   if (status.pending) console.log(translateSetup(locale, "telemetryPending"));
 }
 
-export async function runTelemetry(args: string[]): Promise<number> {
+// As with counts, only offline integration tests currently supply a receiver.
+// Deletion has its own route and never carries a batch or public ID.
+export async function runTelemetry(args: string[], receiver?: Receiver): Promise<number> {
   const locale = resolveSetupLocale();
   const usage = "gsc telemetry status|preview|enable|disable|reset|delete";
   const [command] = args;
@@ -65,7 +68,15 @@ export async function runTelemetry(args: string[]): Promise<number> {
       return 0;
     }
     if (command === "delete") {
-      const result = await deleteTelemetry();
+      const result = await deleteTelemetry(receiver && (async ({ deletion_secret }) => {
+        const response = await receiver("https://telemetry.gscmcp.dev/v1/delete", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          credentials: "omit", redirect: "error", referrerPolicy: "no-referrer",
+          signal: AbortSignal.timeout(1000), body: JSON.stringify({ deletion_secret }),
+        });
+        void response.body?.cancel().catch(() => {});
+        return response.status === 204;
+      }));
       console.log(translateSetup(locale, "telemetryOff"));
       console.log(translateSetup(locale, result === "none" ? "telemetryNone" :
         result === "pending" ? "telemetryPending" : "telemetryDeleted"));

@@ -1,0 +1,17 @@
+{
+  "name": "gsc-telemetry-local",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "types": "wrangler types worker-configuration.d.ts --strict-vars=false",
+    "check": "npm run types && tsc --noEmit && wrangler deploy --dry-run --outdir .wrangler/bundle",
+    "test": "node --test checks/local.mjs",
+    "demo": "node checks/demo.mjs"
+  },
+  "devDependencies": {
+    "wrangler": "4.147.0",
+    "miniflare": "5.20261001.0-alpha",
+    "esbuild": "0.28.1",
+    "typescript": "5.9.3"
+  }
+}

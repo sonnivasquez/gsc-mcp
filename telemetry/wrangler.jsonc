@@ -1,0 +1,28 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "gsc-telemetry-local",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-10-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "send_metrics": false,
+  "observability": { "enabled": false, "logs": { "enabled": false }, "traces": { "enabled": false } },
+  "vars": {
+    "INGEST": "off",
+    "DAILY_LIMIT": "0",
+    "VERSIONS": "1.3.2,1.4.0"
+  },
+  "secrets": { "required": ["KEYRING", "PANEL_PASSWORD"] },
+  "d1_databases": [{
+    "binding": "DB",
+    "database_name": "gsc-telemetry-local",
+    "database_id": "00000000-0000-0000-0000-000000000000",
+    "remote": false,
+    "migrations_dir": "migrations"
+  }],
+  "ratelimits": [{
+    "name": "LIMITER", "namespace_id": "1401",
+    "simple": { "limit": 120, "period": 60 }
+  }],
+  "triggers": { "crons": ["5 0 * * *"] }
+}

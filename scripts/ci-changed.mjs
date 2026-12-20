@@ -61,6 +61,8 @@ export function classify(files) {
       continue;
     } else if (file === 'web/public/install.sh') {
       mcp = web = true;
+    } else if (file.startsWith('telemetry/')) {
+      mcp = true;
     } else if (SHARED_EXACT.has(file) || file.startsWith(WORKFLOWS_PREFIX)) {
       return { ...ALL };
     } else if (file.startsWith(WEB_PREFIX) || WEB_ONLY.has(file)) {

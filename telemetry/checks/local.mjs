@@ -1,0 +1,276 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { runtime, day, url, secret, derive } from "./runtime.mjs";
+const week = "2026-W51";
+const first = { metric:"first_seen", period:week, origin:"new" };
+const connected = { metric:"connected_day", period:day };
+const active = { metric:"active_week", period:week };
+const daily = { metric:"active_day", period:day };
+const monthly = { metric:"active_month", period:"2026-12" };
+const client = { metric:"active_client_week", period:week, client:"codex" };
+const version = { metric:"active_version_week", period:week, version:"1.4.0" };
+const activation = { metric:"activated_7d", period:week };
+const packet = (id, counts) => ({ schema:1, installation_id:id, counts });
+const query = async (db,sql) => (await db.prepare(sql).all()).results;
+const sum = async (db,table) => (await db.prepare("SELECT count(*) n FROM "+table).first()).n;
+async function setup(t,...args) {
+  const f = await runtime(...args);
+  t.after(()=>f.mf.dispose());
+  return f;
+}
+
+test("concurrent duplicates, two clients, one active installation, one country per metric", async t => {
+  const {db,send} = await setup(t);
+  const a = secret(), b = secret();
+  const batch = packet(a,[activation,first,connected,active,daily,monthly,client,version]);
+  const many = await Promise.all(["PE","CL","US","PE"].map(code=>send("/v1/counts",batch,code)));
+  for(const response of many) {
+    assert.equal(response.status,204);
+    assert.equal(await response.text(),"");
+  }
+  t.diagnostic("Concurrent batches, D1 rows read/written: "+many.map(r=>r.headers.get("x-test-rows")).join(" / "));
+  await send("/v1/counts",packet(a,[active,{...client,client:"cursor"}]),"ES");
+  await send("/v1/counts",packet(b,[connected]));
+  assert.equal(await sum(db,"seen"),10);
+  const geo = await query(db,"SELECT * FROM totals WHERE series='country'");
+  assert.equal(geo.length,2);
+  assert.equal(geo[0].label,geo[1].label);
+  assert.ok(["PE","CL","US"].includes(geo[0].label));
+  const totals = await query(db,"SELECT * FROM totals WHERE series='base'");
+  assert.equal(totals.filter(r=>r.metric==="active_client_week").length,2);
+  assert.equal(totals.find(r=>r.metric==="connected_day").n,2);
+  assert.equal(totals.find(r=>r.metric==="active_week").n,1);
+  assert.equal(totals.find(r=>r.metric==="activated_7d").n,1);
+  const marks=JSON.stringify(await query(db,"SELECT * FROM seen"));
+  for (const value of [a,b,"PE","ES","CL","US","country","127.0.0.1"]) assert.ok(!marks.includes(value));
+});
+
+test("country is closed, ignores supplied headers and changes only at a new week", async t=>{
+  const {db,send,change} = await setup(t);
+  for(const country of ["XX","T1",null,"ZZ","NOT_REAL","xx"]) {
+    const res=await send("/v1/counts",packet(secret(),[first,active]),country,{"CF-IPCountry":"US"});
+    assert.equal(res.status,204);
+  }
+  const id=secret();
+  await send("/v1/counts",packet(id,[first,active]),"PE");
+  await send("/v1/counts",packet(id,[first,active]),"ES");
+  const rows=await query(db,"SELECT label,n FROM totals WHERE series='country' ORDER BY label");
+  assert.deepEqual(rows,[{label:"PE",n:1},{label:"PE",n:1},{label:"unknown",n:6},{label:"unknown",n:6}]);
+  await change({ CLOCK:"2026-12-21" });
+  const later=await send("/v1/counts",packet(id,[{...first,period:"2026-W52"},{...active,period:"2026-W52"}]),"ES");
+  assert.equal(later.status,204);
+  assert.deepEqual(await query(db,"SELECT metric,label FROM totals WHERE series='country' AND period='2026-W52'"),
+    [{metric:"active_week",label:"ES"}]);
+});
+
+test("reject an invalid batch before storage, including compressed, credentialed, extra and oversized inputs", async t=>{
+  const {db,send,mf} = await setup(t);
+  const valid=packet(secret(),[connected]);
+  for(const body of ["bad", {...valid,country:"PE"}, {...valid,ip:"PRIVATE"}, {...valid,installation_id:"bad"},
+    {...valid,counts:[connected,{...active,siteUrl:"PRIVATE"}]}, {...valid,counts:[active,active]},
+    {...valid,counts:[{...connected,period:"2026-01-01"}]}, {...valid,counts:[{...version,version:"99.1.1"}]},
+    {...valid,counts:[...Array(9).fill(connected)]}]) {
+    const r=await send("/v1/counts",body);
+    assert.equal(r.status,400);
+    assert.equal(await r.text(),"");
+  }
+  for(const h of [{"content-encoding":"gzip"},{"content-type":"text/plain"},{cookie:"x"},{"authorization":"PRIVATE"}])
+    assert.equal((await send("/v1/counts",valid,"PE",h)).status,415);
+  assert.equal((await send("/v1/counts","a".repeat(2049))).status,413);
+  assert.equal((await send("/v1/counts?x=PRIVATE",valid)).status,400);
+  assert.equal((await mf.dispatchFetch(url+"/v1/counts")).status,405);
+  assert.equal(await sum(db,"budget"),0);
+  assert.equal(await sum(db,"seen"),0);
+});
+
+test("a D1 failure rolls back prior marks, totals and budget together", async t=>{
+  const {db,send}=await setup(t);
+  await db.prepare("CREATE TRIGGER break_test BEFORE INSERT ON totals WHEN NEW.series='country' BEGIN SELECT RAISE(ABORT,'test'); END").run();
+  const payload=packet(secret(),[connected,active]);
+  assert.equal((await send("/v1/counts",payload)).status,503);
+  for(const table of ["totals","seen","budget"]) assert.equal(await sum(db,table),0);
+  await db.prepare("DROP TRIGGER break_test").run();
+  assert.equal((await send("/v1/counts",payload)).status,204);
+  assert.equal(await sum(db,"totals"),3);
+});
+
+test("only an eligible new cohort can activate and only with first success", async t=>{
+  const {db,send}=await setup(t);
+  for(const origin of ["unknown","existing","reactivated","new"]) {
+    const id=secret();
+    await send("/v1/counts",packet(id,[{...first,origin},activation]));
+    await send("/v1/counts",packet(id,[daily,activation]));
+  }
+  assert.deepEqual(await query(db,"SELECT n FROM totals WHERE metric='activated_7d'"),[{n:1}]);
+});
+
+test("rotation, proof of deletion, suppression during concurrent replay and offline cutoff", async t=>{
+  const old=secret(), current=secret(), proof=secret(), id=derive(proof);
+  const {db,send,change}=await setup(t,{KEYRING:"v1:"+old});
+  const payload=packet(id,[connected,active]);
+  await send("/v1/counts",payload);
+  await change({KEYRING:"v2:"+current+",v1:"+old});
+  assert.equal((await send("/v1/counts",payload)).status,204);
+  assert.equal(await sum(db,"seen"),2);
+  const rows=await query(db,"SELECT DISTINCT k FROM seen");
+  assert.equal(rows.length,1);
+  assert.match(rows[0].k,/^v2:/);
+  assert.equal((await send("/v1/delete",{installation_id:id})).status,400);
+  await send("/v1/delete",{deletion_secret:id});
+  assert.equal(await sum(db,"seen"),2);
+  const erase=()=>send("/v1/delete",{deletion_secret:proof});
+  const result=await Promise.all([erase(),send("/v1/counts",payload),erase()]);
+  for(const r of result) assert.equal(r.status,204);
+  await send("/v1/counts",payload);
+  assert.equal(await sum(db,"seen"),0);
+  assert.deepEqual(await query(db,"SELECT DISTINCT n FROM totals"),[{n:1}]);
+  assert.deepEqual(await query(db,"SELECT * FROM coverage"),[{day,verified:0}]);
+  await change({INGEST:"off"});
+  assert.equal((await send("/v1/counts",packet(secret(),[connected]))).status,503);
+  assert.equal((await erase()).status,204);
+});
+
+test("a batch cannot exceed the remaining budget and burst controls run before D1", async t=>{
+  const {db,send}=await setup(t,{DAILY_LIMIT:"3"},3);
+  const push=()=>send("/v1/counts",packet(secret(),[active,connected]));
+  const codes=await Promise.all([push(),push()].map(p=>p.then(r=>r.status)));
+  assert.deepEqual(codes.sort(),[204,429]);
+  assert.equal(await sum(db,"seen"),2);
+  assert.equal((await send("/v1/counts",packet(secret(),[connected]))).status,204);
+  const limited=await push();
+  assert.equal(limited.status,429);
+  assert.equal(limited.headers.get("x-test-rows"),"0,0");
+  assert.equal((await db.prepare("SELECT used FROM budget").first()).used,3);
+});
+
+test("scheduled maintenance respects 90 UTC days, including after restoration", async t=>{
+  const {db,mf}=await setup(t);
+  for(const age of [89,90]) {
+    await db.prepare("INSERT INTO seen VALUES(?,'active_day','old','',date(?,'-'||?||' days'),0)").bind(secret(),day,age).run();
+    await db.prepare("INSERT INTO suppressed VALUES(?,date(?,'+'||?||' days'))").bind(secret(),day,90-age).run();
+  }
+  const worker=await mf.getWorker();
+  await worker.scheduled();
+  assert.equal(await sum(db,"seen"),1);
+  assert.equal(await sum(db,"suppressed"),1);
+  await db.prepare("INSERT INTO seen VALUES('old','active_day','old','','2020-01-01',0)").run();
+  await worker.scheduled();
+  assert.equal(await sum(db,"seen"),1);
+});
+
+test("dashboard needs credentials, verified periods and groups with at least ten installations", async t=>{
+  const {sample}=await import("./sample.mjs");
+  const {mf,db,panel}=await setup(t);
+  for (const headers of [{},{authorization:"Basic abc"},{authorization:"Bearer bad"}]) {
+    const res=await mf.dispatchFetch(url+"/dashboard",{headers});
+    assert.equal(res.status,401);
+    assert.equal(await res.text(),"");
+    assert.equal(res.headers.get("x-test-rows"),"0,0");
+  }
+  assert.equal((await mf.dispatchFetch(url+"/dashboard?range=1")).status,400);
+  await sample(db);
+  const response=await panel();
+  assert.equal(response.status,200);
+  assert.equal(response.headers.get("cache-control"),"private, no-store");
+  t.diagnostic("Dashboard D1 rows read/written: "+response.headers.get("x-test-rows"));
+  const html=await response.text();
+  assert.match(html,/68%/);
+  assert.match(html,/Codex/);
+  assert.match(html,/Perú/);
+  assert.match(html,/1[,.]?537/);
+  assert.match(html,/4[,.]?321/);
+  assert.doesNotMatch(html,/synthetic-|installation_id|deletion_secret|<script|https?:\/\//);
+  await db.prepare("UPDATE totals SET n=9 WHERE label='other'").run();
+  await db.prepare("UPDATE coverage SET verified=0 WHERE day='2026-11-30'").run();
+  const redacted=await (await panel()).text();
+  assert.doesNotMatch(redacted,/Codex|Cursor|68%/);
+  assert.match(redacted,/Perú/);
+  await db.prepare("DELETE FROM coverage").run();
+  const unavailable=await (await panel()).text();
+  assert.doesNotMatch(unavailable,/Perú|1[,.]?537|68%/);
+  assert.match(unavailable,/4[,.]?321/);
+});
+
+test("two connections on Monday, one repeats Tuesday, distinct interval still reports two",async t=>{
+  const {db,send,change}=await setup(t,{CLOCK:"2026-12-14"});
+  const a=secret(),b=secret();
+  const packetFor=(k,period,extra=[])=>packet(k,[{...connected,period},...extra]);
+  await send("/v1/counts",packetFor(a,"2026-12-14",[active]));
+  await send("/v1/counts",packetFor(b,"2026-12-14"));
+  await change({CLOCK:"2026-12-15"});
+  await send("/v1/counts",packetFor(a,"2026-12-15"));
+  const [{uniqueCount,events}]=await query(db,"SELECT count(DISTINCT k) uniqueCount, count(*) events FROM seen WHERE metric='connected_day'");
+  assert.equal(uniqueCount,2);
+  assert.equal(events,3);
+  assert.deepEqual(await query(db,"SELECT n FROM totals WHERE metric='active_week' AND series='base'"),[{n:1}]);
+});
+
+test("compiled MCP and explicit deletion CLI work with the real local Worker, including a retry",async t=>{
+  const {mkdtempSync,rmSync}=await import("node:fs");
+  const {tmpdir}=await import("node:os");
+  const {join}=await import("node:path");
+  const {requestConsent,sessionIdentity,telemetryStatus}=await import("../../dist/telemetry/preferences.js");
+  const {startSession}=await import("../../dist/telemetry/session.js");
+  const {runTelemetry}=await import("../../dist/telemetry/cli.js");
+  const {db,mf}=await setup(t,{CLOCK:new Date().toISOString().slice(0,10)});
+  const home=mkdtempSync(join(tmpdir(),"gsc-d1-client-"));
+  const saved={...process.env};
+  const vars={GSC_DATA_DIR:home,CI:"0",DO_NOT_TRACK:"0",GSC_TELEMETRY:"1",GSC_TELEMETRY_DISABLED:"0",OTEL_SDK_DISABLED:"false"};
+  Object.assign(process.env,vars);
+  t.after(()=>{
+    for(const k of Object.keys(vars)) if(saved[k]===undefined) delete process.env[k]; else process.env[k]=saved[k];
+    rmSync(home,{recursive:true,force:true});
+  });
+  await requestConsent(true,"es",async()=>true);
+  const id=sessionIdentity();
+  const requests=[];
+  const receive=async (endpoint,options)=>{
+    requests.push({endpoint,body:JSON.parse(options.body)});
+    const {signal,...init}=options;
+    return mf.dispatchFetch(endpoint,{...init,cf:{country:"PE"}});
+  };
+  const session=startSession(receive,"codex");
+  t.after(()=>session.close());
+  session.success();
+  for(let i=0;i<200 && !await sum(db,"seen");i++) await new Promise(r=>setTimeout(r,10));
+  assert.equal(await sum(db,"seen"),7);
+  assert.equal(requests[0].body.installation_id,id);
+  assert.equal(await runTelemetry(["delete"],async()=>new Response(null,{status:503})),1);
+  assert.deepEqual(await telemetryStatus(),{consent:false,pending:true,blocked:false});
+  assert.equal(await runTelemetry(["delete"],receive),0);
+  assert.deepEqual(await telemetryStatus(),{consent:false,pending:false,blocked:false});
+  assert.equal(requests.length,2);
+  assert.equal(requests[1].endpoint,"https://telemetry.gscmcp.dev/v1/delete");
+  assert.deepEqual(Object.keys(requests[1].body),["deletion_secret"]);
+  assert.ok(derive(requests[1].body.deletion_secret)===id);
+  assert.equal(await sum(db,"seen"),0);
+  assert.equal(await sum(db,"suppressed"),1);
+  assert.equal(await sum(db,"budget"),1);
+});
+
+test("configuration failures stay closed and a disabled receiver leaves the private dashboard available",async t=>{
+  const {db,send,panel}=await setup(t,{KEYRING:"",PANEL_PASSWORD:""});
+  assert.equal((await send("/v1/counts",packet(secret(),[first]))).status,503);
+  assert.equal((await panel()).status,401);
+  assert.equal(await sum(db,"budget"),0);
+  const stopped=await setup(t,{DAILY_LIMIT:"0"});
+  assert.equal((await stopped.send("/v1/counts",packet(secret(),[first]))).status,503);
+  const response=await stopped.panel();
+  assert.equal(response.status,200);
+  assert.match(await response.text(),/Ingesta desactivada/);
+});
+
+test("emergency recovery discards a restored private snapshot if subsequent deletions cannot be verified",async t=>{
+  const {db,send}=await setup(t);
+  const key=secret();
+  await send("/v1/counts",packet(derive(key),[connected]));
+  const previous=await db.prepare("SELECT * FROM seen").first();
+  await send("/v1/delete",{deletion_secret:key});
+  await db.prepare("INSERT INTO seen VALUES(?,?,?,?,?,?)")
+    .bind(previous.k,previous.metric,previous.period,previous.dimension,previous.day,previous.eligible).run();
+  const {readFileSync}=await import("node:fs");
+  const sql=readFileSync(new URL("../recovery/discard.sql",import.meta.url),"utf8");
+  await db.batch(sql.split(";").filter(s=>s.trim()).map(s=>db.prepare(s)));
+  for (const table of ["seen","totals","coverage"]) assert.equal(await sum(db,table),0);
+  assert.equal(await sum(db,"suppressed"),1);
+});

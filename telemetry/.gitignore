@@ -1,0 +1,7 @@
+.dev.vars*
+.env*
+.wrangler/
+worker-configuration.d.ts
+*.sqlite*
+*.log
+.local/
