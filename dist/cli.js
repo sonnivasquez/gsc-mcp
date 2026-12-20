@@ -20,6 +20,9 @@ exports.HELP_TEXT = `gsc ${version_js_1.CLI_VERSION} — Google Search Console M
   gsc doctor [--online]                Offline check: runtime, paths, env, auth state
                                      (--online adds one bounded sites.list call)
   gsc update [--check | --to <ver>]   Check for or install a release
+  gsc telemetry status|preview        Inspect preferences or a fictional example
+  gsc telemetry enable|disable        Choose interactively or turn off offline
+  gsc telemetry delete|reset          Request erasure or discard local keys
   gsc auth login                        Connect Google in this terminal (browser)
   gsc auth status [--online]            Show session state without secrets
   gsc auth logout                       Delete the local OAuth session
@@ -38,6 +41,7 @@ Environment:
   GSC_SITE_URLS               JSON array of exact property IDs, or "all" alone for all current + future properties (explicit opt-in; legacy comma list read)
   GSC_DATA_DIR                Local state dir (default ~/.gsc-mcp)
   GSC_UPDATE_CHECK=0          Turn off automatic update checks
+  GSC_TELEMETRY=0             Block usage sharing for this process
   GSC_KEY_FILE                Service account JSON (service_account mode)
   GSC_SCOPES=readonly|full    Legacy scope tier (only without GSC_ACCESS_MODE)
 `;
@@ -79,6 +83,8 @@ async function runCli(argv, handlers) {
     switch (cmd) {
         case "setup":
             return handlers.setup(argv.slice(1));
+        case "telemetry":
+            return (await import("./telemetry/cli.js")).runTelemetry(argv.slice(1));
         case "auth": {
             const sub = argv[1];
             try {

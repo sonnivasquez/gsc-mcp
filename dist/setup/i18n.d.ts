@@ -66,6 +66,20 @@ export declare function parseSetupLanguage(value: string | undefined): SetupLoca
  * human-facing copy is localized there.
  */
 export interface SetupCatalog {
+    telemetryNotice: string;
+    telemetryScope: string;
+    telemetryChoice: string;
+    telemetryDetails: string;
+    telemetryOn: string;
+    telemetryOff: string;
+    telemetryBlocked: string;
+    telemetryInteractive: string;
+    telemetryError: string;
+    telemetryReset: string;
+    telemetryCancelled: string;
+    telemetryPending: string;
+    telemetryNone: string;
+    telemetryDeleted: string;
     usage: string;
     /** Full flag reference (`setup --help --verbose`); every documented flag. */
     usageVerbose: string;

@@ -8,6 +8,7 @@
 .codegraph
 .engram
 .gsc-mcp
+**/.gsc-telemetry.json*
 .DS_Store
 
 node_modules

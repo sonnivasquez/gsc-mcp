@@ -251,7 +251,15 @@ Choosing all properties also includes future properties and requires an explicit
 
 ## Privacy and data limits
 
-GSC MCP has no hosted MCP backend or product telemetry. OAuth tokens stay in your local data directory, `~/.gsc-mcp/` by default, or `GSC_DATA_DIR`. Quick Connect shares an OAuth application and its Google API quotas; it does not share your tokens or property access with the maintainer.
+GSC MCP runs locally. OAuth tokens stay in your local data directory, `~/.gsc-mcp/` by default, or `GSC_DATA_DIR`. Quick Connect shares an OAuth application and its Google API quotas. The maintainer receives neither your tokens nor access to your properties.
+
+This build stores usage preferences locally and sends no product metrics or country requests. Interactive setup asks once per data directory. Only choosing **Yes, share** creates a random installation ID. Enter declines. All clients sharing the directory share that decision and ID. Separate directories count as separate installations, even on one device.
+
+- `gsc telemetry status` shows your preference and any environment block. `gsc telemetry preview` shows a fictional example.
+- `gsc telemetry enable` opens the choice again after a refusal. `gsc telemetry disable` withdraws consent offline.
+- `gsc telemetry delete` turns sharing off and checks for remote deletion keys. The remote service is not connected in this build. `gsc telemetry reset` discards local keys after confirmation and keeps sharing off. Use `delete` first.
+
+Set `GSC_TELEMETRY=0`, `GSC_TELEMETRY_DISABLED=1`, `DO_NOT_TRACK=1` or `OTEL_SDK_DISABLED=true` to block sharing in a process. CI also blocks it. Environment variables, Google login, updates and `--yes` cannot grant consent.
 
 Each OAuth client ID and access mode (`readonly` or `full`) has its own session in that directory. GSC MCP can reuse an older `oauth-token.json` when its client and permissions match. If you see `AUTH_SESSION_MISMATCH`, check the OAuth client and `GSC_ACCESS_MODE`, then run `gsc auth login` with those same settings. Use a separate `GSC_DATA_DIR` for each Google account if they share a client ID and mode.
 

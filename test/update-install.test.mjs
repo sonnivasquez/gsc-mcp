@@ -128,6 +128,11 @@ for (const [manager, bunPrefix] of [["npm"], ["bun", "configured"], ["bun", "def
       const [moduleFile, entry, manager, url, tarball] = process.argv.slice(1);
       const { findGlobalInstallation, installVersion } = require(moduleFile);
       (async () => {
+        const prefs = require(path.join(path.dirname(moduleFile), "telemetry/preferences.js"));
+        process.env.GSC_DATA_DIR = path.join(process.cwd(), "isolated-data");
+        await prefs.disableTelemetry();
+        const preference = path.join(process.env.GSC_DATA_DIR, ".gsc-telemetry.json");
+        const beforeUpdate = fs.readFileSync(preference, "utf8");
         const found = await findGlobalInstallation(entry);
         const release = { version: "1.0.1", engines: { node: ">=22.0.0" } };
         const blocked = [{}, { node: ">=999.0.0", bun: ">=1.0.0" }];
@@ -161,6 +166,8 @@ for (const [manager, bunPrefix] of [["npm"], ["bun", "configured"], ["bun", "def
         });
         assert.equal(failure, undefined, JSON.stringify(verification));
         assert.equal(fs.existsSync(lock), false);
+        assert.equal(fs.readFileSync(preference, "utf8"), beforeUpdate);
+        assert.equal((await prefs.telemetryStatus()).consent, false);
         assert.equal(installVersion(found, { ...release, version: "1.0.0" }), "changed");
       })().catch(error => { console.error(error); process.exitCode = 1; });
     `;

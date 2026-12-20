@@ -1,6 +1,7 @@
 node_modules/
 .env
 *.json
+.gsc-telemetry.json*
 !package.json
 !compatibility-manifest.json
 !fixtures/*.json

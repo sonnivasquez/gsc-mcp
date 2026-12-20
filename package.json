@@ -71,7 +71,9 @@
     "NOTICE",
     "CHANGELOG.md",
     "scripts/test-mcp.sh",
-    "skills/google-search-console-mcp/**/*"
+    "skills/google-search-console-mcp/**/*",
+    "!**/.gsc-telemetry.json*",
+    "!**/.gsc-telemetry.json.lock/**"
   ],
   "engines": {
     "node": ">=22",

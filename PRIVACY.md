@@ -7,9 +7,29 @@
 | Sesión OAuth por cliente y modo de acceso | `~/.gsc-mcp/` o `GSC_DATA_DIR`; se intentan aplicar permisos `0700` al directorio y `0600` al archivo | Tu proceso local; los tokens se envían a Google para autenticar |
 | Credenciales aportadas por el usuario | Archivo en la ruta que configures; tú administras sus permisos | Tu proceso local, que las usa para autenticarse con Google |
 | Perfiles (allowlists) | Mismo directorio, sin secretos | Solo tu máquina |
+| Preferencia de estadísticas | `<GSC_DATA_DIR>/.gsc-telemetry.json` | Clientes locales del mismo directorio. El ID y la clave de borrado se generan solo tras aceptar. Mantén el archivo fuera de copias compartidas. |
 | Respuestas de tools | Proceso MCP → tu cliente MCP | **Tu cliente y su proveedor de IA** |
 | Historial opt-in | `<GSC_DATA_DIR>/history`, aislado por perfil/propiedad; GSC_HISTORY=1, 100 MiB, sin purga automática | Proceso local; las respuestas solicitadas llegan al cliente MCP |
 | Caché/datasets y sesiones de auditoría | Memoria del proceso (datasets: 15 min desde su creación; sesiones: 15 min de inactividad; pueden expulsarse por capacidad o al terminar el proceso) | El proceso local; los resultados solicitados llegan al cliente MCP |
+
+## Estadísticas opcionales
+
+Esta compilación solo guarda la elección local. No envía métricas ni consulta el país.
+El asistente interactivo pregunta una vez por directorio y Enter rechaza.
+El identificador aleatorio representa un directorio de datos. Una misma persona
+puede tener varios y varios clientes pueden compartir uno.
+
+Consulta la decisión con `gsc telemetry status` y el ejemplo ficticio con
+`gsc telemetry preview`. Puedes cambiar de opinión con `gsc telemetry enable`
+o retirar el permiso sin conexión con `gsc telemetry disable`. La autorización
+de Google y la comprobación de actualizaciones se gestionan por separado.
+
+`gsc telemetry delete` desactiva las estadísticas y comprueba si quedan
+claves para solicitar la supresión. El servicio remoto aún no está conectado.
+Si aparece una solicitud pendiente, debes repetir el comando cuando el servicio
+esté disponible. `gsc telemetry reset` elimina las claves locales tras confirmar
+y deja las estadísticas apagadas. Antes de usarlo o desinstalar, solicita la
+supresión con `delete` y comprueba el resultado.
 
 ## Lo que "local" NO significa
 

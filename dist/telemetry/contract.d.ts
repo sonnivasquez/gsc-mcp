@@ -32,10 +32,10 @@ declare const batch: z.ZodObject<{
             cursor: "cursor";
             codex: "codex";
             opencode: "opencode";
-            other: "other";
             claude_desktop: "claude_desktop";
             claude_code: "claude_code";
             vscode: "vscode";
+            other: "other";
         }>;
     }, z.core.$strict>, z.ZodObject<{
         metric: z.ZodLiteral<"active_version_week">;

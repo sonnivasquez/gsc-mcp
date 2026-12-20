@@ -5,9 +5,8 @@
  * Claude Code config for the user. The goal is that nobody ever edits a
  * config file or reads an OAuth tutorial to get started.
  *
- * Privacy model: tokens are cached at ~/.gsc-mcp/ on this machine and every
- * API call goes straight from this machine to Google. Nothing touches any
- * third party server.
+ * Google API calls go directly to Google. Optional usage preferences are
+ * separate from Google access, automatic updates and skill installation.
  */
 import type { searchconsole_v1 } from "googleapis";
 import * as fs from "fs";
@@ -1087,6 +1086,15 @@ export async function runSetup(argv: string[], deps: RunSetupDeps = {}): Promise
     }
 
     if (!opts.dryRun && ok && skillOk) {
+      if (!opts.yes && prompter.interactive && process.stdout.isTTY) {
+        try {
+          const { offerTelemetry } = await import("./telemetry/cli.js");
+          await offerTelemetry(prompter, locale);
+        } catch {
+          // A local preference failure must never break an otherwise usable setup.
+          console.error(translateSetup(locale, "telemetryError"));
+        }
+      }
       console.log(`\n${translateSetup(locale, "finishDone")}`);
       if (verbose) {
         console.log(translateSetup(locale, "finishToken", { path: decision.mode === "service-account" ? cachedTokenPath() : readSession().file }));

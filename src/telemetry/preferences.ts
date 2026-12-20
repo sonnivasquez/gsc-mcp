@@ -1,0 +1,242 @@
+// Local state only. Neither profiles nor environment variables can grant consent.
+import { createHash, randomBytes } from "node:crypto";
+import * as fs from "node:fs";
+import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { z } from "zod";
+import { dataDir } from "../profiles.js";
+import type { SetupLocale } from "../setup/i18n.js";
+
+const FILE = ".gsc-telemetry.json";
+const RETENTION = 90 * 86_400_000;
+const NOTICE = 1;
+const hex = z.string().length(64).regex(/^[a-f0-9]+$/);
+const time = z.number().int().nonnegative();
+const schema = z.strictObject({
+  schema: z.literal(1),
+  revision: z.number().int().positive(),
+  active: z.strictObject({
+    notice: z.literal(NOTICE),
+    locale: z.enum(["en", "es"]),
+    acceptedAt: time,
+    secret: hex,
+    installation_id: hex,
+    lastAttempt: time.optional(),
+  }).nullable(),
+  retired: z.array(z.strictObject({ secret: hex, expiresAt: time, pending: z.boolean() })),
+});
+type State = z.infer<typeof schema>;
+type Identity = NonNullable<State["active"]>;
+export type DeleteRequest = (proof: { deletion_secret: string }) => Promise<boolean>;
+
+function deriveId(secret: string): string {
+  return createHash("sha256").update("gsc-mcp/installation/v1\0", "utf8")
+    .update(Buffer.from(secret, "hex")).digest("hex");
+}
+
+export function telemetryBlocked(env = process.env): boolean {
+  return env.GSC_TELEMETRY === "0" || env.GSC_TELEMETRY_DISABLED === "1" || env.DO_NOT_TRACK === "1" ||
+    env.OTEL_SDK_DISABLED?.toLowerCase() === "true" ||
+    (!!env.CI && !/^(0|false)$/i.test(env.CI));
+}
+
+function missing(err: unknown): boolean {
+  return (err as NodeJS.ErrnoException)?.code === "ENOENT";
+}
+
+function checkDir(dir: string): void {
+  const stat = fs.lstatSync(dir);
+  if (!stat.isDirectory() || (process.platform !== "win32" &&
+      (stat.uid !== process.getuid?.() || (stat.mode & 0o022)))) throw Error("Unsafe data directory");
+}
+
+function read(file: string): State | undefined {
+  let stat;
+  try { stat = fs.lstatSync(file); } catch (err) {
+    if (missing(err)) return undefined;
+    throw err;
+  }
+  if (!stat.isFile() || stat.nlink !== 1 || stat.size > 1024 * 1024 ||
+      (process.platform !== "win32" && (stat.uid !== process.getuid?.() || (stat.mode & 0o077)))) throw Error("Unsafe preference file");
+  const parsed = schema.safeParse(JSON.parse(fs.readFileSync(file, "utf8")));
+  if (!parsed.success) throw Error("Invalid preferences");
+  const { active } = parsed.data;
+  if (active && (deriveId(active.secret) !== active.installation_id ||
+      active.acceptedAt > Date.now() || (active.lastAttempt ?? 0) > Date.now() ||
+      (active.lastAttempt !== undefined && active.lastAttempt < active.acceptedAt))) throw Error("Invalid identity");
+  if (parsed.data.retired.some(item => item.expiresAt > Date.now() + RETENTION ||
+      item.secret === active?.secret)) throw Error("Invalid deletion key");
+  return parsed.data;
+}
+
+// Lock only for the local read/modify/rename. Never wait for input or a
+// network response while holding it. A stuck lock denies access.
+async function transaction<T>(fn: (state: State | undefined, save: (next: State) => void) => T,
+  reset = false): Promise<T> {
+  const dir = dataDir();
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  checkDir(dir);
+  const file = join(dir, FILE);
+  const lock = file + ".lock";
+  const temp = join(lock, "next");
+  for (let tries = 0; ; tries++) {
+    try { fs.mkdirSync(lock, { mode: 0o700 }); break; }
+    catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "EEXIST" || tries >= 50) throw err;
+      await delay(10);
+    }
+  }
+  try {
+    let state: State | undefined;
+    try { state = read(file); } catch (error) {
+      if (!reset) throw error;
+    }
+    const save = (next: State) => {
+      const json = JSON.stringify(next);
+      if (json.length > 1024 * 1024) throw Error("Preferences full");
+      fs.writeFileSync(temp, json, { flag: "wx", mode: 0o600 });
+      fs.renameSync(temp, file);
+    };
+    if (state && !reset) {
+      const keep = state.retired.filter(item => item.expiresAt > Date.now());
+      if (keep.length !== state.retired.length) {
+        state.retired = keep;
+        save(state);
+      }
+    }
+    return fn(state, save);
+  } finally {
+    try { fs.unlinkSync(temp); } catch { /* already published */ }
+    fs.rmdirSync(lock);
+  }
+}
+
+function off(state?: State): State {
+  return { schema: 1, revision: (state?.revision ?? 0) + 1, active: null, retired: state?.retired ?? [] };
+}
+
+function snapshot(): State | undefined {
+  const dir = dataDir();
+  try { checkDir(dir); } catch (err) {
+    if (missing(err)) return undefined;
+    throw err;
+  }
+  if (fs.existsSync(join(dir, FILE + ".lock"))) throw Error("Busy");
+  return read(join(dir, FILE));
+}
+
+export async function telemetryStatus() {
+  const state = snapshot();
+  const pending = state?.retired.some(item => item.pending && item.expiresAt > Date.now()) ?? false;
+  if (state?.retired.some(item => item.expiresAt <= Date.now())) await transaction(() => {});
+  return { consent: !!state?.active, blocked: telemetryBlocked(), pending };
+}
+
+// Reserve one prompt per directory without storing an identifier. Even a
+// closed terminal leaves a negative preference. A subsequent disable wins
+// over a stale prompt, including when the prompt was opened by another CLI.
+export async function requestConsent(explicit: boolean, locale: SetupLocale, ask: () => Promise<boolean>): Promise<boolean> {
+  if (telemetryBlocked()) return false;
+  const ticket = await transaction((state, save) => {
+    if (state?.active || (state && !explicit)) return undefined;
+    const reserved = off(state);
+    save(reserved);
+    return reserved.revision;
+  });
+  if (ticket === undefined || telemetryBlocked() || await ask() !== true) return false;
+  return transaction((state, save) => {
+    if (!state || state.revision !== ticket || state.active || telemetryBlocked()) return false;
+    const secret = randomBytes(32).toString("hex");
+    state.active = { notice: NOTICE, locale, acceptedAt: Date.now(), secret, installation_id: deriveId(secret) };
+    state.revision++;
+    save(state);
+    return true;
+  });
+}
+
+// Capture only after MCP initialization. A caller must use the same identity
+// at dispatch, never adopt a new consent on behalf of an older session.
+export function sessionIdentity(): string | undefined {
+  if (telemetryBlocked()) return undefined;
+  try {
+    const state = snapshot();
+    if (state?.retired.some(item => item.expiresAt <= Date.now())) {
+      void transaction(() => {}).catch(() => {});
+    }
+    return state?.active?.installation_id;
+  } catch { return undefined; }
+}
+
+// Start under the same lock as withdrawal, then release it before waiting
+// for I/O. An old session cannot start work under a new identity.
+export async function withConsent(id: string, start: (signal: AbortSignal) => Promise<boolean>): Promise<boolean> {
+  if (telemetryBlocked() || sessionIdentity() !== id) return false;
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setInterval> | undefined;
+  try {
+    const transfer = await transaction((state, save) => {
+      if (!state?.active || state.active.installation_id !== id || telemetryBlocked()) return;
+      state.active.lastAttempt = Date.now();
+      save(state);
+      return { finished: start(controller.signal) };
+    });
+    if (!transfer) return false;
+    timer = setInterval(() => {
+      if (sessionIdentity() !== id) controller.abort();
+    }, 50);
+    timer.unref();
+    return await transfer.finished && sessionIdentity() === id;
+  } catch {
+    controller.abort();
+    return false;
+  } finally {
+    clearInterval(timer);
+  }
+}
+
+function retire(state: State, active: Identity): void {
+  // An identity never used for a transmission has no remote records.
+  if (active.lastAttempt === undefined) return;
+  const expiresAt = active.lastAttempt + RETENTION;
+  if (expiresAt > Date.now()) state.retired.push({ secret: active.secret, expiresAt, pending: false });
+}
+
+export async function disableTelemetry(): Promise<void> {
+  await transaction((state, save) => {
+    const next = off(state);
+    if (state?.active) retire(next, state.active);
+    save(next);
+  });
+}
+
+// Only after the CLI's explicit destructive-action warning.
+export async function resetTelemetry(): Promise<void> {
+  await transaction((state, save) => save({ ...off(state), retired: [] }), true);
+}
+
+export async function deleteTelemetry(erase?: DeleteRequest): Promise<"none" | "pending" | "deleted"> {
+  const secrets = await transaction((state, save) => {
+    const next = off(state);
+    if (state?.active) retire(next, state.active);
+    for (const item of next.retired) item.pending = true;
+    save(next);
+    return next.retired.map(item => item.secret);
+  });
+  if (!secrets.length) return "none";
+  if (!erase || telemetryBlocked()) return "pending";
+  let pending = false;
+  for (const secret of secrets) {
+    try {
+      if (telemetryBlocked() || await erase({ deletion_secret: secret }) !== true) {
+        pending = true;
+        continue;
+      }
+      await transaction((state, save) => {
+        if (!state) return;
+        state.retired = state.retired.filter(item => item.secret !== secret);
+        save(state);
+      });
+    } catch { pending = true; }
+  }
+  return pending ? "pending" : "deleted";
+}
