@@ -1,14 +1,15 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.MAX_COUNTS = exports.MAX_COUNTS_BYTES = void 0;
+exports.version = exports.client = exports.MAX_COUNTS = exports.MAX_COUNTS_BYTES = void 0;
+exports.isoWeek = isoWeek;
 exports.parseCountsV1 = parseCountsV1;
 // Shared wire contract only. No environment, storage, SDK or network access.
 const zod_1 = require("zod");
 exports.MAX_COUNTS_BYTES = 2048;
 exports.MAX_COUNTS = 8;
-const client = zod_1.z.enum(["claude_desktop", "claude_code", "cursor", "codex", "vscode", "opencode", "other"]);
+exports.client = zod_1.z.enum(["claude_desktop", "claude_code", "cursor", "codex", "vscode", "opencode", "other"]);
 const origin = zod_1.z.enum(["new", "existing", "reactivated", "unknown"]);
-const version = zod_1.z.string().max(32).regex(/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/);
+exports.version = zod_1.z.string().max(32).regex(/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/);
 const period = zod_1.z.string().max(10);
 const count = zod_1.z.discriminatedUnion("metric", [
     zod_1.z.strictObject({ metric: zod_1.z.literal("first_seen"), period, origin }),
@@ -16,9 +17,9 @@ const count = zod_1.z.discriminatedUnion("metric", [
     zod_1.z.strictObject({ metric: zod_1.z.literal("active_day"), period }),
     zod_1.z.strictObject({ metric: zod_1.z.literal("active_week"), period }),
     zod_1.z.strictObject({ metric: zod_1.z.literal("active_month"), period }),
-    zod_1.z.strictObject({ metric: zod_1.z.literal("active_client_week"), period, client }),
-    zod_1.z.strictObject({ metric: zod_1.z.literal("active_version_week"), period, version }),
-    zod_1.z.strictObject({ metric: zod_1.z.literal("updated_week"), period, version }),
+    zod_1.z.strictObject({ metric: zod_1.z.literal("active_client_week"), period, client: exports.client }),
+    zod_1.z.strictObject({ metric: zod_1.z.literal("active_version_week"), period, version: exports.version }),
+    zod_1.z.strictObject({ metric: zod_1.z.literal("updated_week"), period, version: exports.version }),
     zod_1.z.strictObject({ metric: zod_1.z.literal("activated_7d"), period }),
 ]);
 const batch = zod_1.z.strictObject({

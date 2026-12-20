@@ -6,6 +6,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
 import { dataDir } from "../profiles.js";
 import type { SetupLocale } from "../setup/i18n.js";
+import { advance, markers, type Observation } from "./markers.js";
 
 const FILE = ".gsc-telemetry.json";
 const RETENTION = 90 * 86_400_000;
@@ -15,6 +16,7 @@ const time = z.number().int().nonnegative();
 const schema = z.strictObject({
   schema: z.literal(1),
   revision: z.number().int().positive(),
+  previouslyEnabled: z.literal(true).optional(),
   active: z.strictObject({
     notice: z.literal(NOTICE),
     locale: z.enum(["en", "es"]),
@@ -22,6 +24,7 @@ const schema = z.strictObject({
     secret: hex,
     installation_id: hex,
     lastAttempt: time.optional(),
+    markers: markers.optional(),
   }).nullable(),
   retired: z.array(z.strictObject({ secret: hex, expiresAt: time, pending: z.boolean() })),
 });
@@ -72,7 +75,7 @@ function read(file: string): State | undefined {
 // Lock only for the local read/modify/rename. Never wait for input or a
 // network response while holding it. A stuck lock denies access.
 async function transaction<T>(fn: (state: State | undefined, save: (next: State) => void) => T,
-  reset = false): Promise<T> {
+  reset = false, signal?: AbortSignal): Promise<T> {
   const dir = dataDir();
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   checkDir(dir);
@@ -80,10 +83,11 @@ async function transaction<T>(fn: (state: State | undefined, save: (next: State)
   const lock = file + ".lock";
   const temp = join(lock, "next");
   for (let tries = 0; ; tries++) {
+    signal?.throwIfAborted();
     try { fs.mkdirSync(lock, { mode: 0o700 }); break; }
     catch (err) {
       if ((err as NodeJS.ErrnoException).code !== "EEXIST" || tries >= 50) throw err;
-      await delay(10);
+      await delay(10, undefined, { signal, ref: !signal });
     }
   }
   try {
@@ -112,7 +116,8 @@ async function transaction<T>(fn: (state: State | undefined, save: (next: State)
 }
 
 function off(state?: State): State {
-  return { schema: 1, revision: (state?.revision ?? 0) + 1, active: null, retired: state?.retired ?? [] };
+  return { schema: 1, revision: (state?.revision ?? 0) + 1, active: null, retired: state?.retired ?? [],
+    ...(state?.active || state?.previouslyEnabled ? { previouslyEnabled: true } : {}) };
 }
 
 function snapshot(): State | undefined {
@@ -167,9 +172,25 @@ export function sessionIdentity(): string | undefined {
   } catch { return undefined; }
 }
 
+export async function reserveCounts(id: string, event: Observation, signal?: AbortSignal) {
+  if (telemetryBlocked()) return [];
+  return transaction((state, save) => {
+    if (!state?.active || state.active.installation_id !== id || telemetryBlocked()) return [];
+    const previous = state.active.markers;
+    const change = advance(previous, state.previouslyEnabled ? { ...event, origin: "reactivated" } : event);
+    if (!change) return [];
+    if (change.counts.length || change.next.lastVersion !== previous?.lastVersion ||
+        change.next.cohort !== previous?.cohort) {
+      state.active.markers = markers.parse(change.next);
+      save(state);
+    }
+    return change.counts;
+  }, false, signal);
+}
+
 // Start under the same lock as withdrawal, then release it before waiting
 // for I/O. An old session cannot start work under a new identity.
-export async function withConsent(id: string, start: (signal: AbortSignal) => Promise<boolean>): Promise<boolean> {
+export async function withConsent(id: string, start: (signal: AbortSignal) => Promise<boolean>, closed?: AbortSignal): Promise<boolean> {
   if (telemetryBlocked() || sessionIdentity() !== id) return false;
   const controller = new AbortController();
   let timer: ReturnType<typeof setInterval> | undefined;
@@ -179,7 +200,7 @@ export async function withConsent(id: string, start: (signal: AbortSignal) => Pr
       state.active.lastAttempt = Date.now();
       save(state);
       return { finished: start(controller.signal) };
-    });
+    }, false, closed);
     if (!transfer) return false;
     timer = setInterval(() => {
       if (sessionIdentity() !== id) controller.abort();
@@ -211,7 +232,7 @@ export async function disableTelemetry(): Promise<void> {
 
 // Only after the CLI's explicit destructive-action warning.
 export async function resetTelemetry(): Promise<void> {
-  await transaction((state, save) => save({ ...off(state), retired: [] }), true);
+  await transaction((state, save) => save({ ...off(state), previouslyEnabled: undefined, retired: [] }), true);
 }
 
 export async function deleteTelemetry(erase?: DeleteRequest): Promise<"none" | "pending" | "deleted"> {

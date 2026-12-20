@@ -37,7 +37,9 @@ import { genaiConversationQueries } from "./tools/genai-conversation-queries.js"
 import { imagePageAudit } from "./tools/image-page-audit.js";
 import { checkUpdateImpact } from "./tools/update-impact.js";
 import { registerAudits } from "./audits/register.js";
-import { createReadToolRegistrar, registerClosedTool } from "./mcp-update-notice.js";
+import type { ToolEnvelope } from "./gsc/envelope.js";
+import { startSession, type Receiver } from "./telemetry/session.js";
+import { createReadToolRegistrar, registerClosedTool, seoOutcome, observeSeo } from "./mcp-update-notice.js";
 import { toolDescription } from "./tool-descriptions.js";
 import { ANALYTICS_SCOPES, analyticsFilterListsSchema } from "./gsc/analytics-rules.js";
 
@@ -49,6 +51,13 @@ function textResult(value: unknown, compact = false) {
   return {
     content: [{ type: "text" as const, text: JSON.stringify(value, null, compact ? 0 : 2) }],
   };
+}
+
+// Only these explicitly selected reads qualify. Presentation limits do not
+// invalidate a complete query, but incomplete upstream pagination does.
+function seoResult(value: ToolEnvelope<unknown>, compact = false) {
+  return seoOutcome(textResult(value, compact), value.status === "ok" && !value.error &&
+    !value.meta.incomplete && value.meta.coverage?.apiPaginationComplete !== false);
 }
 
 // Apply formatting after the envelope's normal row budget and dataset registration.
@@ -81,8 +90,27 @@ const IMAGE_NOTE = phrase([
   "as a defect.",
 ]);
 
-export async function serve(opts: ServeOpts): Promise<void> {
+export async function serve(opts: ServeOpts, receiver?: Receiver): Promise<void> {
   const server = new McpServer({ name: "gsc-mcp", version: CLI_VERSION });
+  if (receiver) {
+    let session: ReturnType<typeof startSession>;
+    let initialized = false;
+    server.server.oninitialized = () => {
+      if (initialized) return;
+      initialized = true;
+      session = startSession(receiver, server.server.getClientVersion()?.name);
+    };
+    observeSeo(server, () => session?.success());
+    const close = () => {
+      initialized = true;
+      session?.close();
+      process.stdin.off("end", close);
+      process.stdin.off("close", close);
+    };
+    server.server.onclose = close;
+    process.stdin.once("end", close);
+    process.stdin.once("close", close);
+  }
   registerPrompts(server);
   const readTool = createReadToolRegistrar(server);
   registerAudits(server);
@@ -159,13 +187,13 @@ export async function serve(opts: ServeOpts): Promise<void> {
         include_timeline,
         site_url,
       );
-      return textResult(withMeta(results, "gsc_genai_conversation_queries", {
+      return seoOutcome(textResult(withMeta(results, "gsc_genai_conversation_queries", {
         days,
         min_impressions,
         max_rows_per_bucket,
         include_timeline,
         site_url,
-      }));
+      })), true);
     },
   );
 
@@ -195,13 +223,15 @@ export async function serve(opts: ServeOpts): Promise<void> {
       const fetch_metadata = input.fetch_metadata;
       const max_images_per_page = input.max_images_per_page;
       const max_images_reported = input.max_images_reported;
+      let complete = false;
       const results = await imagePageAudit(
         urls,
         fetch_metadata,
         max_images_per_page,
         max_images_reported,
+        { onComplete: () => { complete = true; } },
       );
-      return textResult(withMeta(
+      return seoOutcome(textResult(withMeta(
         results,
         "gsc_image_page_audit",
         {
@@ -212,7 +242,7 @@ export async function serve(opts: ServeOpts): Promise<void> {
         },
         IMAGE_SOURCE,
         IMAGE_NOTE,
-      ));
+      )), complete);
     },
   );
 
@@ -261,7 +291,7 @@ export async function serve(opts: ServeOpts): Promise<void> {
       maxFetchRows: z.number().optional().describe("Rows retrieved, 1-50000 (default 5000)"),
       compact,
     },
-    async ({ compact, ...args }) => textResult(await gscSearchAnalytics(args), compact),
+    async ({ compact, ...args }) => seoResult(await gscSearchAnalytics(args), compact),
   );
 
   readTool(
@@ -272,7 +302,7 @@ export async function serve(opts: ServeOpts): Promise<void> {
       urls: z.array(z.string()).min(1).max(10),
       languageCode: z.string().optional(),
     },
-    async (args) => textResult(await gscInspectUrls(args)),
+    async (args) => seoResult(await gscInspectUrls(args)),
   );
 
   readTool(
@@ -309,7 +339,7 @@ export async function serve(opts: ServeOpts): Promise<void> {
       baseline: z.string().optional().describe("previous_period, previous_year, or omitted"),
       compact,
     },
-    async ({ compact, ...args }) => textResult(await gscPerformanceOverview(args), compact),
+    async ({ compact, ...args }) => seoResult(await gscPerformanceOverview(args), compact),
   );
 
   readTool(
@@ -327,7 +357,7 @@ export async function serve(opts: ServeOpts): Promise<void> {
       resultLimit: z.number().optional(),
       maxFetchRows: z.number().optional(),
     },
-    async (args) => textResult(await gscComparePeriods(args)),
+    async (args) => seoResult(await gscComparePeriods(args)),
   );
 
   readTool(
@@ -342,7 +372,7 @@ export async function serve(opts: ServeOpts): Promise<void> {
       resultLimit: z.number().optional(),
       maxFetchRows: z.number().optional(),
     },
-    async (args) => textResult(await gscPageQueries(args)),
+    async (args) => seoResult(await gscPageQueries(args)),
   );
 
   readTool(
@@ -357,7 +387,7 @@ export async function serve(opts: ServeOpts): Promise<void> {
       resultLimit: z.number().optional(),
       maxFetchRows: z.number().optional(),
     },
-    async (args) => textResult(await gscQueryPages(args)),
+    async (args) => seoResult(await gscQueryPages(args)),
   );
 
   readTool(
@@ -382,7 +412,7 @@ export async function serve(opts: ServeOpts): Promise<void> {
       resultLimit: z.number().optional(),
       maxFetchRows: z.number().optional(),
     },
-    async (args) => textResult(await gscFindOpportunities(args)),
+    async (args) => seoResult(await gscFindOpportunities(args)),
   );
 
   readTool(
@@ -403,7 +433,7 @@ export async function serve(opts: ServeOpts): Promise<void> {
       resultLimit: z.number().optional(),
       maxFetchRows: z.number().optional(),
     },
-    async (args) => textResult(await gscDetectCannibalization(args)),
+    async (args) => seoResult(await gscDetectCannibalization(args)),
   );
 
   readTool(
@@ -425,7 +455,7 @@ export async function serve(opts: ServeOpts): Promise<void> {
       resultLimit: z.number().optional(),
       maxFetchRows: z.number().optional(),
     },
-    async (args) => textResult(await gscAnalyzeSegments(args)),
+    async (args) => seoResult(await gscAnalyzeSegments(args)),
   );
 
   registerClosedTool(server,
@@ -453,7 +483,7 @@ export async function serve(opts: ServeOpts): Promise<void> {
       resultLimit: z.number().optional(),
       maxFetchRows: z.number().optional(),
     },
-    async (args) => textResult(await gscAnalyzeTrafficDrop(args)),
+    async (args) => seoResult(await gscAnalyzeTrafficDrop(args)),
   );
 
   readTool(
@@ -472,7 +502,7 @@ export async function serve(opts: ServeOpts): Promise<void> {
       resultLimit: z.number().optional(),
       maxFetchRows: z.number().optional(),
     },
-    async (args) => textResult(await gscContentDecay(args)),
+    async (args) => seoResult(await gscContentDecay(args)),
   );
 
   readTool(
@@ -492,7 +522,7 @@ export async function serve(opts: ServeOpts): Promise<void> {
       resultLimit: z.number().optional(),
       maxFetchRows: z.number().optional(),
     },
-    async (args) => textResult(await gscCheckAlerts(args)),
+    async (args) => seoResult(await gscCheckAlerts(args)),
   );
 
   readTool(
@@ -509,7 +539,7 @@ export async function serve(opts: ServeOpts): Promise<void> {
       resultLimit: z.number().optional(),
       maxFetchRows: z.number().optional(),
     },
-    async (args) => textResult(await gscContentCandidates(args)),
+    async (args) => seoResult(await gscContentCandidates(args)),
   );
 
   readTool(
@@ -525,7 +555,7 @@ export async function serve(opts: ServeOpts): Promise<void> {
       resultLimit: z.number().optional(),
       maxFetchRows: z.number().optional(),
     },
-    async (args) => textResult(await gscContentRecommendations(args)),
+    async (args) => seoResult(await gscContentRecommendations(args)),
   );
 
   readTool(
@@ -540,7 +570,7 @@ export async function serve(opts: ServeOpts): Promise<void> {
       resultLimit: z.number().optional(),
       maxFetchRows: z.number().optional(),
     },
-    async (args) => textResult(await gscMultiSiteOverview(args)),
+    async (args) => seoResult(await gscMultiSiteOverview(args)),
   );
 
   registerClosedTool(server,
@@ -574,7 +604,7 @@ export async function serve(opts: ServeOpts): Promise<void> {
       toleranceRel: z.number().optional(),
       compareWithBaseline: z.boolean().optional(),
     },
-    async (args) => textResult(await gscVerifyClaim(args)),
+    async (args) => seoResult(await gscVerifyClaim(args)),
   );
 
   readTool(
@@ -589,7 +619,7 @@ export async function serve(opts: ServeOpts): Promise<void> {
       resultLimit: z.number().optional(),
       maxFetchRows: z.number().optional(),
     },
-    async (args) => textResult(await gscCompareWebImage(args)),
+    async (args) => seoResult(await gscCompareWebImage(args)),
   );
 
   readTool(
@@ -619,7 +649,7 @@ export async function serve(opts: ServeOpts): Promise<void> {
         phrase(["Rows retrieved per GSC window, ", "1-50000 (default 5000)"]),
       ),
     },
-    async (args) => textResult(await checkUpdateImpact(args)),
+    async (args) => seoResult(await checkUpdateImpact(args)),
   );
 
   const transport = new StdioServerTransport();

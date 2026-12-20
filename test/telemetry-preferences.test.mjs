@@ -227,3 +227,107 @@ isolated("two processes share one prompt and identity, then stop in-flight and f
     await Promise.all(children.map(child => stopChild(child)));
   }
 });
+
+const { startSession } = await import("../dist/telemetry/session.js");
+const { reserveCounts } = await import("../dist/telemetry/preferences.js");
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+async function until(check) {
+  for (let i = 0; i < 500; i++) {
+    if (check()) return;
+    await sleep(10);
+  }
+  assert.fail("session did not settle");
+}
+
+isolated("simultaneous connections reserve one set of periods across processes", async () => {
+  await enable();
+  const program = `
+    const p = require("./dist/telemetry/preferences.js");
+    const id = process.env.SYNTHETIC;
+    p.reserveCounts(id, {
+      connected: true, success: true, client: process.env.CLIENT, now: Date.parse("2026-01-04"),
+      version: "1.4.0", origin: "unknown",
+    }).then(counts => console.log(JSON.stringify(counts)));
+  `;
+  const id = sessionIdentity();
+  const invoke = async client => {
+    const child = spawn("node", ["-e", program], {
+      env: { ...process.env, CLIENT: client, SYNTHETIC: id }, stdio: ["ignore", "pipe", "inherit"],
+    });
+    const observed = observeChild(child);
+    let result = "";
+    child.stdout.on("data", data => { result += data; });
+    await observed.close;
+    return JSON.parse(result);
+  };
+  const counts = (await Promise.all(["codex", "cursor", "codex"].map(invoke))).flat();
+  assert.equal(counts.length, 8);
+  assert.equal(new Set(counts.map(c => c.metric)).size, 7);
+  assert.deepEqual(counts.filter(c => c.client).map(c => c.client).sort(), ["codex", "cursor"]);
+  await disableTelemetry();
+  assert.equal(state().active, null);
+  await enable();
+  assert.deepEqual(await reserveCounts(id, { connected: true }), []);
+  const [first] = await reserveCounts(sessionIdentity(), { connected: true, success: false, now: Date.now(), origin: "unknown" });
+  assert.equal(first.origin, "reactivated");
+});
+
+isolated("a failed transport drops its batch and an old session cannot inherit renewed permission", async () => {
+  await enable();
+  const sent = [];
+  const session = startSession(async (_, { body }) => {
+    sent.push(JSON.parse(body));
+    throw Error("offline");
+  }, "codex");
+  try {
+    for (let n = 0; n < 20; n++) session.success();
+    await until(() => sent.length > 0);
+    assert.equal(sent[0].counts.length, 7);
+    session.success();
+    await sleep(40);
+    assert.equal(sent.length, 1);
+    await disableTelemetry();
+    await enable();
+    session.success();
+    await sleep(40);
+    assert.equal(sent.length, 1);
+    assert.equal(state().active.markers, undefined);
+  } finally { session.close(); }
+});
+
+isolated("withdrawal cancels the active request and discards a queued success", async () => {
+  await enable();
+  const attempts = [];
+  const session = startSession((_, { signal }) => new Promise((_, reject) => {
+    attempts.push(signal);
+    signal.addEventListener("abort", () => reject(Error("withdrawn")), { once: true });
+  }), "cursor");
+  try {
+    await until(() => attempts.length > 0);
+    session.success();
+    await disableTelemetry();
+    await until(() => attempts[0].aborted);
+    await sleep(30);
+    assert.equal(attempts.length, 1);
+    assert.equal(state().active, null);
+    assert.deepEqual(Object.keys(state().retired[0]).sort(), ["expiresAt", "pending", "secret"]);
+  } finally { session.close(); }
+});
+
+isolated("a hung receiver has a one-second deadline and no automatic retry", async () => {
+  await enable();
+  const attempts = [];
+  const session = startSession((_, { signal }) => new Promise((_, reject) => {
+    const start = Date.now();
+    signal.addEventListener("abort", () => {
+      attempts.push(Date.now() - start);
+      reject(Error("timeout"));
+    }, { once: true });
+  }));
+  try {
+    await until(() => attempts.length > 0);
+    assert.ok(attempts[0] >= 850 && attempts[0] < 2500);
+    await sleep(30);
+    assert.equal(attempts.length, 1);
+  } finally { session.close(); }
+});

@@ -37,6 +37,7 @@ exports.telemetryBlocked = telemetryBlocked;
 exports.telemetryStatus = telemetryStatus;
 exports.requestConsent = requestConsent;
 exports.sessionIdentity = sessionIdentity;
+exports.reserveCounts = reserveCounts;
 exports.withConsent = withConsent;
 exports.disableTelemetry = disableTelemetry;
 exports.resetTelemetry = resetTelemetry;
@@ -48,6 +49,7 @@ const node_path_1 = require("node:path");
 const promises_1 = require("node:timers/promises");
 const zod_1 = require("zod");
 const profiles_js_1 = require("../profiles.js");
+const markers_js_1 = require("./markers.js");
 const FILE = ".gsc-telemetry.json";
 const RETENTION = 90 * 86_400_000;
 const NOTICE = 1;
@@ -56,6 +58,7 @@ const time = zod_1.z.number().int().nonnegative();
 const schema = zod_1.z.strictObject({
     schema: zod_1.z.literal(1),
     revision: zod_1.z.number().int().positive(),
+    previouslyEnabled: zod_1.z.literal(true).optional(),
     active: zod_1.z.strictObject({
         notice: zod_1.z.literal(NOTICE),
         locale: zod_1.z.enum(["en", "es"]),
@@ -63,6 +66,7 @@ const schema = zod_1.z.strictObject({
         secret: hex,
         installation_id: hex,
         lastAttempt: time.optional(),
+        markers: markers_js_1.markers.optional(),
     }).nullable(),
     retired: zod_1.z.array(zod_1.z.strictObject({ secret: hex, expiresAt: time, pending: zod_1.z.boolean() })),
 });
@@ -112,7 +116,7 @@ function read(file) {
 }
 // Lock only for the local read/modify/rename. Never wait for input or a
 // network response while holding it. A stuck lock denies access.
-async function transaction(fn, reset = false) {
+async function transaction(fn, reset = false, signal) {
     const dir = (0, profiles_js_1.dataDir)();
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     checkDir(dir);
@@ -120,6 +124,7 @@ async function transaction(fn, reset = false) {
     const lock = file + ".lock";
     const temp = (0, node_path_1.join)(lock, "next");
     for (let tries = 0;; tries++) {
+        signal?.throwIfAborted();
         try {
             fs.mkdirSync(lock, { mode: 0o700 });
             break;
@@ -127,7 +132,7 @@ async function transaction(fn, reset = false) {
         catch (err) {
             if (err.code !== "EEXIST" || tries >= 50)
                 throw err;
-            await (0, promises_1.setTimeout)(10);
+            await (0, promises_1.setTimeout)(10, undefined, { signal, ref: !signal });
         }
     }
     try {
@@ -164,7 +169,8 @@ async function transaction(fn, reset = false) {
     }
 }
 function off(state) {
-    return { schema: 1, revision: (state?.revision ?? 0) + 1, active: null, retired: state?.retired ?? [] };
+    return { schema: 1, revision: (state?.revision ?? 0) + 1, active: null, retired: state?.retired ?? [],
+        ...(state?.active || state?.previouslyEnabled ? { previouslyEnabled: true } : {}) };
 }
 function snapshot() {
     const dir = (0, profiles_js_1.dataDir)();
@@ -228,9 +234,27 @@ function sessionIdentity() {
         return undefined;
     }
 }
+async function reserveCounts(id, event, signal) {
+    if (telemetryBlocked())
+        return [];
+    return transaction((state, save) => {
+        if (!state?.active || state.active.installation_id !== id || telemetryBlocked())
+            return [];
+        const previous = state.active.markers;
+        const change = (0, markers_js_1.advance)(previous, state.previouslyEnabled ? { ...event, origin: "reactivated" } : event);
+        if (!change)
+            return [];
+        if (change.counts.length || change.next.lastVersion !== previous?.lastVersion ||
+            change.next.cohort !== previous?.cohort) {
+            state.active.markers = markers_js_1.markers.parse(change.next);
+            save(state);
+        }
+        return change.counts;
+    }, false, signal);
+}
 // Start under the same lock as withdrawal, then release it before waiting
 // for I/O. An old session cannot start work under a new identity.
-async function withConsent(id, start) {
+async function withConsent(id, start, closed) {
     if (telemetryBlocked() || sessionIdentity() !== id)
         return false;
     const controller = new AbortController();
@@ -242,7 +266,7 @@ async function withConsent(id, start) {
             state.active.lastAttempt = Date.now();
             save(state);
             return { finished: start(controller.signal) };
-        });
+        }, false, closed);
         if (!transfer)
             return false;
         timer = setInterval(() => {
@@ -278,7 +302,7 @@ async function disableTelemetry() {
 }
 // Only after the CLI's explicit destructive-action warning.
 async function resetTelemetry() {
-    await transaction((state, save) => save({ ...off(state), retired: [] }), true);
+    await transaction((state, save) => save({ ...off(state), previouslyEnabled: undefined, retired: [] }), true);
 }
 async function deleteTelemetry(erase) {
     const secrets = await transaction((state, save) => {

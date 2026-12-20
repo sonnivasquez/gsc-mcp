@@ -11,7 +11,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { ElicitRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 
-const { createReadToolRegistrar } = await import("../dist/mcp-update-notice.js");
+const { createReadToolRegistrar, observeSeo, seoOutcome } = await import("../dist/mcp-update-notice.js");
 const { reserveUpdateNotice } = await import("../dist/update-notice.js");
 const { REGISTRY_VERSION_CACHE_TTL_MS } = await import("../dist/registry-version.js");
 const require = createRequire(import.meta.url);
@@ -52,17 +52,19 @@ async function withClient(action, use, onRead, installation, requirements = engi
   }
 
   const server = new McpServer({ name: "update-test", version: "1.0.0" });
+  let successes = 0;
+  observeSeo(server, () => { successes++; });
   const readTool = createReadToolRegistrar(server, async () => ({ version, installation, engines: requirements }));
   readTool("read", "Test read", { value: z.number() }, async ({ value }, extra) => {
     calls++;
     if (onRead) await onRead(extra);
-    return { content: [{ type: "text", text: JSON.stringify({ value }) }] };
+    return seoOutcome({ content: [{ type: "text", text: JSON.stringify({ value }) }] }, true);
   });
   await server.connect(serverTransport);
   try {
     await client.connect(clientTransport);
     const call = options => client.callTool({ name: "read", arguments: { value: 7 } }, undefined, options);
-    await use({ call, calls: () => calls, prompts: () => prompts });
+    await use({ call, calls: () => calls, prompts: () => prompts, successes: () => successes });
   } finally {
     await client.close();
     await server.close();
@@ -92,8 +94,9 @@ test("local MCP notices never pause reads or suppress an independent global prom
 for (const action of ["update", "continue", "decline", undefined]) {
   test(`MCP update dialog handles ${action ?? "clients without elicitation"}`, async t => {
     useNoticeDirectory(t);
-    await withClient(action, async ({ call, calls, prompts }) => {
+    await withClient(action, async ({ call, calls, prompts, successes }) => {
       const result = await call();
+      assert.equal(successes(), action === "update" ? 0 : 1);
       assert.equal(prompts(), action ? 1 : 0);
       if (action === "update") {
         assert.equal(calls(), 0);
@@ -143,11 +146,12 @@ for (const phase of ["read", "dialog"]) {
       });
     };
 
-    await withClient(phase === "dialog" ? waitForCancellation : undefined, async ({ call }) => {
+    await withClient(phase === "dialog" ? waitForCancellation : undefined, async ({ call, successes }) => {
       const pending = assert.rejects(call({ signal: controller.signal }), /Cancel the request/);
       await started.promise;
       controller.abort(new Error("Cancel the request"));
       await pending;
+      assert.equal(successes(), 0);
     }, phase === "read" ? waitForCancellation : undefined);
 
     await withClient(undefined, async ({ call }) => {

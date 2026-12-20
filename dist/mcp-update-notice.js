@@ -1,5 +1,7 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.observeSeo = observeSeo;
+exports.seoOutcome = seoOutcome;
 exports.registerClosedTool = registerClosedTool;
 exports.createReadToolRegistrar = createReadToolRegistrar;
 const types_js_1 = require("@modelcontextprotocol/sdk/types.js");
@@ -7,11 +9,32 @@ const zod_1 = require("zod");
 const registry_version_js_1 = require("./registry-version.js");
 const update_compatibility_js_1 = require("./update-compatibility.js");
 const update_notice_js_1 = require("./update-notice.js");
+// Handler control signal, never part of the MCP payload. The observer
+// receives no tool name, arguments, result, request ID or exception.
+const completed = new WeakSet();
+const observers = new WeakMap();
+function observeSeo(server, success) {
+    observers.set(server, success);
+}
+function seoOutcome(result, success) {
+    if (success)
+        completed.add(result);
+    return result;
+}
 // Enforce the closed schemas advertised through tools/list. Dropping an
 // unknown key silently can broaden a request or discard a filter.
 function registerClosedTool(server, name, description, shape, callback) {
     const inputSchema = Object.keys(shape).length ? zod_1.z.strictObject(shape) : zod_1.z.object(shape);
-    server.registerTool(name, { description, inputSchema }, callback);
+    server.registerTool(name, { description, inputSchema }, async (input, extra) => {
+        const result = await callback(input, extra);
+        if (!extra.signal.aborted && !result.isError && completed.has(result)) {
+            try {
+                observers.get(server)?.();
+            }
+            catch { /* Optional measurement only. */ }
+        }
+        return result;
+    });
 }
 const RETRY_DELAY_MS = 60_000;
 function text(text) {
@@ -107,7 +130,7 @@ function createReadToolRegistrar(server, lookup = () => (0, update_notice_js_1.f
                         nextCheckAt = 0;
                     }
                 }, { once: true });
-                return response;
+                return seoOutcome(response, completed.has(result));
             }
             catch (error) {
                 nextCheckAt = 0;

@@ -1,4 +1,5 @@
 import type { SetupLocale } from "../setup/i18n.js";
+import { type Observation } from "./markers.js";
 export type DeleteRequest = (proof: {
     deletion_secret: string;
 }) => Promise<boolean>;
@@ -10,7 +11,39 @@ export declare function telemetryStatus(): Promise<{
 }>;
 export declare function requestConsent(explicit: boolean, locale: SetupLocale, ask: () => Promise<boolean>): Promise<boolean>;
 export declare function sessionIdentity(): string | undefined;
-export declare function withConsent(id: string, start: (signal: AbortSignal) => Promise<boolean>): Promise<boolean>;
+export declare function reserveCounts(id: string, event: Observation, signal?: AbortSignal): Promise<({
+    metric: "first_seen";
+    period: string;
+    origin: "unknown" | "new" | "existing" | "reactivated";
+} | {
+    metric: "connected_day";
+    period: string;
+} | {
+    metric: "active_day";
+    period: string;
+} | {
+    metric: "active_week";
+    period: string;
+} | {
+    metric: "active_month";
+    period: string;
+} | {
+    metric: "active_client_week";
+    period: string;
+    client: "cursor" | "codex" | "opencode" | "claude_desktop" | "claude_code" | "vscode" | "other";
+} | {
+    metric: "active_version_week";
+    period: string;
+    version: string;
+} | {
+    metric: "updated_week";
+    period: string;
+    version: string;
+} | {
+    metric: "activated_7d";
+    period: string;
+})[]>;
+export declare function withConsent(id: string, start: (signal: AbortSignal) => Promise<boolean>, closed?: AbortSignal): Promise<boolean>;
 export declare function disableTelemetry(): Promise<void>;
 export declare function resetTelemetry(): Promise<void>;
 export declare function deleteTelemetry(erase?: DeleteRequest): Promise<"none" | "pending" | "deleted">;

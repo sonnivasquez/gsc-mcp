@@ -5,13 +5,31 @@ import { REGISTRY_VERSION_CACHE_TTL_MS } from "./registry-version.js";
 import { updateBlock } from "./update-compatibility.js";
 import { findAvailableUpdate, reserveUpdateNotice } from "./update-notice.js";
 
+// Handler control signal, never part of the MCP payload. The observer
+// receives no tool name, arguments, result, request ID or exception.
+const completed = new WeakSet<object>();
+const observers = new WeakMap<McpServer, () => void>();
+export function observeSeo(server: McpServer, success: () => void): void {
+  observers.set(server, success);
+}
+export function seoOutcome<T extends object>(result: T, success: boolean): T {
+  if (success) completed.add(result);
+  return result;
+}
+
 // Enforce the closed schemas advertised through tools/list. Dropping an
 // unknown key silently can broaden a request or discard a filter.
 export function registerClosedTool<Shape extends z.ZodRawShape>(
   server: McpServer, name: string, description: string, shape: Shape, callback: ToolCallback<z.ZodObject<Shape>>,
 ): void {
   const inputSchema = Object.keys(shape).length ? z.strictObject(shape) : z.object(shape);
-  server.registerTool<never, z.ZodObject<Shape>>(name, { description, inputSchema }, callback);
+  server.registerTool<never, z.ZodObject<Shape>>(name, { description, inputSchema }, async (input, extra) => {
+    const result = await callback(input, extra);
+    if (!extra.signal.aborted && !result.isError && completed.has(result)) {
+      try { observers.get(server)?.(); } catch { /* Optional measurement only. */ }
+    }
+    return result;
+  });
 }
 
 const RETRY_DELAY_MS = 60_000;
@@ -119,7 +137,7 @@ export function createReadToolRegistrar(
             nextCheckAt = 0;
           }
         }, { once: true });
-        return response;
+        return seoOutcome(response, completed.has(result));
       } catch (error) {
         nextCheckAt = 0;
         throw error;

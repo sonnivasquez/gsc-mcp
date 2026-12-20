@@ -11,6 +11,7 @@ import { discardBody, guardedFetch, type GuardedFetchOpts, readBoundedBody, type
 import { GscError, propertyNotAllowed } from "../gsc/errors.js";
 
 export interface ImagePageAuditOpts {
+  onComplete?: () => void;
   resolveHost?: ResolveHost;
   fetchImpl?: GuardedFetchOpts["fetchImpl"];
   allowlistOverride?: string[] | null;
@@ -610,5 +611,11 @@ export async function imagePageAudit(
       "not counted as an issue.",
     ]),
   };
+  // Check the full download budget before presentation trimming can hide a
+  // failed image. A caller-requested limit of zero is still a valid audit.
+  if (overall.pages_audited > 0 && !overall.pages_failed && !budget.skipped &&
+      [...budget.results.values()].every(measurement => measurement?.fetched)) {
+    opts.onComplete?.();
+  }
   return { audits, overall };
 }

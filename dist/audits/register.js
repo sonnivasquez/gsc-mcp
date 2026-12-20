@@ -15,7 +15,7 @@ const common = {
 const range = zod_1.z.strictObject({ startDate: zod_1.z.string(), endDate: zod_1.z.string() });
 const urls = (max) => zod_1.z.array(zod_1.z.string()).min(1).max(max);
 function registerAudits(server, deps = {}) {
-    const result = (value) => ({ content: [{ type: "text", text: JSON.stringify(value, null, 2) }] });
+    const result = (value) => (0, mcp_update_notice_js_1.seoOutcome)({ content: [{ type: "text", text: JSON.stringify(value, null, 2) }] }, (0, tools_js_1.completedAudit)(value));
     (0, mcp_update_notice_js_1.registerClosedTool)(server, "gsc_page_audit", (0, tool_descriptions_js_1.toolDescription)("gsc_page_audit"), { ...common, urls: urls(5).optional() }, async (input, extra) => result(await (0, tools_js_1.gscPageAudit)(input, { ...deps, signal: extra.signal })));
     (0, mcp_update_notice_js_1.registerClosedTool)(server, "gsc_indexing_audit", (0, tool_descriptions_js_1.toolDescription)("gsc_indexing_audit"), { ...common, urls: urls(10000).optional(), sitemapUrls: urls(100).optional(), selection: zod_1.z.enum(["sitemap_order", "recent_lastmod"]).optional(), inspectLimit: zod_1.z.number().int().min(1).max(10).optional() }, async (input, extra) => result(await (0, tools_js_1.gscIndexingAudit)(input, { ...deps, signal: extra.signal })));
     (0, mcp_update_notice_js_1.registerClosedTool)(server, "gsc_internal_link_audit", (0, tool_descriptions_js_1.toolDescription)("gsc_internal_link_audit"), { ...common, startUrls: urls(100).optional(), sitemapUrls: urls(100).optional(), maxPages: zod_1.z.number().int().min(1).max(500).optional(), batchSize: zod_1.z.number().int().min(1).max(50).optional() }, async (input, extra) => result(await (0, tools_js_1.gscInternalLinkAudit)(input, { ...deps, signal: extra.signal })));

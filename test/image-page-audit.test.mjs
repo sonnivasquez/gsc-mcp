@@ -335,3 +335,21 @@ test("small intrinsic dimensions are a local review signal, not an indexing verd
   assert.doesNotMatch(JSON.stringify(result), /Google skips|Google's ~250/);
   assert.match(JSON.stringify(result), /heuristic/);
 });
+
+test("audit success excludes a failed download hidden by the presentation limit", async () => {
+  const page = "https://example.com/news/";
+  let completed = 0;
+  const options = {
+    allowlistOverride: [page], resolveHost: publicResolveHost,
+    onComplete: () => { completed++; },
+    fetchImpl: async url => url === page
+      ? new Response('<img src="cover.png"><img src="missing.png">')
+      : new Response("image", { status: url.endsWith("missing.png") ? 404 : 200 }),
+  };
+  const partial = await imagePageAudit([page], false, 2, 1, options);
+  assert.equal(partial.audits[0].status, "ok");
+  assert.equal(partial.audits[0].images.length, 1);
+  assert.equal(completed, 0);
+  await imagePageAudit([page], false, 1, 1, options);
+  assert.equal(completed, 1);
+});

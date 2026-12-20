@@ -1,6 +1,16 @@
 import { z } from "zod";
 export declare const MAX_COUNTS_BYTES = 2048;
 export declare const MAX_COUNTS = 8;
+export declare const client: z.ZodEnum<{
+    cursor: "cursor";
+    codex: "codex";
+    opencode: "opencode";
+    claude_desktop: "claude_desktop";
+    claude_code: "claude_code";
+    vscode: "vscode";
+    other: "other";
+}>;
+export declare const version: z.ZodString;
 declare const batch: z.ZodObject<{
     schema: z.ZodLiteral<1>;
     installation_id: z.ZodString;
@@ -51,5 +61,6 @@ declare const batch: z.ZodObject<{
     }, z.core.$strict>], "metric">>;
 }, z.core.$strict>;
 export type CountsV1 = z.infer<typeof batch>;
+export declare function isoWeek(ms: number): string;
 export declare function parseCountsV1(json: string, now: number, publicVersions: ReadonlySet<string>): CountsV1 | null;
 export {};

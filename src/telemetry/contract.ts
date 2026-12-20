@@ -3,9 +3,9 @@ import { z } from "zod";
 
 export const MAX_COUNTS_BYTES = 2048;
 export const MAX_COUNTS = 8;
-const client = z.enum(["claude_desktop", "claude_code", "cursor", "codex", "vscode", "opencode", "other"]);
+export const client = z.enum(["claude_desktop", "claude_code", "cursor", "codex", "vscode", "opencode", "other"]);
 const origin = z.enum(["new", "existing", "reactivated", "unknown"]);
-const version = z.string().max(32).regex(/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/);
+export const version = z.string().max(32).regex(/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/);
 const period = z.string().max(10);
 
 const count = z.discriminatedUnion("metric", [
@@ -29,7 +29,7 @@ const batch = z.strictObject({
 export type CountsV1 = z.infer<typeof batch>;
 const DAY = 86_400_000;
 
-function isoWeek(ms: number): string {
+export function isoWeek(ms: number): string {
   // The Thursday determines the ISO week year, including at New Year.
   const date = new Date(ms);
   date.setUTCDate(date.getUTCDate() + 4 - (date.getUTCDay() || 7));

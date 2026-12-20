@@ -1,5 +1,6 @@
 import { type GuardedFetchOpts, type ResolveHost } from "../fetch-guard.js";
 export interface ImagePageAuditOpts {
+    onComplete?: () => void;
     resolveHost?: ResolveHost;
     fetchImpl?: GuardedFetchOpts["fetchImpl"];
     allowlistOverride?: string[] | null;

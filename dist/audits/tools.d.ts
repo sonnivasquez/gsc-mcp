@@ -9,6 +9,7 @@ interface Common {
     resultLimit?: number;
     cursor?: string;
 }
+export declare function completedAudit(result: ToolEnvelope<unknown>): boolean;
 export interface PageAuditInput extends Common {
     urls?: string[];
 }
