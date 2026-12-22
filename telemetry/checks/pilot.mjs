@@ -35,14 +35,23 @@ const receive=async (url, options)=>{
   }
   return response;
 };
-async function readCount(access_secret) {
+// Malformed bodies cannot write even if a route accidentally lost its guard.
+async function checkPrivateRoutes() {
+  for (const url of [countsURL,accessURL,deletionURL]) {
+    const res=await telemetryReceiver(url,{method:"POST",headers:{"Content-Type":"application/json"},
+      body:"{}",signal:AbortSignal.timeout(5000)});
+    await res.body?.cancel();
+    assert.equal(res.status,403,"The pilot must reject anonymous requests before parsing");
+  }
+}
+async function readRecords(access_secret) {
   const res=await receive(accessURL,{method:"POST",headers:{"Content-Type":"application/json"},
     body:JSON.stringify({access_secret}),signal:AbortSignal.timeout(5000)});
   assert.equal(res.status,200,"Deploy a compatible private receiver before writing test data");
   assert.match(res.headers.get("cache-control")??"",/no-store/);
   const result=report.safeParse(await res.json());
   assert.ok(result.success,"Invalid activity report");
-  return result.data.records.length;
+  return result.data.records;
 }
 async function waitFor(n) {
   for(let i=0; i<150 && results.length<n; i++) await sleep(20);
@@ -53,7 +62,9 @@ try {
   assert.equal(await requestConsent(false,"es",async()=>false),false);
   assert.equal(startSession(receive,"codex"),undefined);
   assert.equal(results.length,0);
-  assert.equal(await readCount(randomBytes(32).toString("hex")),0);
+  await checkPrivateRoutes();
+  const unrelated=randomBytes(32).toString("hex");
+  assert.equal((await readRecords(unrelated)).length,0);
   assert.equal(await requestConsent(true,"es",async()=>true),true);
   const firstSession=startSession(receive,"codex");
   sessions.push(firstSession);
@@ -68,17 +79,26 @@ try {
   secondSession.close();
   assert.equal((await receive(countsURL,{...first,signal:AbortSignal.timeout(3000)})).status,204);
   const [key]=accessKeys().keys;
-  const count=await readCount(key);
-  assert.ok(count>0);
+  const rows=await readRecords(key);
+  // Two clients share a single directory. Replaying the first packet must
+  // leave one connection and one version, with both client families present.
+  assert.deepEqual(rows.map(r=>[r.metric,r.dimension]),[
+    ["active_client_week","codex"],["active_client_week","cursor"],
+    ["active_day",""],["active_month",""],["active_version_week","1.4.0"],
+    ["active_week",""],["connected_day",""],["first_seen",""],
+  ]);
+  assert.equal((await readRecords(unrelated)).length,0);
   await disableTelemetry();
-  assert.equal(await readCount(key),count);
+  assert.equal(sessionIdentity(),undefined);
+  assert.deepEqual(await readRecords(key),rows);
+  assert.equal(sessionIdentity(),undefined);
   assert.equal(await runTelemetry(["delete"],receive),0);
-  assert.equal(await readCount(key),0);
+  assert.equal((await readRecords(key)).length,0);
   assert.equal(sessionIdentity(),undefined);
   // Replay a previously accepted synthetic packet after deletion, testing suppression.
   assert.equal((await receive(countsURL,{...first,signal:AbortSignal.timeout(3000)})).status,204);
-  assert.equal(await readCount(key),0);
-  console.log("Synthetic connection, success, second client, repeat, access, withdrawal, erasure and replay complete.");
+  assert.equal((await readRecords(key)).length,0);
+  console.log("Two clients shared eight synthetic records. Isolation, withdrawal, erasure and replay passed.");
 } finally {
   for (const session of sessions) session?.close();
   const deletion=await deleteTelemetry(async proof=>
