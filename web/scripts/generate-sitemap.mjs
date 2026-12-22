@@ -106,6 +106,7 @@ const ROUTES = [
   { path: "/docs/troubleshooting", changefreq: "monthly", priority: "0.8", sources: [...SHELL, ...DOC_CHROME, "web/src/routes/docs.troubleshooting.tsx"] },
   { path: "/docs/uninstall", changefreq: "monthly", priority: "0.6", sources: [...SHELL, ...DOC_CHROME, ...TABS, "web/src/routes/docs.uninstall.tsx"] },
   { path: "/changelog", changefreq: "monthly", priority: "0.6", sources: [...SHELL, "web/src/routes/changelog.tsx", "web/src/data/releases.json"] },
+  { path: "/telemetry", changefreq: "monthly", priority: "0.4", sources: [...SHELL, "web/src/routes/telemetry.tsx"] },
   { path: "/privacy", changefreq: "yearly", priority: "0.3", sources: [...SHELL, "web/src/routes/privacy.tsx"] },
   { path: "/terms", changefreq: "yearly", priority: "0.3", sources: [...SHELL, "web/src/routes/terms.tsx"] },
 ];

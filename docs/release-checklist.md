@@ -33,6 +33,12 @@ npm run design:check:node
 npm run build:node
 ```
 
+## 1.4.0 rehearsal
+
+- Before the version bump, download the published baseline with `npm pack --ignore-scripts @sonnivasquez/gsc-mcp@1.3.2` outside the checkout. Run `node scripts/rehearse-1.4.mjs /path/to/sonnivasquez-gsc-mcp-1.3.2.tgz` from the root. It checks integrity, builds disposable packages using installed dependencies, exercises upgrades, rollback and the no-offer build, and prints offline timings. These packages are for testing only.
+- If collection cannot proceed, set `OFFER_USAGE_SHARING` to false in `src/telemetry/preferences.ts` before the final build. Align the notice, installer, setup guidance and draft notes with that decision. This skips the prompt and the adoption baseline for that period.
+- Once the version is bumped, review the draft and run `npm run notes:prepare -- --stdin < fixtures/release-1.4.0.json` before syncing the release notes. Verify the generated changelog, website and npm README against the chosen build.
+
 ## Candidate and publication
 
 - Check the sitemap against the final Git history on `main`. A squash merge on a later date can change page timestamps. Run `npm run sitemap:node` from `web/` with full history and review any changes to `web/public/sitemap.xml`.
@@ -43,6 +49,7 @@ npm run build:node
 - Configure npm publishing for your own repository and package. Never publish under the original maintainer's namespace.
 - Authorize both publications explicitly with `check_auth=false` and `stage=true`. This single dispatch publishes to npm and starts automatic GitHub finalization.
 - Monitor both workflows. Let the [automatic retries](release-automation.md#ci-and-retries) finish before intervening. Confirm the npm version, UTC publication date, integrity, installation and GitHub release notes and assets for the same candidate. Use manual finalization only for recovery.
+- After npm verification, complete the [official MCP Registry update](release-automation.md#official-mcp-registry). Confirm that both the exact release and latest are active with the matching npm package. Record the result independently of the GitHub release.
 - Deploy the website separately with your own Cloudflare account and domain, then verify the actual deployed pages.
 
 If a publication request fails, check whether the exact version already reached npm before retrying. Do not rebuild different bytes under the same release identity.

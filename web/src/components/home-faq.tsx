@@ -12,6 +12,8 @@ function joinNames(names: readonly string[]): string {
   return `${names.slice(0, -1).join(", ")}, or ${names[names.length - 1]}`;
 }
 
+const usageAnswer = "No. Interactive setup can ask once per data directory. Press Enter to decline. This build only saves the choice locally. It sends no counts and makes no country lookup. Use gsc telemetry disable to withdraw.";
+
 interface HomeFaq {
   question: string;
   answer: ReactNode;
@@ -87,11 +89,15 @@ export const FAQS: readonly HomeFaq[] = [
         Tokens are cached in{" "}
         <code className="font-mono text-sm text-ink">{TOKEN_DIR}</code> on
         your machine and sent to Google for authentication. Your MCP client and its AI provider see the tool results
-        used to answer your questions — <em>local</em> means no backend of
-        ours, not invisible answers.
+        used to answer your questions.
       </p>
     ),
-    answerText: `Tokens are cached in ${TOKEN_DIR} on your machine and sent to Google for authentication. Your MCP client and its AI provider see the tool results used to answer your questions — local means no backend of ours, not invisible answers.`,
+    answerText: `Tokens are cached in ${TOKEN_DIR} on your machine and sent to Google for authentication. Your MCP client and its AI provider see the tool results used to answer your questions.`,
+  },
+  {
+    question: "Are usage statistics enabled by default?",
+    answer: <p>{usageAnswer}</p>,
+    answerText: usageAnswer,
   },
   {
     question: "Does inspecting a URL guarantee indexing?",

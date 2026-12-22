@@ -11,6 +11,9 @@ import { advance, markers, type Observation } from "./markers.js";
 const FILE = ".gsc-telemetry.json";
 const RETENTION = 90 * 86_400_000;
 const NOTICE = 1;
+// Set to false before compiling a release without the consent offer.
+// Environment variables can only further restrict this build policy.
+const OFFER_USAGE_SHARING = true;
 const hex = z.string().length(64).regex(/^[a-f0-9]+$/);
 const time = z.number().int().nonnegative();
 const schema = z.strictObject({
@@ -38,7 +41,7 @@ function deriveId(secret: string): string {
 }
 
 export function telemetryBlocked(env = process.env): boolean {
-  return env.GSC_TELEMETRY === "0" || env.GSC_TELEMETRY_DISABLED === "1" || env.DO_NOT_TRACK === "1" ||
+  return !OFFER_USAGE_SHARING || env.GSC_TELEMETRY === "0" || env.GSC_TELEMETRY_DISABLED === "1" || env.DO_NOT_TRACK === "1" ||
     env.OTEL_SDK_DISABLED?.toLowerCase() === "true" ||
     (!!env.CI && !/^(0|false)$/i.test(env.CI));
 }

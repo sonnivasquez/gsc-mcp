@@ -21,8 +21,10 @@ function TermsPage() {
       </h1>
       <p className="mt-3 leading-relaxed text-ink-soft">
         These terms cover this documentation site and the local open-source
-        software it describes. There is no hosted service, no product backend,
-        and no account: the server runs on your own machine.
+        software it describes. The server runs on your own machine without a GSC MCP account.
+        Using the software does not grant permission to collect usage statistics.
+        You can decline or withdraw without losing features.{" "}
+        <a href="/telemetry" className="underline">Review the optional usage notice</a>.
       </p>
 
       <h2 className="mt-10 font-display text-[length:var(--ds-type-heading)] font-semibold tracking-[-0.01em] text-ink">

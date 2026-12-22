@@ -18,6 +18,7 @@ const run = createMcpClientRunner({
 const siteUrl = "sc-domain:allowed.example";
 const env = { GSC_SITE_URLS: siteUrl, GSC_UPDATE_CHECK: "0", GSC_ACCESS_MODE: "readonly", GSC_TELEMETRY: "0" };
 const samples = [];
+const latency = [];
 const responseBytes = {};
 const bytes = result => Buffer.byteLength(JSON.stringify(result));
 const npm = npmCommand();
@@ -39,6 +40,12 @@ for (let i = 0; i < 5; i++) {
   const start = performance.now();
   await run({ name: "offline-baseline", env }, async (client, options) => {
     samples.push(Math.round(performance.now() - start));
+    for (let j = 0; j < 11; j++) {
+      const before = performance.now();
+      const result = await client.callTool({ name: "gsc_capabilities", arguments: {} }, undefined, options);
+      if (j) latency.push(performance.now() - before);
+      assert.equal(JSON.parse(result.content[0].text).status, "ok");
+    }
     if (i) return;
     const list = await client.listTools(undefined, options);
     assert.equal(list.tools.length, 34);
@@ -98,7 +105,10 @@ await assert.rejects(budget.run(async (_, signal) => {
 assert.equal(attempt.aborted, true);
 assert.equal(budget.attemptsUsed, 1);
 
+latency.sort((a, b) => a - b);
+const quantile = q => Number(latency[Math.ceil(latency.length * q) - 1].toFixed(3));
 console.log(JSON.stringify({
+  capabilitiesMs: { samples: latency.length, p50: quantile(0.5), p95: quantile(0.95) },
   version: pkg.version, node: process.version, npm: invoke(["--version"]).trim(),
   platform: process.platform, arch: process.arch,
   packageBytes: { packed: pkg.size, unpacked: pkg.unpackedSize },

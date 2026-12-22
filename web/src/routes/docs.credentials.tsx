@@ -23,6 +23,10 @@ function CredentialsPage() {
       <h1 className="mt-0 font-display font-semibold tracking-[-0.02em] text-balance text-ink">
         Google credentials
       </h1>
+      <p className="mt-3 leading-relaxed text-ink-soft">
+        Signing in to Google leaves optional usage statistics off unless you separately agree to them.{" "}
+        <a href="/telemetry" className="underline">Usage statistics and controls</a>
+      </p>
       <Lead>
         Start with Quick Connect. It needs no Google Cloud project and grants read-only access.
         Use your own OAuth client or a service account if you need Google write operations.

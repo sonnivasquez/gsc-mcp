@@ -9,6 +9,8 @@ metadata:
 
 ## Activation Contract
 
+Leave optional usage sharing off during assisted setup. Never grant consent, answer the usage prompt for the user or read their telemetry file. If asked, point to `gsc telemetry preview` and `gsc telemetry status`.
+
 Use when the user asks about Search Console data: performance, queries,
 pages, countries, devices, image search, index inspection, sitemaps,
 content opportunities, traffic drops, verified social profiles, Google AI

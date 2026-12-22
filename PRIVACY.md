@@ -17,7 +17,21 @@
 Esta compilación solo guarda la elección local. No envía métricas ni consulta el país.
 El asistente interactivo pregunta una vez por directorio y Enter rechaza.
 El identificador aleatorio representa un directorio de datos. Una misma persona
-puede tener varios y varios clientes pueden compartir uno.
+puede tener varios y varios clientes pueden compartir uno. Con permiso, el mismo ID permitiría reconocer el paso
+a 2.0 si se conserva el directorio. Una primera observación puede corresponder
+a una instalación anterior.
+
+El [aviso y ejemplo de datos](https://gscmcp.dev/telemetry#schema) detalla
+los recuentos previstos de actividad, cliente y versión. Solo con permiso,
+Cloudflare procesaría la IP para estimar el país en la primera observación
+y en la actividad semanal. Podría procesar solicitudes en otros países.
+El receptor guarda totales por país y claves derivadas hasta 90 días.
+Excluye IP, ID original, credenciales, propiedades, consultas y resultados
+de Search Console del almacenamiento. La supresión conserva una marca hasta
+90 días para impedir reenvíos. Los totales ya agrupados permanecen hasta su
+vencimiento. Antes del piloto falta revisar los registros del proveedor
+y confirmar un canal privado para derechos y reclamaciones. Nunca publiques
+identificadores o claves en una incidencia.
 
 Consulta la decisión con `gsc telemetry status` y el ejemplo ficticio con
 `gsc telemetry preview`. Puedes cambiar de opinión con `gsc telemetry enable`
@@ -33,7 +47,7 @@ supresión con `delete` y comprueba el resultado.
 
 ## Lo que "local" NO significa
 
-"Local" significa: sin backend nuestro, sin telemetría, sin cuentas.
+El servidor se ejecuta en tu equipo sin una cuenta de GSC MCP.
 NO significa que las respuestas se queden en tu máquina: tu cliente MCP las
 envía a su proveedor de IA para redactar la respuesta. Lee la política de tu
 cliente antes de consultar propiedades sensibles.
@@ -64,8 +78,7 @@ configuración legacy conserva sus scopes y su control separado de escritura.
 ## Uso de APIs de Google
 
 GSC MCP llama a las APIs de Search Console e Indexing directamente desde tu
-máquina. Sin servidores del desarrollador, sin telemetría, sin cuentas, sin
-uso publicitario. Las lecturas analizan tus propias propiedades cuando lo
+máquina. El desarrollador no recibe los datos de Google ni los usa para publicidad. Las lecturas analizan tus propias propiedades cuando lo
 pides; las escrituras solo ocurren con acceso `full` y acción explícita tuya
 (sitemaps, notificaciones de URL). Las auditorías web descargan páginas, robots.txt y sitemaps de propiedades
 autorizadas. La auditoría de imagen también puede descargar imágenes de

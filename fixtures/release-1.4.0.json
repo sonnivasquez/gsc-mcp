@@ -1,0 +1,22 @@
+{
+  "title": "Compact analytics and optional usage preferences",
+  "changes": [
+    "Request compact JSON for Search Analytics and performance overviews while retaining the standard response by default.",
+    "Submit Indexing API notifications without repeated content-type warnings. Google still decides whether to index a URL.",
+    "Interactive setup can save an optional usage preference locally. Sharing is off by default. This build sends no usage counts and makes no country lookup."
+  ],
+  "sections": [
+    {
+      "heading": "Compatibility",
+      "items": [
+        "Only explicit consent creates a random ID per data directory. The same ID could recognize upgrades to 2.0. First observations can include existing installations."
+      ]
+    },
+    {
+      "heading": "Documentation",
+      "items": [
+        "Review the proposed counts with gsc telemetry preview. Press Enter to decline, withdraw offline with gsc telemetry disable and check deletion status with gsc telemetry delete before uninstalling."
+      ]
+    }
+  ]
+}

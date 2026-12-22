@@ -154,6 +154,7 @@ export const HOME_SECTIONS = [
 export const CHANGELOG_LINK = { to: "/changelog", label: "Changelog" } as const;
 
 export const LEGAL_LINKS = [
+  { to: "/telemetry", label: "Usage statistics" },
   { to: "/privacy", label: "Privacy" },
   { to: "/terms", label: "Terms" },
 ] as const;

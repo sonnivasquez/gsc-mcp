@@ -8,6 +8,10 @@ For Spanish, see the [Spanish quickstart](quickstart.es.md).
 
 You need **Node.js 22 or newer**. The installer uses npm by default; you can use Bun as the package manager, but Node is still required to run the `gsc` command.
 
+Usage statistics are optional. Press Enter to decline in interactive setup. This build only saves your choice locally. [Review the data and controls](https://gscmcp.dev/telemetry).
+
+Check with `gsc telemetry status` after a global npm or Bun install, `npx -y @sonnivasquez/gsc-mcp telemetry status` or `bunx @sonnivasquez/gsc-mcp telemetry status` using the same data directory. To block prompts and sharing, set `GSC_TELEMETRY=0` in your shell or plugin environment or pass `-e GSC_TELEMETRY=0` to Docker. Never let an agent consent for you.
+
 ### curl
 
 This installs the latest release globally and opens setup:

@@ -158,6 +158,36 @@ test("scheduled maintenance respects 90 UTC days, including after restoration", 
   assert.equal(await sum(db,"seen"),1);
 });
 
+test("synthetic week reconciles repeated counts, shared directories and idle connections with the panel", async t=>{
+  const {db,send,change,panel}=await setup(t);
+  async function submit(id, counts, country) {
+    assert.equal((await send("/v1/counts",packet(id,counts),country)).status,204);
+  }
+  for (let i=0;i<25;i++) {
+    const id=secret();
+    const counts=[{...first,origin:"unknown"},connected];
+    if (i<20) counts.push(daily,active,monthly,version,client);
+    const country=i<10 ? "PE" : "ES";
+    await submit(id,counts,country);
+    await submit(id,counts,country);
+    if (i<10) await submit(id,[active,{...client,client:"cursor"}],country);
+  }
+  await change({CLOCK:"2026-12-21"});
+  // Simulate 28 verified days including zero-traffic days in this isolated database.
+  await db.batch(Array.from({length:28},(_,i)=>db.prepare(
+    "INSERT OR REPLACE INTO coverage(day,verified) VALUES(date(?,?),1)").bind(day,"-"+i+" days")));
+  const response=await panel();
+  assert.equal(response.status,200);
+  const html=await response.text();
+  for(const [name,n] of [["Observadas",25],["Activas diarias",20],["Activas semanales",20]]) {
+    assert.ok(html.includes(`<small>${name}</small><strong>${n}</strong>`),name);
+  }
+  for(const [name,n] of [["Codex",20],["Cursor",10],["v1.4.0",20],["Perú",10],["España",10]]) {
+    assert.ok(html.includes(`<span>${name}</span><b>${n}</b>`),name);
+  }
+  assert.doesNotMatch(html,/installation_id|deletion_secret/);
+});
+
 test("dashboard needs credentials, verified periods and groups with at least ten installations", async t=>{
   const {sample}=await import("./sample.mjs");
   const {mf,db,panel}=await setup(t);

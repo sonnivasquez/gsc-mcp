@@ -21,6 +21,8 @@ This is an independent project, not an official Google product.
 
 ## Install with npx
 
+**Optional usage statistics are off by default.** Interactive setup lets you decide once. Enter declines. This build saves the choice locally and sends no counts. See the [notice and example payload](https://gscmcp.dev/telemetry#schema) and [privacy policy](PRIVACY.md).
+
 The buttons and snippets below start the local stdio server with `npx -y @sonnivasquez/gsc-mcp`. They set `GSC_AUTH_MODE=oauth` and `GSC_ACCESS_MODE=readonly`. They do not sign you in to Google and they do not choose a property. Node.js 22 or newer is required. After the client starts the server, set `GSC_SITE_URLS` to your Search Console property and run `gsc auth login` or `gsc setup`. Quick Connect uses the shared read-only OAuth client shipped in this package, so you do not create a Google Cloud project for that path.
 
 [![Install in Cursor](https://img.shields.io/badge/Install%20in-Cursor-000000)](https://cursor.com/en/install-mcp?name=gsc-mcp&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsIkBzb25uaXZhc3F1ZXovZ3NjLW1jcCJdLCJlbnYiOnsiR1NDX0FVVEhfTU9ERSI6Im9hdXRoIiwiR1NDX0FDQ0VTU19NT0RFIjoicmVhZG9ubHkifX0%3D)
@@ -279,6 +281,8 @@ When interpreting results:
 - Alerts run on demand; GSC MCP does not continuously monitor your site.
 
 ## Update or uninstall
+
+Updating preserves the preference in the same data directory. If collection becomes available after consent, the same ID would help recognize upgrades including the move to 2.0. A first observation can come from an existing installation. Before removing local files, run `gsc telemetry delete` and keep the directory if deletion is pending. The npm update check is separate (`GSC_UPDATE_CHECK=0`).
 
 On a global npm or Bun installation, `gsc setup` and `gsc auth login` can offer
 updates in an interactive terminal. GSC MCP also checks during read requests.

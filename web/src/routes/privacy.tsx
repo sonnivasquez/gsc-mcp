@@ -7,7 +7,7 @@ export const Route = createFileRoute("/privacy")({
       path: "/privacy",
       title: "Privacy — where your Search Console data lives | gsc-mcp",
       description:
-        "gsc-mcp privacy: OAuth tokens stay on your machine and tool responses travel only to your MCP client and its AI provider. No backend, no telemetry.",
+        "gsc-mcp privacy: OAuth tokens stay on your machine and tool responses travel only to your MCP client and its AI provider. Usage statistics are optional.",
     }),
   component: PrivacyPage,
 });
@@ -20,12 +20,13 @@ function PrivacyPage() {
         Where your data lives
       </h1>
       <p className="mt-3 leading-relaxed text-ink-soft">
-        Local means no backend, no telemetry, no accounts. It does not mean
-        responses stay on your machine.
+        Google requests run locally. Tool responses reach your MCP client and its AI provider.
+        {" "}<a className="underline" href="/telemetry">Optional usage statistics</a> are off by default.
+        This build stores your choice locally without sending counts or checking your country.
       </p>
 
       <h2 className="mt-10 font-display text-[length:var(--ds-type-heading)] font-semibold tracking-[-0.01em] text-ink">
-        The four places
+        Where each type of data goes
       </h2>
       <div
         tabIndex={0}
@@ -83,6 +84,11 @@ function PrivacyPage() {
               <td className="px-4 py-3">GSC_DATA_DIR/history or ~/.gsc-mcp/history, when explicitly enabled and saved</td>
               <td className="px-4 py-3">Your machine; returned records are also visible to your client and its AI provider</td>
             </tr>
+            <tr>
+              <td className="px-4 py-3">Optional usage preference</td>
+              <td className="px-4 py-3">.gsc-telemetry.json in your data directory</td>
+              <td className="px-4 py-3">Local clients sharing that directory. No counts are sent in this build.</td>
+            </tr>
           </tbody>
         </table>
       </div>
@@ -92,8 +98,7 @@ function PrivacyPage() {
       </h2>
       <ul className="mt-3 list-disc space-y-2 pl-5 text-sm leading-relaxed text-ink-soft">
         <li>
-          &ldquo;Local&rdquo; means: no backend of ours, no telemetry, no
-          accounts.
+          No GSC MCP account is required. Google sign-in does not enable usage sharing.
         </li>
         <li>
           It does NOT mean responses stay local: your MCP client sends them
@@ -168,8 +173,7 @@ function PrivacyPage() {
       <ul className="mt-3 list-disc space-y-2 pl-5 text-sm leading-relaxed text-ink-soft">
         <li>
           GSC MCP calls the Search Console and Indexing APIs directly from
-          your machine. The developer operates no servers and receives no
-          user data.
+          your machine. The developer does not receive Google API data.
         </li>
         <li>
           Reads analyze your own verified properties when you ask your
