@@ -14,7 +14,9 @@
     "DAILY_LIMIT": "1000",
     "VERSIONS": "1.4.0"
   },
-  "secrets": { "required": ["KEYRING", "PANEL_PASSWORD", "PILOT_TOKEN"] },
+  "secrets": { "required": ["KEYRING", "PANEL_PASSWORD", "PILOT_TOKEN", "ACCESS_EMAIL", "ACCESS_ISSUER", "ACCESS_AUD"] },
+  "durable_objects": { "bindings": [{ "name": "EXPIRY", "class_name": "Expiry" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Expiry"] }],
   "d1_databases": [{
     "binding": "DB",
     "database_name": "gsc-telemetry-pilot",

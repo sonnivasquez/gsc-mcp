@@ -1,21 +1,26 @@
-import { date, purge } from "./storage";
+import type { PanelAccess } from "./access";
+import type { Expiry } from "./expiry";
+export { Expiry } from "./expiry";
 import { handleSynthetic } from "./worker";
 
 // Separate entrypoint and D1 binding. Only the synthetic smoke harness has
 // this credential. Neither an installed MCP nor a dashboard visitor has it.
 export default {
-  async fetch(req, env, ctx) {
+  async fetch(req, env) {
     const key = req.headers.get("X-GSC-Pilot") ?? "";
     const path = new URL(req.url).pathname;
-    if (path === "/dashboard" || !/^[0-9a-f]{64}$/.test(env.PILOT_TOKEN) ||
+    if (path === "/dashboard") return handleSynthetic(req, env);
+    if (!/^[0-9a-f]{64}$/.test(env.PILOT_TOKEN) ||
         !/^[0-9a-f]{64}$/.test(key) ||
         !crypto.subtle.timingSafeEqual(new TextEncoder().encode(key), new TextEncoder().encode(env.PILOT_TOKEN))) {
       return new Response(null, { status: 403, headers: { "Cache-Control": "no-store" } });
     }
-    // Never derive a location from the tester's own network.
-    // The free account has no spare cron slot. This is supplementary cleanup
-    // for synthetic runs only. A production deployment needs scheduled expiry.
-    ctx.waitUntil(purge(env.DB, date(Date.now())));
+    if (path === "/_expiry" && !req.url.includes("?") && ["GET", "POST"].includes(req.method)) {
+      const timer = env.EXPIRY.getByName("pilot");
+      return Response.json(await timer.status(req.method === "POST"), {
+        headers: { "Cache-Control": "no-store" },
+      });
+    }
     return handleSynthetic(req, env);
   },
-} satisfies ExportedHandler<Env & { PILOT_TOKEN: string }>;
+} satisfies ExportedHandler<Env & PanelAccess & { PILOT_TOKEN: string; EXPIRY: DurableObjectNamespace<Expiry> }>;

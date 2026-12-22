@@ -14,7 +14,8 @@ export const url = "https://local.invalid";
 const bundle = await build({
   stdin: { resolveDir: process.cwd(), contents: `
     import app from "./src/worker.ts";
-    import pilot from "./src/pilot.ts";
+    import pilot, { Expiry } from "./src/pilot.ts";
+    export { Expiry };
     export default {
       async fetch(req, env, ctx) {
         const testEnv = { ...env };
@@ -34,17 +35,18 @@ const bundle = await build({
       scheduled: app.scheduled
     };
   ` },
-  format: "esm", bundle: true, write: false, platform: "browser",
+  format: "esm", bundle: true, write: false, platform: "browser", external:["cloudflare:workers"],
   define: { "Date.now": "testClock" },
   banner: { js: 'function testClock(){return Date.parse("'+day+'T12:00:00Z")}' },
 });
 
-export async function runtime(overrides = {}, throttle = 1000) {
+export async function runtime(overrides = {}, throttle = 1000, outboundService) {
   const bindings = { INGEST:"on", DAILY_LIMIT:"10000", KEYRING:"v1:"+secret(), PANEL_PASSWORD:secret(),
     VERSIONS:"1.3.2,1.4.0", ...overrides };
   const options = () => ({
     modules:true, script:bundle.outputFiles[0].text.replace(day+"T12:00:00Z",(bindings.CLOCK??day)+"T12:00:00Z"), compatibilityDate:"2026-10-01",
-    d1Databases:["DB"], cf:false, bindings,
+    d1Databases:["DB"], cf:false, bindings, outboundService,
+    durableObjects:{EXPIRY:{className:"Expiry",useSQLite:true}},
     ratelimits:{ LIMITER:{ namespace_id:"1401", simple:{ limit:throttle, period:60 } } },
   });
   const mf = new Miniflare(convertV4MiniflareOptions(options()));

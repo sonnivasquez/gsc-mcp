@@ -1,3 +1,4 @@
+import { isOwner, type PanelAccess } from "./access";
 import { MAX_COUNTS_BYTES, parseCountsV1 } from "../../src/telemetry/contract";
 import { date, deletionId, erase, ingest, purge } from "./storage";
 import { dashboard } from "./dashboard";
@@ -48,7 +49,7 @@ async function read(req: Request) {
   return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes.subarray(0, length));
 }
 
-async function handle(req: Request, env: Env, synthetic = false) {
+async function handle(req: Request, env: Env, pilot?: PanelAccess) {
   const url = new URL(req.url);
   if (url.protocol !== "https:" || req.url.includes("?") || url.hash) return empty(400);
   const path = url.pathname;
@@ -59,7 +60,8 @@ async function handle(req: Request, env: Env, synthetic = false) {
   if (!(await env.LIMITER.limit({ key: path })).success) return empty(429);
   const now = Date.now();
   if (path === "/dashboard") {
-    if (!await authorized(req, env.PANEL_PASSWORD)) return new Response(null, {
+    if (pilot && !await isOwner(req, pilot)) return empty(403);
+    if (!pilot && !await authorized(req, env.PANEL_PASSWORD)) return new Response(null, {
       status: 401, headers: { ...headers, "WWW-Authenticate": 'Basic realm="GSC MCP"' },
     });
     return new Response(await dashboard(env.DB, now, env.INGEST === "on" ? limit : 0), {
@@ -80,14 +82,14 @@ async function handle(req: Request, env: Env, synthetic = false) {
     const geo = batch.counts.some(i => i.metric === "first_seen" || i.metric === "active_week");
     // Respect the one-second UTC rollover allowed by the shared validator.
     const signalDay = batch.counts.find(i => i.metric === "active_day" || i.metric === "connected_day")?.period;
-    const used = await ingest(env, batch, geo && !synthetic ? country(req) : "unknown", signalDay ?? date(now), limit);
+    const used = await ingest(env, batch, geo && !pilot ? country(req) : "unknown", signalDay ?? date(now), limit);
     if (used === undefined) return empty(429);
   }
   return empty(204);
 }
 
-export function handleSynthetic(req: Request, env: Env) {
-  return handle(req, env, true).catch(() => empty(503));
+export function handleSynthetic(req: Request, env: Env & PanelAccess) {
+  return handle(req, env, env).catch(() => empty(503));
 }
 
 export default {

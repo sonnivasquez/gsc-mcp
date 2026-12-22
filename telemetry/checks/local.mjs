@@ -1,3 +1,5 @@
+import { exportJWK, generateKeyPair, SignJWT } from "jose";
+import { setTimeout as delay } from "node:timers/promises";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { runtime, day, url, secret, derive } from "./runtime.mjs";
@@ -318,4 +320,56 @@ test("emergency recovery discards a restored private snapshot if subsequent dele
   await db.batch(sql.split(";").filter(s=>s.trim()).map(s=>db.prepare(s)));
   for (const table of ["seen","totals","coverage"]) assert.equal(await sum(db,table),0);
   assert.equal(await sum(db,"suppressed"),1);
+});
+
+test("the pilot dashboard checks the signed Access assertion and exact owner", async t => {
+  const issuer = "https://test.cloudflareaccess.com";
+  const email = "owner@example.invalid";
+  const audience = secret();
+  const { privateKey, publicKey } = await generateKeyPair("RS256");
+  const jwk = await exportJWK(publicKey);
+  const { mf } = await setup(t, {
+    TEST_PILOT: true, ACCESS_EMAIL: email, ACCESS_AUD: audience, ACCESS_ISSUER: issuer,
+  }, 1000, async req => {
+    assert.equal(req.url, issuer + "/cdn-cgi/access/certs");
+    return Response.json({keys:[{ ...jwk, kid:"fixture" }]});
+  });
+  const now = Math.floor(Date.now()/1000);
+  const issue = overrides => new SignJWT({
+    sub:"fixture", email, iss:issuer, aud:[audience], exp:now+300, iat:now, ...overrides,
+  }).setProtectedHeader({alg:"RS256",kid:"fixture"}).sign(privateKey);
+  const visit = token => mf.dispatchFetch(url+"/dashboard", {
+    headers:{"Cf-Access-Jwt-Assertion":token,"Cf-Access-Authenticated-User-Email":email},
+  });
+  const valid = await issue({});
+  for (const bad of ["invalid", await issue({email:"other@example.invalid"}), await issue({aud:secret()}),
+      await issue({iss:"https://other.cloudflareaccess.com"}), await issue({exp:now-30}),
+      await issue({exp:undefined})]) {
+    assert.equal((await visit(bad)).status,403);
+  }
+  const result = await visit(valid);
+  assert.equal(result.status,200);
+  assert.match(result.headers.get("cache-control"), /no-store/);
+});
+
+test("pilot expiry wakes without traffic, removes expired records and rearms at 00:05 UTC", async t => {
+  const key = secret();
+  const { mf,db } = await setup(t, {TEST_PILOT:true, PILOT_TOKEN:key});
+  const endpoint = url + "/_expiry";
+  const timer = async (method="GET") => (await mf.dispatchFetch(endpoint, {
+    method, headers:{"X-GSC-Pilot":key},
+  })).json();
+  assert.equal((await mf.dispatchFetch(endpoint,{method:"POST"})).status,403);
+  assert.equal((await timer()).next,null);
+  await db.prepare("INSERT INTO budget VALUES('2001-01-01',1),('2099-01-01',2)").run();
+  const start = await timer("POST");
+  assert.ok(start.next);
+  assert.equal((await timer("POST")).next,start.next);
+  await delay(5200);
+  for(let i=0; i<50 && await sum(db,"budget")>1; i++) await delay(100);
+  assert.deepEqual(await query(db,"SELECT used FROM budget"),[{used:2}]);
+  const status = await timer();
+  assert.equal(status.failed,null);
+  assert.ok(status.completed && status.next > status.completed);
+  assert.equal(status.next % 86400000,300000);
 });
