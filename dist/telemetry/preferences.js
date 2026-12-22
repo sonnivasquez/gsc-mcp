@@ -33,6 +33,7 @@ var __importStar = (this && this.__importStar) || (function () {
     };
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.NOTICE = void 0;
 exports.telemetryBlocked = telemetryBlocked;
 exports.telemetryStatus = telemetryStatus;
 exports.requestConsent = requestConsent;
@@ -52,7 +53,7 @@ const profiles_js_1 = require("../profiles.js");
 const markers_js_1 = require("./markers.js");
 const FILE = ".gsc-telemetry.json";
 const RETENTION = 90 * 86_400_000;
-const NOTICE = 2;
+exports.NOTICE = 3;
 const hex = zod_1.z.string().length(64).regex(/^[a-f0-9]+$/);
 const time = zod_1.z.number().int().nonnegative();
 const schema = zod_1.z.strictObject({
@@ -60,7 +61,7 @@ const schema = zod_1.z.strictObject({
     revision: zod_1.z.number().int().positive(),
     previouslyEnabled: zod_1.z.literal(true).optional(),
     active: zod_1.z.strictObject({
-        notice: zod_1.z.union([zod_1.z.literal(1), zod_1.z.literal(NOTICE)]),
+        notice: zod_1.z.union([zod_1.z.literal(1), zod_1.z.literal(2), zod_1.z.literal(exports.NOTICE)]),
         locale: zod_1.z.enum(["en", "es"]),
         acceptedAt: time,
         secret: hex,
@@ -112,13 +113,11 @@ function read(file) {
     if (parsed.data.retired.some(item => item.expiresAt > Date.now() + RETENTION ||
         item.secret === active?.secret))
         throw Error("Invalid deletion key");
-    // Consent from pre-release offline trials is never a grant for live sharing.
-    if (active && active.notice !== NOTICE) {
-        const next = off(parsed.data);
-        retire(next, active);
-        return next;
-    }
     return parsed.data;
+}
+function needsCleanup(state) {
+    return (!!state.active && state.active.notice !== exports.NOTICE) ||
+        state.retired.some(item => item.expiresAt <= Date.now());
 }
 // Lock only for the local read/modify/rename. Never wait for input or a
 // network response while holding it. A stuck lock denies access.
@@ -157,12 +156,16 @@ async function transaction(fn, reset = false, signal) {
             fs.writeFileSync(temp, json, { flag: "wx", mode: 0o600 });
             fs.renameSync(temp, file);
         };
-        if (state && !reset) {
-            const keep = state.retired.filter(item => item.expiresAt > Date.now());
-            if (keep.length !== state.retired.length) {
-                state.retired = keep;
-                save(state);
+        if (state && !reset && needsCleanup(state)) {
+            // Persist withdrawal under the lock so an older CLI cannot reuse a
+            // superseded choice. Keep deletion capability for previous attempts.
+            if (state.active && state.active.notice !== exports.NOTICE) {
+                const old = state.active;
+                state = off(state);
+                retire(state, old);
             }
+            state.retired = state.retired.filter(item => item.expiresAt > Date.now());
+            save(state);
         }
         return fn(state, save);
     }
@@ -193,11 +196,15 @@ function snapshot() {
     return read((0, node_path_1.join)(dir, FILE));
 }
 async function telemetryStatus() {
-    const state = snapshot();
+    let state = snapshot();
+    if (state && needsCleanup(state))
+        state = await transaction(current => current);
+    const active = state?.active;
     const pending = state?.retired.some(item => item.pending && item.expiresAt > Date.now()) ?? false;
-    if (state?.retired.some(item => item.expiresAt <= Date.now()))
-        await transaction(() => { });
-    return { consent: !!state?.active, blocked: telemetryBlocked(), pending };
+    const receipt = active ? {
+        notice: active.notice, locale: active.locale, acceptedAt: new Date(active.acceptedAt).toISOString(),
+    } : undefined;
+    return { consent: !!active, blocked: telemetryBlocked(), pending, ...(receipt ? { receipt } : {}) };
 }
 // Reserve one prompt per directory without storing an identifier. Even a
 // closed terminal leaves a negative preference. A subsequent disable wins
@@ -218,7 +225,7 @@ async function requestConsent(explicit, locale, ask) {
         if (!state || state.revision !== ticket || state.active || telemetryBlocked())
             return false;
         const secret = (0, node_crypto_1.randomBytes)(32).toString("hex");
-        state.active = { notice: NOTICE, locale, acceptedAt: Date.now(), secret, installation_id: deriveId(secret) };
+        state.active = { notice: exports.NOTICE, locale, acceptedAt: Date.now(), secret, installation_id: deriveId(secret) };
         state.revision++;
         save(state);
         return true;
@@ -231,10 +238,10 @@ function sessionIdentity() {
         return undefined;
     try {
         const state = snapshot();
-        if (state?.retired.some(item => item.expiresAt <= Date.now())) {
+        if (state && needsCleanup(state)) {
             void transaction(() => { }).catch(() => { });
         }
-        return state?.active?.installation_id;
+        return state?.active?.notice === exports.NOTICE ? state.active.installation_id : undefined;
     }
     catch {
         return undefined;

@@ -46,7 +46,7 @@ isolated("one private ID per directory, generated only after explicit acceptance
   const id = sessionIdentity();
   const { secret, locale, notice } = state().active;
   assert.equal(locale, "es");
-  assert.equal(notice, 2);
+  assert.equal(notice, 3);
   assert.match(secret, /^[a-f0-9]{64}$/);
   assert.equal(id, createHash("sha256").update("gsc-mcp/installation/v1\0").update(Buffer.from(secret, "hex")).digest("hex"));
   if (process.platform !== "win32") {
@@ -92,7 +92,8 @@ isolated("exclusions prevent enrollment and block existing sessions without rewr
     process.env[key] = value;
     assert.equal(sessionIdentity(), undefined);
     assert.equal(await withConsent(id, yes), false);
-    assert.deepEqual(await telemetryStatus(), { consent: true, blocked: true, pending: false });
+    assert.deepEqual(await telemetryStatus(), { consent: true, blocked: true, pending: false,
+      receipt: { notice: 3, locale: "en", acceptedAt: new Date(state().active.acceptedAt).toISOString() } });
     delete process.env[key];
   }
   assert.equal(state().active.lastAttempt, undefined);
@@ -342,5 +343,37 @@ isolated("an offline trial cannot silently opt in to the public receiver", async
   assert.equal(await requestConsent(false, "en", unexpected), false);
   await enable();
   assert.notEqual(sessionIdentity(), old.active.installation_id);
-  assert.equal(state().active.notice, 2);
+  assert.equal(state().active.notice, 3);
+});
+
+isolated("notice 2 is retired once, retains deletion capability and cannot resume on restart", async () => {
+  await enable();
+  const old = state();
+  old.active.notice = 2;
+  old.active.lastAttempt = old.active.acceptedAt;
+  writeFileSync(stateFile(), JSON.stringify(old));
+  assert.deepEqual(await telemetryStatus(), { consent: false, blocked: false, pending: false });
+  assert.equal(state().active, null);
+  assert.equal(sessionIdentity(), undefined);
+  assert.equal(await withConsent(old.active.installation_id, unexpected), false);
+  assert.equal(await requestConsent(false, "es", unexpected), false);
+  assert.equal(state().retired.length, 1);
+  assert.equal(state().retired[0].pending, false);
+  assert.equal(await enable(), true);
+  assert.notEqual(sessionIdentity(), old.active.installation_id);
+  const sent = [];
+  assert.equal(await deleteTelemetry(async proof => { sent.push(proof); return true; }), "deleted");
+  assert.deepEqual(sent, [{ deletion_secret: old.active.secret }]);
+  assert.deepEqual(state().retired, []);
+});
+
+isolated("an MCP session rejects notice 2 before any interactive command", async () => {
+  await enable();
+  const old = state();
+  old.active.notice = 2;
+  writeFileSync(stateFile(), JSON.stringify(old));
+  assert.equal(sessionIdentity(), undefined);
+  assert.deepEqual(await reserveCounts(old.active.installation_id, { connected: true, now: Date.now() }), []);
+  assert.equal(state().active, null);
+  assert.deepEqual(state().retired, []);
 });

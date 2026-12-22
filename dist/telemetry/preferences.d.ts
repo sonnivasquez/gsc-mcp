@@ -1,10 +1,16 @@
 import type { SetupLocale } from "../setup/i18n.js";
 import { type Observation } from "./markers.js";
+export declare const NOTICE = 3;
 export type DeleteRequest = (proof: {
     deletion_secret: string;
 }) => Promise<boolean>;
 export declare function telemetryBlocked(env?: NodeJS.ProcessEnv): boolean;
 export declare function telemetryStatus(): Promise<{
+    receipt?: {
+        notice: 1 | 2 | 3;
+        locale: "es" | "en";
+        acceptedAt: string;
+    } | undefined;
     consent: boolean;
     blocked: boolean;
     pending: boolean;

@@ -26,7 +26,7 @@ async function offerTelemetry(prompt, locale, explicit = false) {
     await (0, preferences_js_1.requestConsent)(explicit, locale, async () => {
         asked = true;
         console.log((0, i18n_js_1.translateSetup)(locale, "telemetryScope"));
-        console.log((0, i18n_js_1.translateSetup)(locale, "telemetryNotice"));
+        console.log((0, i18n_js_1.translateSetup)(locale, "telemetryNotice", { notice: preferences_js_1.NOTICE }));
         for (;;) {
             const answer = await prompt.text((0, i18n_js_1.translateSetup)(locale, "telemetryChoice"), "");
             if (answer !== "3")
@@ -40,6 +40,8 @@ async function offerTelemetry(prompt, locale, explicit = false) {
 async function showStatus(locale) {
     const status = await (0, preferences_js_1.telemetryStatus)();
     console.log((0, i18n_js_1.translateSetup)(locale, status.consent ? "telemetryOn" : "telemetryOff"));
+    if (status.receipt)
+        console.log((0, i18n_js_1.translateSetup)(locale, "telemetryReceipt", status.receipt));
     if (status.blocked)
         console.log((0, i18n_js_1.translateSetup)(locale, "telemetryBlocked"));
     if (status.pending)
@@ -58,7 +60,7 @@ async function runTelemetry(args, receiver = policy_js_1.telemetryReceiver) {
         if (command === "preview" || command === "status") {
             console.log((0, i18n_js_1.translateSetup)(locale, "telemetryScope"));
             if (command === "preview") {
-                console.log((0, i18n_js_1.translateSetup)(locale, "telemetryNotice"));
+                console.log((0, i18n_js_1.translateSetup)(locale, "telemetryNotice", { notice: preferences_js_1.NOTICE }));
                 preview(locale);
             }
             else

@@ -6,6 +6,20 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CLI_TEST_TIMEOUT_MS, homeEnvironment } from "./helpers/subprocess.mjs";
 import { parseCountsV1 } from "../dist/telemetry/contract.js";
+import { NOTICE } from "../dist/telemetry/preferences.js";
+
+test("the website and shipped privacy notice match the consent version and D1 recovery window", () => {
+  for (const [path, label, window] of [
+    ["web/src/routes/telemetry.tsx", "NOTICE", "30 more days"],
+    ["PRIVACY.md", "Aviso", "30 días más"],
+  ]) {
+    const text = readFileSync(new URL("../" + path, import.meta.url), "utf8");
+    assert.ok(text.includes(label + " " + NOTICE), path);
+    assert.ok(text.includes(window), path);
+    assert.ok(text.includes("privacy@gscmcp.dev"), path);
+    assert.ok(text.includes("https://developers.cloudflare.com/d1/reference/time-travel/"), path);
+  }
+});
 
 // Run the compiled CLI with a fake terminal and synthetic Search Console data.
 // Fail even when application code catches a network exception.
@@ -103,6 +117,10 @@ cliTest("setup offers one localized choice, details and Enter leave a persistent
   const output = run(setup, { tty: true, answers: ["3", ""] });
   assert.match(output, /Compartir estadísticas/);
   assert.match(output, /Ejemplo ficticio/);
+  const firstChoice = output.split("1) Sí, compartir")[0];
+  assert.match(firstChoice, /Aviso 3/);
+  assert.match(firstChoice, /90 días.*30 días/);
+  assert.match(firstChoice, /privacy@gscmcp\.dev/);
   assert.match(output, /No, gracias.*\[2\]/);
   assert.equal(state().active, null);
   assert.doesNotMatch(run(setup, { tty: true, answers: ["1"], extra: { GSC_TELEMETRY: "1" } }), /Compartir estadísticas/);
@@ -119,6 +137,8 @@ cliTest("setup offers one localized choice, details and Enter leave a persistent
 
 cliTest("preview is synthetic and status, diagnostics and repeat setup never reveal the ID or secret", ({ run, setup, file, state }) => {
   const preview = run("preview");
+  assert.match(preview, /Notice 3/);
+  assert.match(preview, /90 days.*30 days/);
   const example = JSON.parse(preview.slice(preview.indexOf("{")));
   assert.equal(example.installation_id, "0".repeat(64));
   assert.ok(parseCountsV1(JSON.stringify(example), Date.parse("2026-12-18"), new Set(["1.4.0"])));
@@ -130,6 +150,8 @@ cliTest("preview is synthetic and status, diagnostics and repeat setup never rev
   assert.equal(run("preview"), preview);
   const status = run("status", { extra: { GSC_TELEMETRY: "0", LC_ALL: "es_PE" } });
   assert.match(status, /Consentimiento/);
+  assert.ok(status.includes("Aviso 3 (es) aceptado el " + new Date(state().active.acceptedAt).toISOString()));
+  assert.match(run("status"), /Notice 3 \(es\) accepted on/);
   assert.match(status, /bloquea/);
   const output = status + run(setup, { tty: true }) + run(["doctor"]) + run(["--help"]);
   assert.doesNotMatch(output, /Compartir estadísticas/);
@@ -166,6 +188,6 @@ cliTest("only an explicit delete submits a pending deletion key", ({run,state,fi
   writeFileSync(file,JSON.stringify(fixture));
   run("disable");
   assert.equal(state().retired.length,1);
-  assert.match(run("delete",{erase:204}), /confirmed/);
+  assert.match(run("delete",{erase:204}), /confirmed.*suppression.*90 days.*30 more days/);
   assert.deepEqual(state().retired,[]);
 });

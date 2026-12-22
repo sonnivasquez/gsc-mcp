@@ -393,6 +393,7 @@ export interface SetupCatalog {
   telemetryChoice: string;
   telemetryDetails: string;
   telemetryOn: string;
+  telemetryReceipt: string;
   telemetryOff: string;
   telemetryBlocked: string;
   telemetryInteractive: string;
@@ -624,10 +625,11 @@ export interface SetupCatalog {
 }
 
 const CORE_EN: Omit<SetupCatalog, "usage" | "usageVerbose"> = {
-  telemetryNotice: "Share usage statistics to improve GSC MCP?\nIf you agree, we store a random installation ID in this data directory. Future MCP connections will share this ID, activity, client and version to measure adoption, repeat use and upgrades. Cloudflare processes your IP to estimate country only on first observation and weekly activity. Records linked to this ID expire within 90 days. Sites, searches, credentials and Search Console results are excluded. All features work if you decline.\nStop sharing with gsc telemetry disable. Request erasure with gsc telemetry delete. Details at https://gscmcp.dev/telemetry.",
+  telemetryNotice: "Share usage statistics to improve GSC MCP? (Notice {notice})\nIf you agree, future MCP connections send a random ID stored in this directory, activity counts, client family and version to Sonni Vasquez to measure adoption, repeat use and upgrades. Cloudflare processes requests across borders. We use its IP-based country estimate only on first observation and weekly activity. Sites, searches, credentials and Search Console results stay out.\nThe EU database keeps usage records for up to 90 days. Recovery history can last another 30 days. Declining keeps all features.\nWithdraw with gsc telemetry disable. Request erasure with gsc telemetry delete. Rights and details at privacy@gscmcp.dev and https://gscmcp.dev/telemetry.",
   telemetryScope: "All clients sharing the data directory (GSC_DATA_DIR) use one preference, independent of Google access. Sharing is optional and off until you agree.",
   telemetryChoice: "1) Yes, share   2) No, thanks   3) View details   [2] ",
-  telemetryDetails: "Example only. We keep local period markers to avoid duplicate counts. The receiver estimates country on first use and weekly activity only. Cloudflare may process data internationally. Disabling stops sharing offline. After sending, a private deletion key stays on this device for up to 90 days. Only an explicit deletion request uses that key. Contact Sonni Vasquez about your data rights at privacy@gscmcp.dev.",
+  telemetryDetails: "Example only. Accept only for a directory you use privately. A local record stores the notice version, language, acceptance time and period markers. The ID can link activity across versions. The receiver stores derived keys and totals. Deletion removes linked usage marks, leaves grouped totals until expiry and keeps a suppression marker for up to 90 days. Only explicit deletion sends the private deletion key. After withdrawal it remains usable for up to 90 days from the last transmission attempt. Never email the key or ID.",
+  telemetryReceipt: "Notice {notice} ({locale}) accepted on {acceptedAt}.",
   telemetryOn: "Usage sharing consent saved.",
   telemetryOff: "Usage sharing is off.",
   telemetryBlocked: "Usage sharing is blocked by the environment.",
@@ -637,7 +639,7 @@ const CORE_EN: Omit<SetupCatalog, "usage" | "usageVerbose"> = {
   telemetryCancelled: "Cancelled. Nothing changed.",
   telemetryPending: "Remote deletion is pending. Keys are retained until expiry. No automatic retry. Run gsc telemetry delete again or contact privacy@gscmcp.dev.",
   telemetryNone: "No unexpired deletion keys. No remote request was made.",
-  telemetryDeleted: "Remote deletion confirmed.",
+  telemetryDeleted: "Remote deletion confirmed for linked activity. A suppression marker lasts up to 90 days. Totals expire separately. Recovery history may persist for up to 30 more days.",
   welcomeTitle: "GSC MCP Local setup",
   welcomeSubtitle: "Free and open source. Google API requests run on this machine; tool responses go to your MCP client and its AI provider. Before connecting, review https://gscmcp.dev/privacy and their retention and training settings. Quick Connect is read-only; writes require Custom OAuth or a service account.",
   stageAuth: "Step 1 of 3 — Sign in (recommended: Quick Connect, read-only)",
@@ -829,10 +831,11 @@ const CORE_EN: Omit<SetupCatalog, "usage" | "usageVerbose"> = {
 };
 
 const CORE_ES: Omit<SetupCatalog, "usage" | "usageVerbose"> = {
-  telemetryNotice: "¿Compartir estadísticas para mejorar GSC MCP?\nSi aceptas, guardamos un ID aleatorio de instalación en este directorio de datos. Las próximas conexiones MCP enviarán este ID, actividad, cliente y versión para medir adopción, uso recurrente y actualizaciones. Cloudflare usará tu IP para estimar el país solo en la primera observación y en la actividad semanal. Los registros asociados al ID caducarán en un máximo de 90 días. Excluimos sitios, búsquedas, credenciales y resultados de Search Console. Si rechazas, mantienes todas las funciones.\nDesactiva con gsc telemetry disable. Solicita el borrado con gsc telemetry delete. Más información en https://gscmcp.dev/telemetry.",
+  telemetryNotice: "¿Compartir estadísticas para mejorar GSC MCP? (Aviso {notice})\nSi aceptas, las próximas conexiones enviarán un ID aleatorio guardado en este directorio, recuentos de actividad, familia de cliente y versión a Sonni Vasquez para medir adopción, uso recurrente y actualizaciones. Cloudflare procesa solicitudes en distintos países. Usamos su estimación de país por IP solo en la primera observación y en la actividad semanal. Excluimos sitios, búsquedas, credenciales y resultados de Search Console.\nLa base en la UE conserva registros de uso hasta 90 días. El historial de recuperación puede durar otros 30 días. Si rechazas, mantienes todas las funciones.\nRetira el permiso con gsc telemetry disable. Solicita el borrado con gsc telemetry delete. Derechos y detalles en privacy@gscmcp.dev y https://gscmcp.dev/telemetry.",
   telemetryScope: "Los clientes que comparten el directorio de datos (GSC_DATA_DIR) usan la misma preferencia, independiente del acceso a Google. Compartir es opcional y requiere tu aceptación.",
   telemetryChoice: "1) Sí, compartir   2) No, gracias   3) Ver detalles   [2] ",
-  telemetryDetails: "Ejemplo ficticio. Guardamos marcas locales por periodo para evitar duplicados. El receptor estima el país solo en la primera conexión y en la actividad semanal. Cloudflare puede procesar datos en otros países. La desactivación funciona sin conexión. Tras un envío, la clave privada de borrado se conserva localmente hasta 90 días. Solo se comparte al solicitar la supresión. Para ejercer tus derechos, contacta a Sonni Vasquez en privacy@gscmcp.dev.",
+  telemetryDetails: "Ejemplo ficticio. Acepta solo si el directorio es de uso personal. Se guardan localmente la versión del aviso, el idioma, la fecha de aceptación y marcas por periodo. El ID permite relacionar actividad entre versiones. El receptor guarda claves derivadas y totales. La supresión elimina las marcas de uso vinculadas, mantiene los totales hasta su vencimiento y conserva una marca de bloqueo hasta 90 días. Solo la solicitud expresa de borrado envía la clave privada. Tras retirar el permiso puedes usarla hasta 90 días desde el último intento de envío. Nunca envíes la clave ni el ID por correo.",
+  telemetryReceipt: "Aviso {notice} ({locale}) aceptado el {acceptedAt}.",
   telemetryOn: "Consentimiento para compartir estadísticas guardado.",
   telemetryOff: "Estadísticas de uso desactivadas.",
   telemetryBlocked: "El entorno bloquea el envío de estadísticas.",
@@ -842,7 +845,7 @@ const CORE_ES: Omit<SetupCatalog, "usage" | "usageVerbose"> = {
   telemetryCancelled: "Cancelado. Sin cambios.",
   telemetryPending: "Borrado remoto pendiente. Las claves se conservan hasta su vencimiento. No se reintenta automáticamente. Ejecuta gsc telemetry delete de nuevo o contacta con privacy@gscmcp.dev.",
   telemetryNone: "No hay claves de borrado vigentes. No se hizo ninguna solicitud remota.",
-  telemetryDeleted: "Borrado remoto confirmado.",
+  telemetryDeleted: "Borrado remoto confirmado para la actividad vinculada. La marca de bloqueo dura hasta 90 días. Los totales vencen por separado. El historial de recuperación puede durar hasta 30 días más.",
   welcomeTitle: "GSC MCP Local setup",
   welcomeSubtitle: "Gratis y de código abierto. Las solicitudes a Google se ejecutan en esta máquina; las respuestas llegan a su cliente MCP y su proveedor de IA. Antes de conectar, revise https://gscmcp.dev/privacy y sus ajustes de retención y entrenamiento. Quick Connect solo permite lectura; las escrituras requieren OAuth propio o service account.",
   stageAuth: "Paso 1 de 3 — Inicio de sesión (recomendado: Quick Connect, solo lectura)",

@@ -4,7 +4,7 @@ import { resolveSetupLocale, translateSetup, type SetupLocale } from "../setup/i
 import type { CountsV1 } from "./contract.js";
 import type { Receiver } from "./session.js";
 import {
-  deleteTelemetry, disableTelemetry, requestConsent, resetTelemetry, telemetryBlocked, telemetryStatus,
+  NOTICE, deleteTelemetry, disableTelemetry, requestConsent, resetTelemetry, telemetryBlocked, telemetryStatus,
 } from "./preferences.js";
 
 function preview(locale: SetupLocale): void {
@@ -27,7 +27,7 @@ export async function offerTelemetry(prompt: PromptAdapter, locale: SetupLocale,
   await requestConsent(explicit, locale, async () => {
     asked = true;
     console.log(translateSetup(locale, "telemetryScope"));
-    console.log(translateSetup(locale, "telemetryNotice"));
+    console.log(translateSetup(locale, "telemetryNotice", { notice: NOTICE }));
     for (;;) {
       const answer = await prompt.text(translateSetup(locale, "telemetryChoice"), "");
       if (answer !== "3") return answer === "1";
@@ -40,6 +40,7 @@ export async function offerTelemetry(prompt: PromptAdapter, locale: SetupLocale,
 async function showStatus(locale: SetupLocale): Promise<void> {
   const status = await telemetryStatus();
   console.log(translateSetup(locale, status.consent ? "telemetryOn" : "telemetryOff"));
+  if (status.receipt) console.log(translateSetup(locale, "telemetryReceipt", status.receipt));
   if (status.blocked) console.log(translateSetup(locale, "telemetryBlocked"));
   if (status.pending) console.log(translateSetup(locale, "telemetryPending"));
 }
@@ -57,7 +58,7 @@ export async function runTelemetry(args: string[], receiver: Receiver = telemetr
     if (command === "preview" || command === "status") {
       console.log(translateSetup(locale, "telemetryScope"));
       if (command === "preview") {
-        console.log(translateSetup(locale, "telemetryNotice"));
+        console.log(translateSetup(locale, "telemetryNotice", { notice: NOTICE }));
         preview(locale);
       } else await showStatus(locale);
       return 0;

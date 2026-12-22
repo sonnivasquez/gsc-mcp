@@ -255,13 +255,13 @@ Choosing all properties also includes future properties and requires an explicit
 
 GSC MCP runs locally. OAuth tokens stay in your local data directory, `~/.gsc-mcp/` by default, or `GSC_DATA_DIR`. Quick Connect shares an OAuth application and its Google API quotas. The maintainer receives neither your tokens nor access to your properties.
 
-After you agree, a new MCP connection can send a random installation ID and usage counts to `telemetry.gscmcp.dev`. Cloudflare estimates the country from the connection only on first observation and weekly activity. The server keeps derived keys and totals for up to 90 days. Sites, queries, prompts, credentials and Search Console results are excluded. Clients sharing `GSC_DATA_DIR` share the decision and ID. These counts represent participating directories, not individual people.
+After you agree, a new MCP connection can send a random installation ID and usage counts to `telemetry.gscmcp.dev`. Cloudflare processes the connection across borders. The receiver uses an IP-based country estimate only on first observation and weekly activity. Our EU database keeps derived keys and totals for up to 90 days. After deletion or expiry, earlier states may remain recoverable for up to 30 additional days through [D1 Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/). Sites, queries, prompts, credentials and Search Console results are excluded. Clients sharing `GSC_DATA_DIR` share the decision and ID. These counts represent participating directories, not individual people.
 
-- `gsc telemetry status` shows your choice and any environment block. `gsc telemetry preview` shows a fictional example.
+- `gsc telemetry status` shows your choice, any environment block and the notice version, language and time of any active consent. `gsc telemetry preview` shows a fictional example.
 - `gsc telemetry enable` opens the interactive choice, including after an update. Reconnect the MCP after opting in. `gsc telemetry disable` withdraws consent offline.
-- `gsc telemetry delete` turns sharing off and requests erasure of linked records. If pending, keep the directory and retry manually. `gsc telemetry reset` discards local keys after confirmation and keeps sharing off. Use `delete` first.
+- `gsc telemetry delete` turns sharing off and requests erasure of linked records. A replay prevention marker lasts up to 90 days. Grouped totals expire separately. If pending, keep the directory and retry manually. `gsc telemetry reset` discards local keys after confirmation and keeps sharing off. Use `delete` first.
 
-Privacy requests go to [privacy@gscmcp.dev](mailto:privacy@gscmcp.dev). Never send tokens or deletion keys by email.
+Privacy requests go to [privacy@gscmcp.dev](mailto:privacy@gscmcp.dev). Never send tokens, installation IDs, preference files or deletion keys by email.
 
 Set `GSC_TELEMETRY=0`, `GSC_TELEMETRY_DISABLED=1`, `DO_NOT_TRACK=1` or `OTEL_SDK_DISABLED=true` to block sharing in a process. CI also blocks it. Environment variables, Google login, updates and `--yes` cannot grant consent.
 
@@ -284,7 +284,7 @@ When interpreting results:
 
 ## Update or uninstall
 
-Updating preserves the preference in the same data directory. If collection becomes available after consent, the same ID would help recognize upgrades including the move to 2.0. A first observation can come from an existing installation. Before removing local files, run `gsc telemetry delete` and keep the directory if deletion is pending. The npm update check is separate (`GSC_UPDATE_CHECK=0`).
+Updating preserves the preference in the same data directory while the notice stays the same. Permissions from earlier trial notices do not transfer to notice 3. If collection becomes available after consent, the same ID would help recognize upgrades including the move to 2.0. A first observation can come from an existing installation. Before removing local files, run `gsc telemetry delete` and keep the directory if deletion is pending. The npm update check is separate (`GSC_UPDATE_CHECK=0`).
 
 On a global npm or Bun installation, `gsc setup` and `gsc auth login` can offer
 updates in an interactive terminal. GSC MCP also checks during read requests.

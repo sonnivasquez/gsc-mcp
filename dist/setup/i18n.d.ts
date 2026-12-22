@@ -71,6 +71,7 @@ export interface SetupCatalog {
     telemetryChoice: string;
     telemetryDetails: string;
     telemetryOn: string;
+    telemetryReceipt: string;
     telemetryOff: string;
     telemetryBlocked: string;
     telemetryInteractive: string;

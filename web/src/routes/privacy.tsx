@@ -23,6 +23,7 @@ function PrivacyPage() {
         Google requests run locally. Tool responses reach your MCP client and its AI provider.
         {" "}<a className="underline" href="/telemetry">Optional usage statistics</a> are off by default.
         Only your explicit agreement allows a random ID, counts and an approximate country. Google data stays out of telemetry.
+        The EU database retains usage records for up to 90 days. Recovery history can persist for up to 30 more days after deletion or expiry. Cloudflare may process requests internationally.
       </p>
 
       <h2 className="mt-10 font-display text-[length:var(--ds-type-heading)] font-semibold tracking-[-0.01em] text-ink">

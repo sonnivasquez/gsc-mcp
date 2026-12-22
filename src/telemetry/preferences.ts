@@ -10,7 +10,7 @@ import { advance, markers, type Observation } from "./markers.js";
 
 const FILE = ".gsc-telemetry.json";
 const RETENTION = 90 * 86_400_000;
-const NOTICE = 2;
+export const NOTICE = 3;
 const hex = z.string().length(64).regex(/^[a-f0-9]+$/);
 const time = z.number().int().nonnegative();
 const schema = z.strictObject({
@@ -18,7 +18,7 @@ const schema = z.strictObject({
   revision: z.number().int().positive(),
   previouslyEnabled: z.literal(true).optional(),
   active: z.strictObject({
-    notice: z.union([z.literal(1), z.literal(NOTICE)]),
+    notice: z.union([z.literal(1), z.literal(2), z.literal(NOTICE)]),
     locale: z.enum(["en", "es"]),
     acceptedAt: time,
     secret: hex,
@@ -69,13 +69,12 @@ function read(file: string): State | undefined {
       (active.lastAttempt !== undefined && active.lastAttempt < active.acceptedAt))) throw Error("Invalid identity");
   if (parsed.data.retired.some(item => item.expiresAt > Date.now() + RETENTION ||
       item.secret === active?.secret)) throw Error("Invalid deletion key");
-  // Consent from pre-release offline trials is never a grant for live sharing.
-  if (active && active.notice !== NOTICE) {
-    const next = off(parsed.data);
-    retire(next, active);
-    return next;
-  }
   return parsed.data;
+}
+
+function needsCleanup(state: State): boolean {
+  return (!!state.active && state.active.notice !== NOTICE) ||
+    state.retired.some(item => item.expiresAt <= Date.now());
 }
 
 // Lock only for the local read/modify/rename. Never wait for input or a
@@ -107,12 +106,16 @@ async function transaction<T>(fn: (state: State | undefined, save: (next: State)
       fs.writeFileSync(temp, json, { flag: "wx", mode: 0o600 });
       fs.renameSync(temp, file);
     };
-    if (state && !reset) {
-      const keep = state.retired.filter(item => item.expiresAt > Date.now());
-      if (keep.length !== state.retired.length) {
-        state.retired = keep;
-        save(state);
+    if (state && !reset && needsCleanup(state)) {
+      // Persist withdrawal under the lock so an older CLI cannot reuse a
+      // superseded choice. Keep deletion capability for previous attempts.
+      if (state.active && state.active.notice !== NOTICE) {
+        const old = state.active;
+        state = off(state);
+        retire(state, old);
       }
+      state.retired = state.retired.filter(item => item.expiresAt > Date.now());
+      save(state);
     }
     return fn(state, save);
   } finally {
@@ -137,10 +140,14 @@ function snapshot(): State | undefined {
 }
 
 export async function telemetryStatus() {
-  const state = snapshot();
+  let state = snapshot();
+  if (state && needsCleanup(state)) state = await transaction(current => current);
+  const active = state?.active;
   const pending = state?.retired.some(item => item.pending && item.expiresAt > Date.now()) ?? false;
-  if (state?.retired.some(item => item.expiresAt <= Date.now())) await transaction(() => {});
-  return { consent: !!state?.active, blocked: telemetryBlocked(), pending };
+  const receipt = active ? {
+    notice: active.notice, locale: active.locale, acceptedAt: new Date(active.acceptedAt).toISOString(),
+  } : undefined;
+  return { consent: !!active, blocked: telemetryBlocked(), pending, ...(receipt ? { receipt } : {}) };
 }
 
 // Reserve one prompt per directory without storing an identifier. Even a
@@ -171,10 +178,10 @@ export function sessionIdentity(): string | undefined {
   if (telemetryBlocked()) return undefined;
   try {
     const state = snapshot();
-    if (state?.retired.some(item => item.expiresAt <= Date.now())) {
+    if (state && needsCleanup(state)) {
       void transaction(() => {}).catch(() => {});
     }
-    return state?.active?.installation_id;
+    return state?.active?.notice === NOTICE ? state.active.installation_id : undefined;
   } catch { return undefined; }
 }
 
