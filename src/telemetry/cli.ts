@@ -1,3 +1,4 @@
+import { OFFER_USAGE_SHARING } from "./policy.js";
 import { terminalPromptAdapter, type PromptAdapter } from "../setup/flow.js";
 import { resolveSetupLocale, translateSetup, type SetupLocale } from "../setup/i18n.js";
 import type { CountsV1 } from "./contract.js";
@@ -38,7 +39,7 @@ export async function offerTelemetry(prompt: PromptAdapter, locale: SetupLocale,
 
 async function showStatus(locale: SetupLocale): Promise<void> {
   const status = await telemetryStatus();
-  console.log(translateSetup(locale, status.consent ? "telemetryOn" : "telemetryOff"));
+  console.log(translateSetup(locale, OFFER_USAGE_SHARING && status.consent ? "telemetryOn" : "telemetryOff"));
   if (status.blocked) console.log(translateSetup(locale, "telemetryBlocked"));
   if (status.pending) console.log(translateSetup(locale, "telemetryPending"));
 }
@@ -57,7 +58,7 @@ export async function runTelemetry(args: string[], receiver?: Receiver): Promise
     if (command === "preview" || command === "status") {
       console.log(translateSetup(locale, "telemetryScope"));
       if (command === "preview") {
-        console.log(translateSetup(locale, "telemetryNotice"));
+        if (OFFER_USAGE_SHARING) console.log(translateSetup(locale, "telemetryNotice"));
         preview(locale);
       } else await showStatus(locale);
       return 0;

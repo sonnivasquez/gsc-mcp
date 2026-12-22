@@ -2,6 +2,7 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.offerTelemetry = offerTelemetry;
 exports.runTelemetry = runTelemetry;
+const policy_js_1 = require("./policy.js");
 const flow_js_1 = require("../setup/flow.js");
 const i18n_js_1 = require("../setup/i18n.js");
 const preferences_js_1 = require("./preferences.js");
@@ -38,7 +39,7 @@ async function offerTelemetry(prompt, locale, explicit = false) {
 }
 async function showStatus(locale) {
     const status = await (0, preferences_js_1.telemetryStatus)();
-    console.log((0, i18n_js_1.translateSetup)(locale, status.consent ? "telemetryOn" : "telemetryOff"));
+    console.log((0, i18n_js_1.translateSetup)(locale, policy_js_1.OFFER_USAGE_SHARING && status.consent ? "telemetryOn" : "telemetryOff"));
     if (status.blocked)
         console.log((0, i18n_js_1.translateSetup)(locale, "telemetryBlocked"));
     if (status.pending)
@@ -58,7 +59,8 @@ async function runTelemetry(args, receiver) {
         if (command === "preview" || command === "status") {
             console.log((0, i18n_js_1.translateSetup)(locale, "telemetryScope"));
             if (command === "preview") {
-                console.log((0, i18n_js_1.translateSetup)(locale, "telemetryNotice"));
+                if (policy_js_1.OFFER_USAGE_SHARING)
+                    console.log((0, i18n_js_1.translateSetup)(locale, "telemetryNotice"));
                 preview(locale);
             }
             else

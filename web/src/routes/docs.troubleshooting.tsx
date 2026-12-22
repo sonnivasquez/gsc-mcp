@@ -20,7 +20,7 @@ function TroubleshootingPage() {
         Troubleshooting
       </h1>
       <p className="mt-3 leading-relaxed text-ink-soft">
-        No usage prompt? Check <code>gsc telemetry status</code>. CI, environment blocks and unattended setup skip the question. You can decide later with <code>gsc telemetry enable</code>.{" "}
+        Version 1.4.0 skips the usage prompt and blocks activation. Check <code>gsc telemetry status</code>.{" "}
         <a href="/telemetry" className="underline">Usage statistics and controls</a>
       </p>
       <Lead>

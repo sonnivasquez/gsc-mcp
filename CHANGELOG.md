@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.4.0
+
+**Compact analytics, simpler URL submissions and safer updates** · 2026-12-22
+
+- Request compact JSON for Search Analytics and performance overviews while retaining the standard response by default.
+- Submit Indexing API notifications without repeated content-type warnings. Google still decides whether to index a URL.
+- The updater now checks the targeted package version against your runtime before offering or installing it.
+
+### Compatibility
+
+- Node 22 remains supported. Before skipping this release, check the runtime requirements of the version you plan to install.
+
+### Documentation
+
+- Usage collection is disabled in 1.4.0. Setup does not ask for consent, generate an installation ID or check your country. Run gsc telemetry preview to inspect a fictional example of the proposed counts.
+
 ## 1.3.2
 
 **Clearer reports when data is missing** · 2026-12-17

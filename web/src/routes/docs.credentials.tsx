@@ -24,7 +24,7 @@ function CredentialsPage() {
         Google credentials
       </h1>
       <p className="mt-3 leading-relaxed text-ink-soft">
-        Signing in to Google leaves optional usage statistics off unless you separately agree to them.{" "}
+        Google sign-in does not enable usage statistics. Collection is disabled in 1.4.0.{" "}
         <a href="/telemetry" className="underline">Usage statistics and controls</a>
       </p>
       <Lead>

@@ -1,5 +1,5 @@
 // Offline rehearsal only. Supply the published 1.3.2 tarball as the sole argument.
-// Stage the version and changelog in a disposable copy. Never publish these builds.
+// Build the release and offline pilot in a disposable copy. Never publish these builds.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -47,36 +47,32 @@ function exercise(dir, home, step, custom = false) {
 try {
   const old = unpack("previous", previous);
   const pkg = JSON.parse(read(join(root, "package.json")));
-  assert.ok(["1.3.2","1.4.0"].includes(pkg.version));
+  assert.equal(pkg.version,"1.4.0");
   for (const path of ["package.json", "src", "tsconfig.json", ...pkg.files.filter(p=>!p.startsWith("!") && p!=="dist")]) {
     const source = path.split("/*")[0];
     cpSync(join(root, source), join(stage, source), {recursive:true});
   }
   link(stage);
   mkdirSync(join(stage, "web/src/data"), {recursive:true});
-  if (pkg.version === "1.3.2") {
-    replace("package.json", '"version": "1.3.2"', '"version": "1.4.0"');
-    replace("src/version.ts", '"1.3.2"', '"1.4.0"');
-    replace("skills/google-search-console-mcp/SKILL.md", 'version: "1.3.2"', 'version: "1.4.0"');
-    prepareNotes(["prepare","--stdin"], {cwd:stage, stdin:()=>read(join(root, "fixtures/release-1.4.0.json"))});
-  }
   for (const mode of ["sync","check"]) prepareNotes([mode], {cwd:stage});
-  const current = build("current");
-  replace("src/telemetry/preferences.ts","const OFFER_USAGE_SHARING = true;", "const OFFER_USAGE_SHARING = false;");
-  const fallback = build("fallback");
-  exercise(fallback, join(work,"no-offer"), "no-offer");
+  const release = build("release");
+  replace("src/telemetry/policy.ts","const OFFER_USAGE_SHARING = false;", "const OFFER_USAGE_SHARING = true;");
+  const pilot = build("offline-pilot");
+  exercise(release, join(work,"no-offer"), "no-offer");
   for (const scenario of ["fresh","existing","custom"]) {
     const home = join(work, scenario);
     mkdirSync(home);
     const run = (dir, step) => exercise(dir, home, step, scenario==="custom");
-    run(scenario==="fresh" ? current : old, "seed");
-    run(current, "upgrade");
-    run(fallback, "blocked");
+    run(scenario==="fresh" ? release : old, "seed");
+    run(release,"release");
+    run(old,"revert");
+    run(pilot, "upgrade");
+    run(release, "blocked");
     run(old, "rollback");
-    run(current, "restore");
+    run(pilot, "restore");
     console.log(scenario, "passed");
   }
-  for (const dir of [old, current]) {
+  for (const dir of [old, release]) {
     execFileSync(process.execPath, [join(root,"scripts/measure-mcp.mjs"),dir], {cwd:root,stdio:"inherit"});
   }
 } finally {

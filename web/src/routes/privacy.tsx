@@ -22,7 +22,7 @@ function PrivacyPage() {
       <p className="mt-3 leading-relaxed text-ink-soft">
         Google requests run locally. Tool responses reach your MCP client and its AI provider.
         {" "}<a className="underline" href="/telemetry">Optional usage statistics</a> are off by default.
-        This build stores your choice locally without sending counts or checking your country.
+        Version 1.4.0 skips the consent prompt, sends no counts and makes no country lookup.
       </p>
 
       <h2 className="mt-10 font-display text-[length:var(--ds-type-heading)] font-semibold tracking-[-0.01em] text-ink">

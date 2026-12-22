@@ -4,7 +4,7 @@ description: "Use the local Google Search Console MCP for GSC performance, gener
 license: Apache-2.0
 metadata:
   author: "sonnivasquez"
-  version: "1.3.2"
+  version: "1.4.0"
 ---
 
 ## Activation Contract

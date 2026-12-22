@@ -10,6 +10,8 @@ import {
   requestConsent, sessionIdentity, withConsent, disableTelemetry, deleteTelemetry, resetTelemetry, telemetryStatus,
 } from "../dist/telemetry/preferences.js";
 
+import pilot from "../fixtures/offline-pilot.cjs";
+
 const blocks = { GSC_TELEMETRY: "0", GSC_TELEMETRY_DISABLED: "1", DO_NOT_TRACK: "1", OTEL_SDK_DISABLED: "TRUE", CI: "1" };
 const yes = async () => true;
 const unexpected = () => assert.fail("unexpected prompt");
@@ -20,12 +22,14 @@ const state = () => JSON.parse(readFileSync(stateFile(), "utf8"));
 function isolated(name, run) {
   test(name, { timeout: CLI_TEST_TIMEOUT_MS }, async () => {
     const home = mkdtempSync(join(tmpdir(), "gsc-consent-"));
+    const restore = pilot.useOfflinePilot();
     const saved = { ...process.env };
     for (const key of Object.keys(blocks)) delete process.env[key];
     process.env.GSC_DATA_DIR = join(home, "data");
     try {
       await run(home);
     } finally {
+      restore();
       for (const key of [...Object.keys(blocks), "GSC_DATA_DIR"]) {
         if (saved[key] === undefined) delete process.env[key];
         else process.env[key] = saved[key];
@@ -199,7 +203,7 @@ isolated("two processes share one prompt and identity, then stop in-flight and f
     })();
   `;
   const paths = ["a", "b"].map(name => join(home, name));
-  const children = paths.map(PREFIX => observeChild(spawn("node", ["-e", program], {
+  const children = paths.map(PREFIX => observeChild(spawn("node", ["-e", 'require("./fixtures/offline-pilot.cjs").useOfflinePilot();' + program], {
     env: { ...process.env, PREFIX }, stdio: ["ignore", "ignore", "inherit"],
   })));
   async function until(path) {
@@ -251,7 +255,7 @@ isolated("simultaneous connections reserve one set of periods across processes",
   `;
   const id = sessionIdentity();
   const invoke = async client => {
-    const child = spawn("node", ["-e", program], {
+    const child = spawn("node", ["-e", 'require("./fixtures/offline-pilot.cjs").useOfflinePilot();' + program], {
       env: { ...process.env, CLIENT: client, SYNTHETIC: id }, stdio: ["ignore", "pipe", "inherit"],
     });
     const observed = observeChild(child);

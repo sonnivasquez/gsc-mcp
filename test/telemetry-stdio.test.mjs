@@ -17,6 +17,7 @@ const note = obj => fs.appendFileSync(log, JSON.stringify(obj) + "\\n");
 const forbidden = () => { note({ network: true }); throw Error("unexpected network"); };
 global.fetch = require("node:http").request = require("node:https").request =
   require("node:dns").lookup = require("node:net").Socket.prototype.connect = forbidden;
+const restorePolicy = require("./fixtures/offline-pilot.cjs").useOfflinePilot();
 const prefs = require("./dist/telemetry/preferences.js");
 const tools = require("./dist/gsc/tools.js");
 tools.gscSearchAnalytics = async args => ({
@@ -52,7 +53,10 @@ const receive = async (url, { signal, ...options }) => {
     };
   }
   process.on("exit", () => note({ loaded: Object.keys(require.cache).some(k => k.includes("sdk-metrics")) }));
-  if (mode === "shipped") require("./dist/index.js");
+  if (mode === "shipped") {
+    restorePolicy();
+    require("./dist/index.js");
+  }
   else await require("./dist/server.js").serve({}, receive);
 })();
 `;

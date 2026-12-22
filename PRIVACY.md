@@ -14,9 +14,10 @@
 
 ## Estadísticas opcionales
 
-Esta compilación solo guarda la elección local. No envía métricas ni consulta el país.
-El asistente interactivo pregunta una vez por directorio y Enter rechaza.
-El identificador aleatorio representa un directorio de datos. Una misma persona
+La versión 1.4.0 no solicita consentimiento, no genera un identificador
+de instalación, no envía métricas ni consulta el país.
+En una versión futura, solo tras aceptar, el identificador aleatorio
+representaría un directorio de datos. Una misma persona
 puede tener varios y varios clientes pueden compartir uno. Con permiso, el mismo ID permitiría reconocer el paso
 a 2.0 si se conserva el directorio. Una primera observación puede corresponder
 a una instalación anterior.
@@ -34,8 +35,8 @@ y confirmar un canal privado para derechos y reclamaciones. Nunca publiques
 identificadores o claves en una incidencia.
 
 Consulta la decisión con `gsc telemetry status` y el ejemplo ficticio con
-`gsc telemetry preview`. Puedes cambiar de opinión con `gsc telemetry enable`
-o retirar el permiso sin conexión con `gsc telemetry disable`. La autorización
+`gsc telemetry preview`. La activación con `gsc telemetry enable` está bloqueada en esta versión.
+Puedes retirar un permiso anterior con `gsc telemetry disable` sin conexión. La autorización
 de Google y la comprobación de actualizaciones se gestionan por separado.
 
 `gsc telemetry delete` desactiva las estadísticas y comprueba si quedan

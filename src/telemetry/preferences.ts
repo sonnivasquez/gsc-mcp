@@ -4,6 +4,7 @@ import * as fs from "node:fs";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
+import { OFFER_USAGE_SHARING } from "./policy.js";
 import { dataDir } from "../profiles.js";
 import type { SetupLocale } from "../setup/i18n.js";
 import { advance, markers, type Observation } from "./markers.js";
@@ -11,9 +12,6 @@ import { advance, markers, type Observation } from "./markers.js";
 const FILE = ".gsc-telemetry.json";
 const RETENTION = 90 * 86_400_000;
 const NOTICE = 1;
-// Set to false before compiling a release without the consent offer.
-// Environment variables can only further restrict this build policy.
-const OFFER_USAGE_SHARING = true;
 const hex = z.string().length(64).regex(/^[a-f0-9]+$/);
 const time = z.number().int().nonnegative();
 const schema = z.strictObject({

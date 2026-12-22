@@ -8,7 +8,7 @@ For English, see the [English quickstart](quickstart.md).
 
 Necesitas **Node.js 22 o superior**. El instalador usa npm de forma predeterminada. También puedes usar Bun como gestor de paquetes, pero Node sigue siendo necesario para ejecutar el comando `gsc`.
 
-Las estadísticas son opcionales. Pulsa Enter para rechazarlas en el asistente interactivo. Esta compilación solo guarda la decisión en tu equipo. [Consulta los datos y controles](https://gscmcp.dev/telemetry).
+La versión 1.4.0 tiene las estadísticas desactivadas. El asistente omite la pregunta y no genera un ID de instalación. [Consulta los datos y controles](https://gscmcp.dev/telemetry).
 
 Usa `gsc telemetry status` tras instalar globalmente con npm o Bun, `npx -y @sonnivasquez/gsc-mcp telemetry status` o `bunx @sonnivasquez/gsc-mcp telemetry status` con el mismo directorio de datos. Para bloquear la pregunta y los envíos, configura `GSC_TELEMETRY=0` en la terminal o en el plugin. En Docker usa `-e GSC_TELEMETRY=0`. El agente debe dejarte la decisión.
 

@@ -29,21 +29,21 @@ function TelemetryPage() {
         Optional usage statistics
       </h1>
       <p className="rounded-xl border border-line bg-paper p-5">
-        <strong>Off by default worldwide.</strong> This build saves your choice locally.
-        No usage counts leave your machine and there is no country lookup.
-        All features work if you decline.
+        <strong>Usage collection is disabled worldwide in 1.4.0.</strong> Setup skips
+        the consent prompt and creates no installation ID. No usage counts leave your
+        machine and there is no country lookup.
       </p>
       <h2 className={heading}>Your choice</h2>
       <p>
-        Interactive setup can ask once per data directory. Press Enter to decline or
-        choose the preview before deciding. Only you can opt in. Google sign-in, updates,
-        an agent and unattended setup cannot give permission. If collection becomes
-        available, consent would allow future MCP sessions to report usage.
+        If collection becomes available, interactive setup would ask once per data directory.
+        Only you could opt in. Google sign-in, updates,
+        an agent and unattended setup cannot give permission. All features would
+        remain available if you decline.
       </p>
       <p>
         Run <code>gsc telemetry status</code> to check your choice and
         {" "}<code>gsc telemetry preview</code> for a fictional example.
-        Use <code>gsc telemetry enable</code> to reconsider and
+        Activation with <code>gsc telemetry enable</code> is blocked. Use
         {" "}<code>gsc telemetry disable</code> to withdraw offline.
         Set <code>GSC_TELEMETRY=0</code> in a client to block prompts and sharing for that process.
         The npm update check has a separate switch, <code>GSC_UPDATE_CHECK=0</code>.
@@ -51,7 +51,7 @@ function TelemetryPage() {
       <h2 className={heading} id="schema">What would be counted</h2>
       <p>
         Sonni Vasquez would use these counts to measure adoption, repeat use and
-        upgrades, including the transition to 2.0. Consent creates a random installation ID
+        upgrades, including the transition to 2.0. Consent would create a random installation ID
         in <code>.gsc-telemetry.json</code> under <code>GSC_DATA_DIR</code>.
         Clients sharing that directory share the ID across versions. Separate directories
         or a reset can produce multiple IDs on one device. A first observation can be

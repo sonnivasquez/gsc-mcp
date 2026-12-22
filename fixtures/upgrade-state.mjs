@@ -47,12 +47,15 @@ if (step==="no-offer") {
   assert.deepEqual(await history.list(),[state.record]);
   const output = exportDataset(dir,step,"csv",["q"],[{q:"sample"}],{});
   assert.equal(read(output.path),state.files[2][1]);
-  if (step==="rollback") {
+  if (step==="rollback" || step==="revert") {
     assert.equal(version,"1.3.2");
   } else {
     assert.equal(version,"1.4.0");
     const prefs = load("./dist/telemetry/preferences.js");
-    if (step==="upgrade") {
+    if (step==="release") {
+      assert.deepEqual(await prefs.telemetryStatus(),{consent:false,blocked:true,pending:false});
+      assert.equal(await prefs.requestConsent(false,"es",async()=>assert.fail("unexpected offer")),false);
+    } else if (step==="upgrade") {
       assert.equal((await prefs.telemetryStatus()).consent,false);
       assert.ok(!existsSync(file));
       assert.equal(await prefs.requestConsent(false,"es",async()=>true),true);
@@ -69,5 +72,6 @@ if (step==="no-offer") {
       assert.equal(prefs.sessionIdentity(),JSON.parse(read(copy)).active.installation_id);
     }
   }
-  assert.equal(read(file),read(copy));
+  if (step==="release" || step==="revert") assert.ok(!existsSync(file));
+  else assert.equal(read(file),read(copy));
 }

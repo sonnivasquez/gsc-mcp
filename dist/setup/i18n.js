@@ -371,7 +371,7 @@ Subcomandos: setup access readonly|full, setup enable-write, setup disable-write
 `.trim();
 const CORE_EN = {
     telemetryNotice: "Share usage statistics to improve GSC MCP?\nIf you agree, we store a random installation ID in this data directory. Once collection is available, future MCP connections may share this ID, activity, client and version to measure adoption, repeat use and upgrades. Cloudflare would process your IP to estimate the country. Records linked to this ID would expire within 90 days. Sites, searches, credentials and Search Console results are excluded. All features work if you decline.\nStop sharing with gsc telemetry disable. Request erasure with gsc telemetry delete. Details at https://gscmcp.dev/telemetry.",
-    telemetryScope: "All clients sharing the data directory (GSC_DATA_DIR) use one preference, independent of Google access. This build saves it locally and sends no usage data.",
+    telemetryScope: "All clients sharing the data directory (GSC_DATA_DIR) use one preference, independent of Google access. This build blocks activation and sends no usage data.",
     telemetryChoice: "1) Yes, share   2) No, thanks   3) View details   [2] ",
     telemetryDetails: "Example only. We keep local period markers to avoid duplicate counts. The receiver estimates country on first use and weekly activity only. Cloudflare may process data internationally. Disabling stops sharing offline. After sending, a private deletion key stays on this device for up to 90 days. Only an explicit deletion request uses that key. Contact Sonni Vasquez about your data rights at https://sonnivasquez.com.",
     telemetryOn: "Usage sharing consent saved.",
@@ -564,7 +564,7 @@ const CORE_EN = {
 };
 const CORE_ES = {
     telemetryNotice: "¿Compartir estadísticas para mejorar GSC MCP?\nSi aceptas, guardamos un ID aleatorio de instalación en este directorio de datos. Cuando la medición esté disponible, las próximas conexiones MCP podrán enviar este ID, actividad, cliente y versión para medir adopción, uso recurrente y actualizaciones. Cloudflare procesará tu IP para estimar el país. Los registros asociados al ID caducarán en un máximo de 90 días. Excluimos sitios, búsquedas, credenciales y resultados de Search Console. Si rechazas, mantienes todas las funciones.\nDesactiva con gsc telemetry disable. Solicita el borrado con gsc telemetry delete. Más información en https://gscmcp.dev/telemetry.",
-    telemetryScope: "Los clientes que comparten el directorio de datos (GSC_DATA_DIR) usan la misma preferencia, independiente del acceso a Google. Esta versión la guarda localmente y no envía datos de uso.",
+    telemetryScope: "Los clientes que comparten el directorio de datos (GSC_DATA_DIR) usan la misma preferencia, independiente del acceso a Google. Esta versión bloquea la activación y no envía datos de uso.",
     telemetryChoice: "1) Sí, compartir   2) No, gracias   3) Ver detalles   [2] ",
     telemetryDetails: "Ejemplo ficticio. Guardamos marcas locales por periodo para evitar duplicados. El receptor estima el país solo en la primera conexión y en la actividad semanal. Cloudflare puede procesar datos en otros países. La desactivación funciona sin conexión. Tras un envío, la clave privada de borrado se conserva localmente hasta 90 días. Solo se comparte al solicitar la supresión. Para ejercer tus derechos, contacta a Sonni Vasquez en https://sonnivasquez.com.",
     telemetryOn: "Consentimiento para compartir estadísticas guardado.",

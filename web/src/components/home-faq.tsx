@@ -12,7 +12,7 @@ function joinNames(names: readonly string[]): string {
   return `${names.slice(0, -1).join(", ")}, or ${names[names.length - 1]}`;
 }
 
-const usageAnswer = "No. Interactive setup can ask once per data directory. Press Enter to decline. This build only saves the choice locally. It sends no counts and makes no country lookup. Use gsc telemetry disable to withdraw.";
+const usageAnswer = "No. Version 1.4.0 skips the consent prompt and blocks activation. It sends no counts and makes no country lookup. Use gsc telemetry disable to withdraw.";
 
 interface HomeFaq {
   question: string;

@@ -2,20 +2,20 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.sonnivasquez/gsc-mcp",
   "title": "Google Search Console MCP",
-  "description": "Local Google Search Console MCP. Read-only by default. Optional usage statistics off by default.",
+  "description": "Local Google Search Console MCP. Read-only by default. Usage collection disabled in 1.4.0.",
   "websiteUrl": "https://gscmcp.dev",
   "repository": {
     "url": "https://github.com/sonnivasquez/gsc-mcp",
     "source": "github",
     "id": "1415916969"
   },
-  "version": "1.3.2",
+  "version": "1.4.0",
   "packages": [
     {
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "@sonnivasquez/gsc-mcp",
-      "version": "1.3.2",
+      "version": "1.4.0",
       "transport": {
         "type": "stdio"
       },

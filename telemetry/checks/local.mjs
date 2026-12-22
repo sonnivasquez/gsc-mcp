@@ -239,6 +239,8 @@ test("compiled MCP and explicit deletion CLI work with the real local Worker, in
   const {mkdtempSync,rmSync}=await import("node:fs");
   const {tmpdir}=await import("node:os");
   const {join}=await import("node:path");
+  const {default:pilot}=await import("../../fixtures/offline-pilot.cjs");
+  t.after(pilot.useOfflinePilot());
   const {requestConsent,sessionIdentity,telemetryStatus}=await import("../../dist/telemetry/preferences.js");
   const {startSession}=await import("../../dist/telemetry/session.js");
   const {runTelemetry}=await import("../../dist/telemetry/cli.js");

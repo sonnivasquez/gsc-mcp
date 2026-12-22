@@ -9,7 +9,7 @@ const STEPS = [
   },
   {
     title: "Connect Google",
-    body: "Run Quick Connect, sign in in the browser, and choose the Search Console property you want to use. Quick Connect is read-only. Press Enter to decline optional usage sharing.",
+    body: "Run Quick Connect, sign in in the browser, and choose the Search Console property you want to use. Quick Connect is read-only.",
     to: "/docs/credentials",
     cta: "Credential options",
   },

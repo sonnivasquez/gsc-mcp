@@ -115,7 +115,7 @@ jobs:
         with:
           name: release-candidate-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/candidate
-      - name: Smoke test the supported Node 22 minimum with npm
+      - name: Smoke test the installed CLI, MCP and offline telemetry client on Node 22 with npm
         if: matrix.node == '22'
         run: node scripts/release-install.mjs "$RUNNER_TEMP/candidate" --node22-smoke
       - name: Test installed aliases, configuration and MCP with confirmed shutdown

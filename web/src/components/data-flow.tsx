@@ -66,8 +66,8 @@ export function DataFlowDiagram({ compact = false }: { compact?: boolean }) {
           <span className="tnum font-mono text-xs">0700</span>, file{" "}
           <span className="tnum font-mono text-xs">0600</span>). Tool responses travel the whole chain.
           <br />
-          <a href="/telemetry" className="underline">Optional usage counts</a> (off by default) ·
-          Local MCP → Cloudflare after consent. This build sends no counts.
+          <a href="/telemetry" className="underline">Optional usage counts</a> (proposed) ·
+          Local MCP → Cloudflare only after consent. Collection is disabled in 1.4.0.
         </span>
       </figcaption>
     </figure>

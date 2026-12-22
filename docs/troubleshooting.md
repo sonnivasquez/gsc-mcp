@@ -2,7 +2,7 @@
 
 ## La pregunta de estadísticas no aparece
 
-Consulta `gsc telemetry status` desde el mismo `GSC_DATA_DIR`. La decisión se comparte entre clientes del directorio. CI, `--yes`, la ejecución sin terminal y `GSC_TELEMETRY=0` evitan la pregunta de setup. Usa `gsc telemetry preview` para ver un ejemplo y `gsc telemetry disable` para retirar el permiso sin conexión. [Detalles y borrado](https://gscmcp.dev/telemetry).
+La versión 1.4.0 omite la pregunta y bloquea la activación. Comprueba el estado con `gsc telemetry status` y consulta un ejemplo ficticio con `gsc telemetry preview`. [Detalles y borrado](https://gscmcp.dev/telemetry).
 
 ## La configuración (setup) termina en silencio
 

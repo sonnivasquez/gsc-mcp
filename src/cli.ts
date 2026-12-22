@@ -28,7 +28,7 @@ export const HELP_TEXT = `gsc ${CLI_VERSION} — Google Search Console MCP serve
                                      (--online adds one bounded sites.list call)
   gsc update [--check | --to <ver>]   Check for or install a release
   gsc telemetry status|preview        Inspect preferences or a fictional example
-  gsc telemetry enable|disable        Choose interactively or turn off offline
+  gsc telemetry enable|disable        Activation unavailable in 1.4.0, disable offline
   gsc telemetry delete|reset          Request erasure or discard local keys
   gsc auth login                        Connect Google in this terminal (browser)
   gsc auth status [--online]            Show session state without secrets

@@ -79,7 +79,7 @@ function HeroSetup() {
         </TabsContent>
       </Tabs>
       <p className="border-t border-line px-4 py-3 text-sm leading-relaxed text-ink-soft">
-        Usage statistics are off by default. Press Enter to decline.{" "}
+        Usage collection is disabled in 1.4.0.{" "}
         <a href="/telemetry" className="underline">What would be shared?</a>
       </p>
     </div>

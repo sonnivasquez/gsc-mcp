@@ -21,7 +21,7 @@ This is an independent project, not an official Google product.
 
 ## Install with npx
 
-**Optional usage statistics are off by default.** Interactive setup lets you decide once. Enter declines. This build saves the choice locally and sends no counts. See the [notice and example payload](https://gscmcp.dev/telemetry#schema) and [privacy policy](PRIVACY.md).
+**Usage collection is disabled in 1.4.0.** Setup skips the consent prompt. GSC MCP creates no installation ID, sends no counts and makes no country lookup. See the [notice and example payload](https://gscmcp.dev/telemetry#schema) and [privacy policy](PRIVACY.md).
 
 The buttons and snippets below start the local stdio server with `npx -y @sonnivasquez/gsc-mcp`. They set `GSC_AUTH_MODE=oauth` and `GSC_ACCESS_MODE=readonly`. They do not sign you in to Google and they do not choose a property. Node.js 22 or newer is required. After the client starts the server, set `GSC_SITE_URLS` to your Search Console property and run `gsc auth login` or `gsc setup`. Quick Connect uses the shared read-only OAuth client shipped in this package, so you do not create a Google Cloud project for that path.
 
@@ -255,10 +255,10 @@ Choosing all properties also includes future properties and requires an explicit
 
 GSC MCP runs locally. OAuth tokens stay in your local data directory, `~/.gsc-mcp/` by default, or `GSC_DATA_DIR`. Quick Connect shares an OAuth application and its Google API quotas. The maintainer receives neither your tokens nor access to your properties.
 
-This build stores usage preferences locally and sends no product metrics or country requests. Interactive setup asks once per data directory. Only choosing **Yes, share** creates a random installation ID. Enter declines. All clients sharing the directory share that decision and ID. Separate directories count as separate installations, even on one device.
+A future release could ask once per data directory. Only explicit consent would create a random installation ID. Clients sharing a directory would share that decision and ID. Separate directories could count as separate installations on one device.
 
 - `gsc telemetry status` shows your preference and any environment block. `gsc telemetry preview` shows a fictional example.
-- `gsc telemetry enable` opens the choice again after a refusal. `gsc telemetry disable` withdraws consent offline.
+- `gsc telemetry enable` is blocked in this build. `gsc telemetry disable` withdraws consent offline.
 - `gsc telemetry delete` turns sharing off and checks for remote deletion keys. The remote service is not connected in this build. `gsc telemetry reset` discards local keys after confirmation and keeps sharing off. Use `delete` first.
 
 Set `GSC_TELEMETRY=0`, `GSC_TELEMETRY_DISABLED=1`, `DO_NOT_TRACK=1` or `OTEL_SDK_DISABLED=true` to block sharing in a process. CI also blocks it. Environment variables, Google login, updates and `--yes` cannot grant consent.
