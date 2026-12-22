@@ -91,6 +91,7 @@ jobs:
           npm ci --ignore-scripts --no-audit --no-fund
           npm run check
           npm test
+          npm run capacity
       - name: Spanish localization
         env:
           LC_ALL: es_PE.UTF-8

@@ -160,6 +160,24 @@ test("a batch cannot exceed the remaining budget and burst controls run before D
   assert.equal((await db.prepare("SELECT used FROM budget").first()).used,3);
 });
 
+test("an over-budget replay cannot write during key rotation and deletion still works", async t => {
+  const old = secret(), proof = secret(), deleted = secret();
+  const { db, send, change } = await setup(t,{ KEYRING:"v1:"+old, DAILY_LIMIT:"2" });
+  const push = key => send("/v1/counts",packet(derive(key),[connected]));
+  const erase = key => send("/v1/delete",{deletion_secret:key});
+  for (const key of [proof,deleted]) assert.equal((await push(key)).status,204);
+  assert.equal((await erase(deleted)).status,204);
+  await change({KEYRING:"v2:"+secret()+",v1:"+old});
+  for (const key of [proof,deleted]) {
+    const denied = await push(key);
+    assert.equal(denied.status,429);
+    assert.equal(denied.headers.get("x-test-rows").split(",")[1],"0");
+  }
+  assert.equal(await sum(db,"suppressed"),1);
+  assert.equal((await erase(proof)).status,204);
+  assert.equal(await sum(db,"seen"),0);
+});
+
 test("scheduled maintenance respects 90 UTC days, including after restoration", async t=>{
   const {db,mf}=await setup(t);
   for(const age of [89,90]) {

@@ -39,25 +39,36 @@ export async function ingest(env: Env, batch: CountsV1, country: string, day: st
   const [current, ...old] = await derive(env.KEYRING, batch.installation_id);
   const db = env.DB;
   const writes: D1PreparedStatement[] = [];
+  // Keep rotations inside the same quota guard as new observations. Rejected
+  // batches must not migrate keys or create suppression rows.
+  const price = batch.counts.length;
+  const fits = "coalesce((SELECT used FROM budget WHERE day=?),0)+?<=?";
   if (old.length) {
     const previous = old.map(() => "?").join(",");
-    writes.push(db.prepare("UPDATE seen SET k=? WHERE k IN (" + previous + ")").bind(current, ...old));
+    writes.push(db.prepare(`UPDATE seen SET k=? WHERE k IN (${previous}) AND ${fits}`)
+      .bind(current, ...old, day, price, limit));
     writes.push(db.prepare(`INSERT INTO suppressed SELECT ?,max(expires) FROM suppressed
-      WHERE k IN (${previous}) HAVING max(expires)>?
-      ON CONFLICT(k) DO UPDATE SET expires=max(expires,excluded.expires)`).bind(current, ...old, day));
+      WHERE k IN (${previous}) AND ${fits} HAVING max(expires)>?
+      ON CONFLICT(k) DO UPDATE SET expires=max(expires,excluded.expires)`).bind(current, ...old, day, price, limit, day));
   }
   // A conditional insert gates the whole batch. The budget counter is
   // advanced last in this same transaction, including for valid replays.
-  const price = batch.counts.length;
-  const ordered = [...batch.counts].sort((a,b) => Number(a.metric === "activated_7d") - Number(b.metric === "activated_7d"));
-  for (const item of ordered) {
+  // Bind at most eight signals in one statement. The intake trigger still
+  // sees one row per signal. Activation must follow both prerequisite rows.
+  const fields: string[] = [];
+  for (const item of batch.counts) {
     const dimension = "version" in item ? item.version : "client" in item ? item.client : "";
     const geographic = item.metric === "first_seen" || item.metric === "active_week";
-    writes.push(db.prepare(`INSERT INTO intake SELECT ?,?,?,?,?,?,?
-      WHERE coalesce((SELECT used FROM budget WHERE day=?),0)+?<=?`)
-      .bind(current, item.metric, item.period, dimension, day,
-        "origin" in item ? item.origin : "", geographic ? country : "", day, price, limit));
+    fields.push(item.metric, item.period, dimension, "origin" in item ? item.origin : "",
+      geographic ? country : "");
   }
+  const values = Array(price).fill("(?,?,?,?,?)").join(",");
+  const order = batch.counts.some(item => item.metric === "activated_7d")
+    ? " ORDER BY metric='activated_7d'" : "";
+  writes.push(db.prepare(`WITH signals(metric,period,dimension,origin,country) AS (VALUES ${values})
+    INSERT INTO intake SELECT ?,metric,period,dimension,?,origin,country FROM signals
+    WHERE ${fits}${order}`)
+    .bind(...fields, current, day, day, price, limit));
   writes.push(db.prepare(`INSERT INTO budget(day,used) SELECT ?,? WHERE ?<=?
     ON CONFLICT(day) DO UPDATE SET used=used+excluded.used WHERE used+excluded.used<=?
     RETURNING used`).bind(day, price, price, limit, limit));

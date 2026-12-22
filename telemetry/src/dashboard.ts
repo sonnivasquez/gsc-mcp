@@ -42,8 +42,12 @@ export async function dashboard(db: D1Database, now: number, limit: number, pilo
     db.prepare(`SELECT metric,period,series,label,n FROM totals
       WHERE period IN (?,?,?) OR (metric='active_day' AND period BETWEEN ? AND ?) LIMIT 1024`)
       .bind(week, isoWeek(cohort), lastMonth, date(dates[0]), date(yesterday)),
-    db.prepare(`SELECT count(DISTINCT k) n FROM seen WHERE metric='connected_day' AND day BETWEEN ? AND ?`)
-      .bind(date(dates[0]), date(yesterday)),
+    // Avoid scanning a month of installation keys for a card we must hide.
+    // Evaluate coverage and the distinct count in the same D1 snapshot.
+    db.prepare(`SELECT CASE WHEN (SELECT count(*) FROM coverage
+      WHERE verified=1 AND day BETWEEN ?1 AND ?2)=28 THEN
+      (SELECT count(DISTINCT k) FROM seen WHERE metric='connected_day' AND day BETWEEN ?1 AND ?2)
+      END AS n`).bind(date(dates[0]), date(yesterday)),
     db.prepare(`SELECT cutoff,version AS label,downloads AS n FROM npm_windows
       WHERE cutoff IN (SELECT DISTINCT cutoff FROM npm_windows WHERE cutoff<? ORDER BY cutoff DESC LIMIT 3)
       ORDER BY cutoff DESC,downloads DESC LIMIT 192`).bind(date(today)),

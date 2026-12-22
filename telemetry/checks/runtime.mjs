@@ -41,7 +41,13 @@ const bundle = await build({
             return records;
           }
         };
-        const response=await (env.TEST_PILOT ? pilot : app).fetch(req,testEnv,ctx);
+        let response;
+        if (env.TEST_CAPACITY && new URL(req.url).pathname === "/_test/purge") {
+          await app.scheduled({}, testEnv, ctx);
+          response = new Response(null, {status:204});
+        } else {
+          response = await (env.TEST_PILOT ? pilot : app).fetch(req,testEnv,ctx);
+        }
         response.headers.set("x-test-rows",reads+","+writes);
         return response;
       },

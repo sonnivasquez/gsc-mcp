@@ -11,10 +11,31 @@ export WRANGLER_SEND_METRICS=false
 npm ci --ignore-scripts --no-audit --no-fund
 npm run check
 npm test
+npm run capacity
 npm run demo
 ```
 
 Open `.local/demo.html` for an offline preview with fictitious data. The preview contains no client identifiers or credentials. Tests run the Worker in Miniflare with ephemeral databases, generated keys, a fixed clock and a test-only row counter. `npm run check` generates local binding types, checks TypeScript and runs [Wrangler in dry-run mode](https://developers.cloudflare.com/workers/wrangler/commands/workers/). The compatibility date matches the latest date supported by the pinned local workerd. To separately verify the migration on a fresh disposable local database, use `npx --no-install wrangler d1 migrations apply DB --local --persist-to .local/validation`.
+
+## Capacity rehearsal
+
+`npm run capacity` runs locally against an ephemeral D1 database. It calls the compiled MCP marker logic, simulates one UTC day and checks that deletion remains available after the daily allowance is exhausted. Linux CI runs this check. No Cloudflare credentials are required.
+
+The 1,000-unit pilot allowance counts submitted metric increments, including duplicates. One HTTP request can carry several increments. For a successful directory with one connection and a separate successful operation, the following examples assume a stable version and no replays.
+
+| Activity in the data directory | Increments per day | Complete directories per 1,000 increments |
+| --- | ---: | ---: |
+| First observation, one client | 7 | 142 |
+| First observation, two clients | 8 | 125 |
+| Returning within the same week and month | 2 | 500 |
+| Returning in a new week within the month | 5 | 200 |
+| Returning in a new week and month | 6 | 166 |
+
+The rehearsal repeats a mix of one first observation, four same-week returns and five new-week returns per ten directories. That consumes 40 increments, so 250 complete directories fit and 1,000 would need 4,000 increments. The mix is an assumption. Different ordering can split a directory's connection and activity across accepted and rejected batches. Treat periods with dropped batches as incomplete.
+
+The fixture seeds 90,000 connection marks, checks both hidden and fully covered panel queries, purges one expired day and submits 2,000 batches. Timing on a laptop cannot establish Worker CPU or a maximum request rate. To isolate daily accounting, the local test raises only its own burst limit. The deployed [rate limiter](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/) is approximate and scoped by location and route.
+
+Before increasing traffic, review peak usage across the account and compare [Worker CPU and requests](https://developers.cloudflare.com/workers/platform/limits/), [D1 reads, writes and storage](https://developers.cloudflare.com/d1/platform/pricing/) and [alarm usage](https://developers.cloudflare.com/durable-objects/platform/pricing/). Include rejected requests, deletions, full panel refreshes and daily expiry in the estimate. A full 28-day card can scan up to 28,000 connection marks at the pilot allowance. Avoid automatic polling. Confirm edge deployment propagation after rotating test credentials before interpreting rejection codes as availability failures.
 
 ## Remote synthetic pilot
 
