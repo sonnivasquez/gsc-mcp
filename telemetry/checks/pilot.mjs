@@ -23,7 +23,9 @@ const receive=async (url, options)=>{
   const response=await telemetryReceiver(url, {
     ...options, headers:{...options.headers,"X-GSC-Pilot":token},
   });
-  console.log(new URL(url).pathname, response.status, response.headers.get("cache-control"));
+  const reason = response.headers.get("X-GSC-Pilot-Reason");
+  console.log(new URL(url).pathname, response.status, response.headers.get("cache-control"),
+    ["paused","settings","quota","burst","receiver","storage","limiter"].includes(reason) ? reason : "");
   if (url===countsURL) {
     first ??= options;
     results.push(response.status);

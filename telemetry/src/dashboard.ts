@@ -29,7 +29,7 @@ function bars(title: string, rows: Row[], allowed: boolean, total?: number) {
   return `<article><h3>${title}</h3>${chart}</article>`;
 }
 
-export async function dashboard(db: D1Database, now: number, limit: number) {
+export async function dashboard(db: D1Database, now: number, limit: number, pilot = false) {
   const today = Date.parse(date(now));
   const yesterday = today - DAY;
   const monday = today - ((new Date(today).getUTCDay()+6)%7 + 7)*DAY;
@@ -76,6 +76,12 @@ export async function dashboard(db: D1Database, now: number, limit: number) {
   const used = Number(spend.results[0]?.used ?? 0);
   const pct = limit>0 ? Math.round(used*100/limit) : 0;
   const operational = limit>0 ? "Cupo diario · "+pct+"%" : "Ingesta desactivada";
+  const days = dates.filter(t => verified.has(date(t))).length;
+  const notice = pilot ? `<aside class="pilot"><b>Piloto · Solo datos sintéticos</b>
+    <p>Las pruebas de conexión y borrado no representan instalaciones reales. El país se mantiene sin identificar.</p>
+    <p>Hoy · ${fmt.format(used)} incrementos${limit > 0 ? " de " + fmt.format(limit) : ""} · Reinicio a las 00:00 UTC</p>
+    <p>Cobertura · ${days} de 28 días verificados. El guion indica que falta cobertura o que la muestra es demasiado pequeña.</p></aside>`
+    : "<p>Solo instalaciones que aceptaron compartir estadísticas. Cada directorio compartido cuenta una vez por periodo.</p>";
   const cutoffs = [...new Set(npm.results.map(r => r.cutoff))];
   const windows = cutoffs.filter(c => c && /^\d{4}-\d{2}-\d{2}$/.test(c)).map(c =>
     bars("Corte " + c, npm.results.filter(r => r.cutoff === c).map(r => ({
@@ -86,7 +92,7 @@ export async function dashboard(db: D1Database, now: number, limit: number) {
   <header><div><b><svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#234bd6"/><path stroke="white" stroke-width="3.5" d="M9 23v-7m7 7V8m7 15V12"/></svg> GSC MCP</b>
   <small>Panel privado</small><span class="state ${pct>=80?"high":pct>=50?"mid":""}">${operational}</span></div></header>
   <main><div class="title"><h1>Adopción del MCP</h1><p>Corte · ${date(yesterday)} UTC</p></div>
-  <p>Solo instalaciones que aceptaron compartir estadísticas. Cada directorio compartido cuenta una vez por periodo.</p>
+  ${notice}
   <section class="stats">
   ${kpi("Observadas", covered(dates[0],today) ? Number(observed.results[0].n) : undefined,"Últimos 28 días")}
   ${kpi("Activas diarias",series.at(-1),short.format(yesterday))}

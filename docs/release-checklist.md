@@ -35,8 +35,9 @@ npm run build:node
 
 ## 1.4.0 rehearsal
 
-- From the 1.4.0 checkout, download the published baseline with `npm pack --ignore-scripts @sonnivasquez/gsc-mcp@1.3.2` outside the checkout. Run `node scripts/rehearse-1.4.mjs /path/to/sonnivasquez-gsc-mcp-1.3.2.tgz` from the root. It checks integrity, builds disposable packages using installed dependencies, exercises upgrades, rollback and the no-offer build, and prints offline timings. These packages are for testing only.
+- From the 1.4.0 checkout, download the published baseline with `npm pack --ignore-scripts @sonnivasquez/gsc-mcp@1.3.2` outside the checkout. Run `node scripts/rehearse-1.4.mjs /path/to/sonnivasquez-gsc-mcp-1.3.2.tgz` from the root. It checks integrity, builds disposable packages using installed dependencies, exercises upgrades, rollback and local consent choices, and prints offline timings. These packages are for testing only.
 - Confirm the installed CLI is off by default, shows a fictional preview without generating an ID and requires an interactive opt-in. Before publication verify the private dashboard, scheduled retention, incident alerts, removal of synthetic-only restrictions on a separate production database, the privacy notice and the approved pilot. Never publish the pilot key or include synthetic records in production metrics.
+- Review the [pilot diagnostics](../telemetry/README.md#pilot-diagnostics) after deployment propagation. Verify the recipient and signature checks in an authenticated session. Check the next expiry time, rejection of anonymous writes and successful erasure while counts are paused. Keep exact deployment IDs, aggregate test results and privacy decisions in the private release record.
 - The initial draft came from `fixtures/release-1.4.0.json`. Review the UTC date and final text in `CHANGELOG.md`, then run `npm run notes:sync` and `npm run notes:check`. Verify the website and npm README against the chosen build.
 
 ## Candidate and publication

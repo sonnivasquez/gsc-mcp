@@ -20,6 +20,19 @@ const bundle = await build({
       async fetch(req, env, ctx) {
         const testEnv = { ...env };
         let reads=0, writes=0;
+        if (env.TEST_EXPIRY_FAILURE) {
+          let calls=0;
+          testEnv.EXPIRY={ getByName() {
+            return { async status() {
+              calls++;
+              if(calls>1) return {recovered:true};
+              throw Object.assign(new Error("PRIVATE"),{
+                retryable:env.TEST_EXPIRY_FAILURE!=="terminal",
+                overloaded:env.TEST_EXPIRY_FAILURE==="busy",
+              });
+            }};
+          }};
+        }
         testEnv.DB = {
           prepare: sql => env.DB.prepare(sql),
           async batch(statements) {

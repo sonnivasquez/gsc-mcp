@@ -16,10 +16,22 @@ export default {
       return new Response(null, { status: 403, headers: { "Cache-Control": "no-store" } });
     }
     if (path === "/_expiry" && !req.url.includes("?") && ["GET", "POST"].includes(req.method)) {
-      const timer = env.EXPIRY.getByName("pilot");
-      return Response.json(await timer.status(req.method === "POST"), {
-        headers: { "Cache-Control": "no-store" },
-      });
+      const headers = { "Cache-Control": "private, no-store" };
+      // Starting an existing timer is idempotent. Reacquire the stub once
+      // after a transient disconnect. Never repeat an ingestion or deletion.
+      for (let attempt = 0; ; attempt++) {
+        try {
+          const timer = env.EXPIRY.getByName("pilot");
+          return Response.json(await timer.status(req.method === "POST"), { headers });
+        } catch (error) {
+          const transient = error instanceof Error && "retryable" in error && error.retryable === true;
+          const busy = error instanceof Error && "overloaded" in error && error.overloaded === true;
+          if (transient && !busy && attempt === 0) continue;
+          return new Response(null, {
+            status: 503, headers: { ...headers, "X-GSC-Pilot-Reason": busy ? "expiry-busy" : "expiry" },
+          });
+        }
+      }
     }
     return handleSynthetic(req, env);
   },

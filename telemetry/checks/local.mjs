@@ -350,6 +350,54 @@ test("the pilot dashboard checks the signed Access assertion and exact owner", a
   const result = await visit(valid);
   assert.equal(result.status,200);
   assert.match(result.headers.get("cache-control"), /no-store/);
+  const html = await result.text();
+  assert.match(html,/Solo datos sintéticos/);
+  assert.match(html,/0 de 28 días verificados/);
+  assert.ok(!html.includes(email) && !html.includes(valid));
+});
+
+test("pilot diagnostics distinguish operational failures without copying raw errors", async t => {
+  const key = secret();
+  const auth = {"X-GSC-Pilot":key};
+  const payload = packet(secret(),[connected]);
+  const {db,send,change} = await setup(t,{TEST_PILOT:true,PILOT_TOKEN:key,INGEST:"off"});
+  const check = async (status, reason, headers=auth) => {
+    const res = await send("/v1/counts",payload,"DE",headers);
+    assert.equal(res.status,status);
+    assert.equal(res.headers.get("X-GSC-Pilot-Reason"),reason);
+    assert.equal(await res.text(),"");
+  };
+  await check(403,null,{});
+  await check(503,"paused");
+  await change({INGEST:"on", DAILY_LIMIT:"1"});
+  await db.prepare("CREATE TRIGGER fail BEFORE INSERT ON budget BEGIN SELECT RAISE(ABORT,'PRIVATE'); END").run();
+  await check(503,"storage");
+  await db.prepare("DROP TRIGGER fail").run();
+  await check(204,null);
+  await check(429,"quota");
+  await change({KEYRING:"invalid"});
+  await check(503,"settings");
+  const local = await setup(t,{INGEST:"off"});
+  const closed = await local.send("/v1/counts",payload);
+  assert.equal(closed.headers.has("X-GSC-Pilot-Reason"),false);
+  assert.doesNotMatch(await (await local.panel()).text(), /Solo datos sintéticos/);
+});
+
+test("only retry transient timer failures, once, suppressing the internal error", async t => {
+  const key = secret();
+  const {mf,change} = await setup(t,{TEST_PILOT:true,PILOT_TOKEN:key});
+  for (const failure of ["busy","terminal","transient"]) {
+    await change({TEST_EXPIRY_FAILURE:failure});
+    const res=await mf.dispatchFetch(url+"/_expiry",{method:"POST",headers:{"X-GSC-Pilot":key}});
+    if (failure==="transient") {
+      assert.equal(res.status,200);
+      assert.deepEqual(await res.json(),{recovered:true});
+    } else {
+      assert.equal(res.status,503);
+      assert.equal(res.headers.get("X-GSC-Pilot-Reason"),failure==="busy"?"expiry-busy":"expiry");
+      assert.equal(await res.text(),"");
+    }
+  }
 });
 
 test("pilot expiry wakes without traffic, removes expired records and rearms at 00:05 UTC", async t => {

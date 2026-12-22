@@ -22,6 +22,15 @@ const headers = {
 };
 function empty(status: number) { return new Response(null, { status, headers }); }
 
+// Only the authenticated pilot receives a bounded diagnostic. Never reflect
+// exception text, SQL, identifiers, credentials or the request body.
+type Reason = "paused" | "settings" | "burst" | "quota" | "limiter" | "storage" | "receiver";
+function failure(status: number, pilot: PanelAccess | undefined, reason: Reason) {
+  const res = empty(status);
+  if (pilot) res.headers.set("X-GSC-Pilot-Reason", reason);
+  return res;
+}
+
 async function authorized(req: Request, password: string) {
   const auth = req.headers.get("Authorization") ?? "";
   if (!password || !/^[a-f0-9]{64}$/.test(password) || auth.length > 160) return false;
@@ -56,15 +65,22 @@ async function handle(req: Request, env: Env, pilot?: PanelAccess) {
   if (!["/dashboard", "/v1/counts", "/v1/delete"].includes(path)) return empty(404);
   if (req.method !== (path === "/dashboard" ? "GET" : "POST")) return empty(405);
   const limit = Number(env.DAILY_LIMIT);
-  if (path === "/v1/counts" && (env.INGEST !== "on" || !Number.isSafeInteger(limit) || limit < 1)) return empty(503);
-  if (!(await env.LIMITER.limit({ key: path })).success) return empty(429);
+  if (path === "/v1/counts") {
+    if (env.INGEST !== "on") return failure(503, pilot, "paused");
+    if (!Number.isSafeInteger(limit) || limit < 1) return failure(503, pilot, "settings");
+  }
+  try {
+    if (!(await env.LIMITER.limit({ key: path })).success) return failure(429, pilot, "burst");
+  } catch {
+    return failure(503, pilot, "limiter");
+  }
   const now = Date.now();
   if (path === "/dashboard") {
     if (pilot && !await isOwner(req, pilot)) return empty(403);
     if (!pilot && !await authorized(req, env.PANEL_PASSWORD)) return new Response(null, {
       status: 401, headers: { ...headers, "WWW-Authenticate": 'Basic realm="GSC MCP"' },
     });
-    return new Response(await dashboard(env.DB, now, env.INGEST === "on" ? limit : 0), {
+    return new Response(await dashboard(env.DB, now, env.INGEST === "on" ? limit : 0, !!pilot), {
       headers: { ...headers, "Content-Type": "text/html; charset=utf-8" },
     });
   }
@@ -83,13 +99,18 @@ async function handle(req: Request, env: Env, pilot?: PanelAccess) {
     // Respect the one-second UTC rollover allowed by the shared validator.
     const signalDay = batch.counts.find(i => i.metric === "active_day" || i.metric === "connected_day")?.period;
     const used = await ingest(env, batch, geo && !pilot ? country(req) : "unknown", signalDay ?? date(now), limit);
-    if (used === undefined) return empty(429);
+    if (used === undefined) return failure(429, pilot, "quota");
   }
   return empty(204);
 }
 
 export function handleSynthetic(req: Request, env: Env & PanelAccess) {
-  return handle(req, env, env).catch(() => empty(503));
+  return handle(req, env, env).catch(error => {
+    const message = error instanceof Error ? error.message : "";
+    const reason = message.startsWith("D1_") ? "storage" :
+      message === "Invalid key" || message === "Invalid key versions" ? "settings" : "receiver";
+    return failure(503, env, reason);
+  });
 }
 
 export default {

@@ -24,6 +24,21 @@ Use `node checks/pilot.mjs` from this directory after building the parent projec
 
 Store `ACCESS_EMAIL`, `ACCESS_ISSUER` (the exact HTTPS team origin) and `ACCESS_AUD` in Worker secrets. Configure an Access Allow rule for the same single email, then check that anonymous dashboard requests redirect and unauthenticated POSTs return 403 without redirects. Verify the owner session independently. Basic authentication is for the isolated local Worker. The pilot rejects Basic credentials. The normal Worker has a separate daily maintenance handler. Verify scheduling for each environment. Before accepting real data provision a separate database and keys, protect the private dashboard, test retention and alerts, review the privacy controls and obtain approval. Never point production at the pilot database or count test traffic in adoption metrics.
 
+## Pilot diagnostics
+
+The pilot panel explicitly labels synthetic data and shows daily increments consumed and how many of the last 28 closed UTC days are verified. A dash indicates insufficient coverage or a small group. Never certify test days to make those charts populate.
+
+The private harness reports a bounded `X-GSC-Pilot-Reason` for selected failures. Public submissions and the normal client receive no diagnostic details.
+
+| Reason | Check |
+| --- | --- |
+| `paused`, `settings` | Check the active deployment, ingestion switch, daily limit and secret bindings. Never print the values of secrets. |
+| `burst`, `quota` | Allow the burst window to clear or wait for the UTC daily reset. |
+| `storage`, `limiter`, `receiver` | Inspect aggregate D1 and Worker metrics by time, version and status. Preserve the deletion key on failure. |
+| `expiry`, `expiry-busy` | Check the alarm status after propagation. The Worker reacquires the timer once for explicitly retryable errors. It skips retries on overload. |
+
+Compare the Worker execution outcome with the HTTP status. A handled 503 can have a successful execution outcome. Avoid attributing an outage to CPU, D1, or deployment propagation from the HTTP status alone. Keep raw exceptions, request bodies and JWTs out of logs. During a stability check, space synthetic runs apart, check deletion and suppressed replays in each run, then compare aggregate D1 totals with the starting values.
+
 ## Boundaries
 
 - `POST /v1/counts` accepts at most 2,048 bytes and eight unit increments. Daily, monthly and ISO week keys are UTC. The client controls opt-in. The public ID proves neither consent nor identity. The server accepts only versions in `VERSIONS`. Requests can be fabricated, so results describe participating installations only.

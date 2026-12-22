@@ -10,6 +10,8 @@ h2 small{padding-left:10px;font-weight:500;letter-spacing:0}
 p,small,footer,.axis{color:#53637c;font-size:14px}p{margin-top:4px}
 .title,.row,.axis{justify-content:space-between}.title{flex-wrap:wrap}
 section{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin:17px 0 32px}
+.pilot{margin:18px 0 0;border-left:4px solid #234bd6;background:#eaf0ff;padding:15px 20px;border-radius:0 10px 10px 0}
+.pilot b{color:#153fa8}.pilot p{color:#314667}
 .stats{grid-template-columns:repeat(4,1fr);margin:24px 0 16px}
 article{padding:22px 24px;background:white;border:1px solid #dfe5ee;border-radius:14px}
 strong{display:block;font-size:36px;line-height:1.2;letter-spacing:-1.3px;margin-top:10px}

@@ -12,7 +12,9 @@ async function check(method) {
     method, headers: { "X-GSC-Pilot": token }, redirect: "error",
     signal: AbortSignal.timeout(10000),
   });
-  assert.equal(res.status, 200);
+  const reason = res.headers.get("X-GSC-Pilot-Reason");
+  assert.equal(res.status, 200, "Expiry check failed: " +
+    (["expiry","expiry-busy"].includes(reason) ? reason : res.status));
   return res.json();
 }
 
