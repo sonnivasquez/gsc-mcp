@@ -1,13 +1,13 @@
+import { z } from "zod";
 import type { SetupLocale } from "../setup/i18n.js";
 import { type Observation } from "./markers.js";
-export declare const NOTICE = 3;
-export type DeleteRequest = (proof: {
-    deletion_secret: string;
-}) => Promise<boolean>;
+import { type eraseProof } from "./rights.js";
+export declare const NOTICE = 4;
+export type DeleteRequest = (proof: z.infer<typeof eraseProof>) => Promise<boolean>;
 export declare function telemetryBlocked(env?: NodeJS.ProcessEnv): boolean;
 export declare function telemetryStatus(): Promise<{
     receipt?: {
-        notice: 1 | 2 | 3;
+        notice: 1 | 2 | 3 | 4;
         locale: "es" | "en";
         acceptedAt: string;
     } | undefined;
@@ -50,6 +50,10 @@ export declare function reserveCounts(id: string, event: Observation, signal?: A
     period: string;
 })[]>;
 export declare function withConsent(id: string, start: (signal: AbortSignal) => Promise<boolean>, closed?: AbortSignal): Promise<boolean>;
+export declare function accessKeys(): {
+    keys: string[];
+    legacy: boolean;
+};
 export declare function disableTelemetry(): Promise<void>;
 export declare function resetTelemetry(): Promise<void>;
 export declare function deleteTelemetry(erase?: DeleteRequest): Promise<"none" | "pending" | "deleted">;

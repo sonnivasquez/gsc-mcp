@@ -12,7 +12,7 @@
 | Historial opt-in | `<GSC_DATA_DIR>/history`, aislado por perfil/propiedad; GSC_HISTORY=1, 100 MiB, sin purga automática | Proceso local; las respuestas solicitadas llegan al cliente MCP |
 | Caché/datasets y sesiones de auditoría | Memoria del proceso (datasets: 15 min desde su creación; sesiones: 15 min de inactividad; pueden expulsarse por capacidad o al terminar el proceso) | El proceso local; los resultados solicitados llegan al cliente MCP |
 
-## Estadísticas opcionales · Aviso 3
+## Estadísticas opcionales · Aviso 4
 
 Sonni Vasquez, persona natural establecida en Perú, es el responsable de
 estas estadísticas. Puedes escribirle a [privacy@gscmcp.dev](mailto:privacy@gscmcp.dev).
@@ -64,6 +64,8 @@ Los registros de seguridad e infraestructura tienen plazos independientes.
 - `gsc telemetry status` muestra la elección y, si está vigente, el aviso, idioma y fecha de aceptación. Esos datos de aceptación se quedan en tu equipo. `gsc telemetry preview` muestra un ejemplo ficticio.
 - Los permisos de avisos de prueba anteriores quedan desactivados. Para aceptar usa `gsc telemetry enable` en tu terminal y vuelve a conectar el MCP.
 - `gsc telemetry disable` retira el permiso sin conexión. Tras la retirada, la clave de borrado se puede usar hasta 90 días desde el último intento de envío. Las claves vencidas se limpian al volver a usar el programa.
+- Desde el aviso 4, `gsc telemetry access` permite ver las marcas de actividad vigentes de este directorio. En una terminal privada, escribe `access` para enviar una clave de lectura independiente por cada identidad disponible. Enter cancela. La consulta funciona también tras retirar el permiso, hasta 90 días desde el último intento de envío, sin reactivar las estadísticas. Las claves de pruebas anteriores solo permiten solicitar el borrado.
+- El informe muestra día UTC, métrica, periodo, familia de cliente o versión cuando corresponda y elegibilidad para el cálculo de activación. No incluye totales de país, copias de recuperación ni la marca de bloqueo. Una lista vacía solo indica que no se encontraron marcas de uso vigentes para esa clave.
 - Antes de desinstalar, usa `gsc telemetry delete` para desactivar los envíos y solicitar la supresión. Solo esta solicitud explícita envía la clave privada de borrado. El receptor elimina la actividad vinculada y conserva una marca para impedir reenvíos hasta 90 días. Los totales agrupados permanecen hasta su vencimiento.
 - Si el borrado queda pendiente, conserva el directorio y repite el comando cuando el servicio esté disponible. Confirmar `gsc telemetry reset` descarta las claves locales y deja las estadísticas apagadas. No borra los registros remotos.
 
@@ -72,7 +74,17 @@ Los registros de seguridad e infraestructura tienen plazos independientes.
 Para información, acceso, rectificación, oposición, supresión, limitación o
 portabilidad según corresponda, escribe a [privacy@gscmcp.dev](mailto:privacy@gscmcp.dev).
 Sonni Vasquez atiende personalmente las solicitudes y usa tu dirección y
-mensaje para ese fin, por separado de las estadísticas. Si perdiste el directorio, puede que no podamos localizar tus
+mensaje para ese fin, por separado de las estadísticas. Cloudflare reenvía el
+correo al buzón de Gmail del responsable. Ambos proveedores pueden procesarlo
+fuera de tu país. A los 30 días del cierre de cada caso, el responsable revisa
+y elimina manualmente la correspondencia. Si existe una obligación legal o una
+reclamación pendiente, documenta la excepción y conserva solo lo indispensable
+mientras dure. El plazo se aplica a la correspondencia bajo su control. Los
+[registros de Cloudflare](https://developers.cloudflare.com/email-service/observability/logs/)
+y las [copias de Google](https://policies.google.com/technologies/retention?hl=es) siguen sus
+propios ciclos. Este plazo es independiente de la recuperación de D1.
+
+Si perdiste el directorio, puede que no podamos localizar tus
 registros a partir del correo. No envíes IDs, claves, archivos de preferencias
 ni credenciales. También puedes acudir a la autoridad de protección de datos
 de tu jurisdicción.

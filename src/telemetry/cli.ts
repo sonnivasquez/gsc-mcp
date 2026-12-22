@@ -1,10 +1,11 @@
-import { deletionURL, telemetryReceiver } from "./policy.js";
+import { accessURL, deletionURL, telemetryReceiver } from "./policy.js";
+import { maxReportBytes, report } from "./rights.js";
 import { terminalPromptAdapter, type PromptAdapter } from "../setup/flow.js";
 import { resolveSetupLocale, translateSetup, type SetupLocale } from "../setup/i18n.js";
 import type { CountsV1 } from "./contract.js";
 import type { Receiver } from "./session.js";
 import {
-  NOTICE, deleteTelemetry, disableTelemetry, requestConsent, resetTelemetry, telemetryBlocked, telemetryStatus,
+  NOTICE, accessKeys, deleteTelemetry, disableTelemetry, requestConsent, resetTelemetry, telemetryBlocked, telemetryStatus,
 } from "./preferences.js";
 
 function preview(locale: SetupLocale): void {
@@ -45,12 +46,66 @@ async function showStatus(locale: SetupLocale): Promise<void> {
   if (status.pending) console.log(translateSetup(locale, "telemetryPending"));
 }
 
-// Deletion has its own route and never carries a batch or public ID.
+async function readReport(response: Response) {
+  if (response.status !== 200 || !response.body ||
+      response.headers.get("content-type")?.split(";")[0].trim() !== "application/json") {
+    await response.body?.cancel();
+    throw Error("Access unavailable");
+  }
+  const reader = response.body.getReader();
+  const data = new Uint8Array(maxReportBytes);
+  let size = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (size + value.length > data.length) throw Error("Oversized report");
+      data.set(value, size);
+      size += value.length;
+    }
+  } finally {
+    await reader.cancel();
+  }
+  return report.parse(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(data.subarray(0, size))));
+}
+
+async function showRecords(locale: SetupLocale, prompt: PromptAdapter, receiver: Receiver): Promise<number> {
+  const { keys, legacy } = accessKeys();
+  if (legacy) console.log(translateSetup(locale, "telemetryLegacy"));
+  if (!keys.length) {
+    if (!legacy) console.log(translateSetup(locale, "telemetryNoAccess"));
+    return legacy ? 1 : 0;
+  }
+  if (await prompt.text(translateSetup(locale, "telemetryRead"), "") !== "access") {
+    console.log(translateSetup(locale, "telemetryCancelled"));
+    return 0;
+  }
+  try {
+    for (const key of keys) {
+      // Recheck after the prompt and before display in case of reset or deletion.
+      if (!accessKeys().keys.includes(key)) throw Error("Key expired");
+      const response = await receiver(accessURL, {
+        method: "POST", headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
+        credentials: "omit", redirect: "error", referrerPolicy: "no-referrer",
+        signal: AbortSignal.timeout(5000), body: JSON.stringify({ access_secret: key }),
+      });
+      const result = await readReport(response);
+      if (!accessKeys().keys.includes(key)) throw Error("Key expired");
+      console.log(JSON.stringify(result, null, 2));
+    }
+    return legacy ? 1 : 0;
+  } catch {
+    console.error(translateSetup(locale, "telemetryAccessError"));
+    return 1;
+  }
+}
+
+// Rights requests have independent routes and never carry batches or public IDs.
 export async function runTelemetry(args: string[], receiver: Receiver = telemetryReceiver): Promise<number> {
   const locale = resolveSetupLocale();
-  const usage = "gsc telemetry status|preview|enable|disable|reset|delete";
+  const usage = "gsc telemetry status|preview|enable|disable|access|reset|delete";
   const [command] = args;
-  if (args.length !== 1 || !["status", "preview", "enable", "disable", "reset", "delete"].includes(command)) {
+  if (args.length !== 1 || !["status", "preview", "enable", "disable", "access", "reset", "delete"].includes(command)) {
     console.log(usage);
     return args.length === 1 && ["--help", "-h"].includes(command) ? 0 : 2;
   }
@@ -69,11 +124,11 @@ export async function runTelemetry(args: string[], receiver: Receiver = telemetr
       return 0;
     }
     if (command === "delete") {
-      const result = await deleteTelemetry(async ({ deletion_secret }) => {
+      const result = await deleteTelemetry(async proof => {
         const response = await receiver(deletionURL, {
           method: "POST", headers: { "Content-Type": "application/json" },
           credentials: "omit", redirect: "error", referrerPolicy: "no-referrer",
-          signal: AbortSignal.timeout(1000), body: JSON.stringify({ deletion_secret }),
+          signal: AbortSignal.timeout(1000), body: JSON.stringify(proof),
         });
         void response.body?.cancel().catch(() => {});
         return response.status === 204;
@@ -83,7 +138,7 @@ export async function runTelemetry(args: string[], receiver: Receiver = telemetr
         result === "pending" ? "telemetryPending" : "telemetryDeleted"));
       return result === "pending" ? 1 : 0;
     }
-    if (command === "enable" && telemetryBlocked()) {
+    if ((command === "enable" || command === "access") && telemetryBlocked()) {
       console.error(translateSetup(locale, "telemetryBlocked"));
       return 1;
     }
@@ -93,6 +148,7 @@ export async function runTelemetry(args: string[], receiver: Receiver = telemetr
     }
     const prompt = terminalPromptAdapter(false);
     try {
+      if (command === "access") return await showRecords(locale, prompt, receiver);
       if (command === "enable") await offerTelemetry(prompt, locale, true);
       else if (await prompt.text(translateSetup(locale, "telemetryReset"), "") === "reset") {
         await resetTelemetry();

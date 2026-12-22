@@ -40,6 +40,7 @@ exports.requestConsent = requestConsent;
 exports.sessionIdentity = sessionIdentity;
 exports.reserveCounts = reserveCounts;
 exports.withConsent = withConsent;
+exports.accessKeys = accessKeys;
 exports.disableTelemetry = disableTelemetry;
 exports.resetTelemetry = resetTelemetry;
 exports.deleteTelemetry = deleteTelemetry;
@@ -51,9 +52,10 @@ const promises_1 = require("node:timers/promises");
 const zod_1 = require("zod");
 const profiles_js_1 = require("../profiles.js");
 const markers_js_1 = require("./markers.js");
+const rights_js_1 = require("./rights.js");
 const FILE = ".gsc-telemetry.json";
 const RETENTION = 90 * 86_400_000;
-exports.NOTICE = 3;
+exports.NOTICE = 4;
 const hex = zod_1.z.string().length(64).regex(/^[a-f0-9]+$/);
 const time = zod_1.z.number().int().nonnegative();
 const schema = zod_1.z.strictObject({
@@ -61,7 +63,7 @@ const schema = zod_1.z.strictObject({
     revision: zod_1.z.number().int().positive(),
     previouslyEnabled: zod_1.z.literal(true).optional(),
     active: zod_1.z.strictObject({
-        notice: zod_1.z.union([zod_1.z.literal(1), zod_1.z.literal(2), zod_1.z.literal(exports.NOTICE)]),
+        notice: zod_1.z.union([zod_1.z.literal(1), zod_1.z.literal(2), zod_1.z.literal(3), zod_1.z.literal(exports.NOTICE)]),
         locale: zod_1.z.enum(["en", "es"]),
         acceptedAt: time,
         secret: hex,
@@ -69,11 +71,17 @@ const schema = zod_1.z.strictObject({
         lastAttempt: time.optional(),
         markers: markers_js_1.markers.optional(),
     }).nullable(),
-    retired: zod_1.z.array(zod_1.z.strictObject({ secret: hex, expiresAt: time, pending: zod_1.z.boolean() })),
+    retired: zod_1.z.array(zod_1.z.strictObject({
+        secret: hex, expiresAt: time, pending: zod_1.z.boolean(), idVersion: zod_1.z.literal(2).optional(),
+    })),
 });
-function deriveId(secret) {
-    return (0, node_crypto_1.createHash)("sha256").update("gsc-mcp/installation/v1\0", "utf8")
+function digest(domain, secret) {
+    return (0, node_crypto_1.createHash)("sha256").update(domain, "utf8")
         .update(Buffer.from(secret, "hex")).digest("hex");
+}
+function deriveId(secret, notice = exports.NOTICE) {
+    return notice < 4 ? digest(rights_js_1.domains.legacy, secret) :
+        digest(rights_js_1.domains.installation, digest(rights_js_1.domains.access, secret));
 }
 function telemetryBlocked(env = process.env) {
     return env.GSC_TELEMETRY === "0" || env.GSC_TELEMETRY_DISABLED === "1" || env.DO_NOT_TRACK === "1" ||
@@ -106,7 +114,7 @@ function read(file) {
     if (!parsed.success)
         throw Error("Invalid preferences");
     const { active } = parsed.data;
-    if (active && (deriveId(active.secret) !== active.installation_id ||
+    if (active && (deriveId(active.secret, active.notice) !== active.installation_id ||
         active.acceptedAt > Date.now() || (active.lastAttempt ?? 0) > Date.now() ||
         (active.lastAttempt !== undefined && active.lastAttempt < active.acceptedAt)))
         throw Error("Invalid identity");
@@ -303,7 +311,34 @@ function retire(state, active) {
         return;
     const expiresAt = active.lastAttempt + RETENTION;
     if (expiresAt > Date.now())
-        state.retired.push({ secret: active.secret, expiresAt, pending: false });
+        state.retired.push({
+            secret: active.secret, expiresAt, pending: false, ...(active.notice >= 4 ? { idVersion: 2 } : {}),
+        });
+}
+// Explicit terminal access can outlive withdrawal. Never return the deletion
+// key. Pre-release v1 IDs retain deletion only, with no fallback to raw IDs.
+function accessKeys() {
+    if (telemetryBlocked())
+        throw Error("Blocked");
+    const state = snapshot();
+    const now = Date.now();
+    const keys = [];
+    let legacy = false;
+    if (state?.active?.lastAttempt !== undefined && state.active.lastAttempt + RETENTION > now) {
+        if (state.active.notice >= 4)
+            keys.push(digest(rights_js_1.domains.access, state.active.secret));
+        else
+            legacy = true;
+    }
+    for (const item of state?.retired ?? []) {
+        if (item.expiresAt <= now)
+            continue;
+        if (item.idVersion === 2)
+            keys.push(digest(rights_js_1.domains.access, item.secret));
+        else
+            legacy = true;
+    }
+    return { keys, legacy };
 }
 async function disableTelemetry() {
     await transaction((state, save) => {
@@ -325,23 +360,25 @@ async function deleteTelemetry(erase) {
         for (const item of next.retired)
             item.pending = true;
         save(next);
-        return next.retired.map(item => item.secret);
+        return next.retired.map(({ secret, idVersion }) => ({
+            deletion_secret: secret, ...(idVersion ? { id_version: idVersion } : {}),
+        }));
     });
     if (!secrets.length)
         return "none";
     if (!erase || telemetryBlocked())
         return "pending";
     let pending = false;
-    for (const secret of secrets) {
+    for (const proof of secrets) {
         try {
-            if (telemetryBlocked() || await erase({ deletion_secret: secret }) !== true) {
+            if (telemetryBlocked() || await erase(proof) !== true) {
                 pending = true;
                 continue;
             }
             await transaction((state, save) => {
                 if (!state)
                     return;
-                state.retired = state.retired.filter(item => item.secret !== secret);
+                state.retired = state.retired.filter(item => item.secret !== proof.deletion_secret);
                 save(state);
             });
         }

@@ -259,9 +259,10 @@ After you agree, a new MCP connection can send a random installation ID and usag
 
 - `gsc telemetry status` shows your choice, any environment block and the notice version, language and time of any active consent. `gsc telemetry preview` shows a fictional example.
 - `gsc telemetry enable` opens the interactive choice, including after an update. Reconnect the MCP after opting in. `gsc telemetry disable` withdraws consent offline.
+- `gsc telemetry access` retrieves unexpired activity for this directory under notice 4. Type `access` in a private terminal to send a separate read key. Withdrawing leaves keys usable for up to 90 days from the last attempted send. Reading does not turn sharing back on.
 - `gsc telemetry delete` turns sharing off and requests erasure of linked records. A replay prevention marker lasts up to 90 days. Grouped totals expire separately. If pending, keep the directory and retry manually. `gsc telemetry reset` discards local keys after confirmation and keeps sharing off. Use `delete` first.
 
-Sonni Vasquez in Peru is responsible for these statistics. Send privacy requests to [privacy@gscmcp.dev](mailto:privacy@gscmcp.dev). Never send tokens, installation IDs, preference files or deletion keys by email.
+Sonni Vasquez in Peru is responsible for these statistics. Send privacy requests to [privacy@gscmcp.dev](mailto:privacy@gscmcp.dev). Never email tokens, IDs, preference files or keys. The operator manually reviews and deletes correspondence 30 days after closing each case, keeping only what a documented legal obligation or pending claim requires.
 
 Set `GSC_TELEMETRY=0`, `GSC_TELEMETRY_DISABLED=1`, `DO_NOT_TRACK=1` or `OTEL_SDK_DISABLED=true` to block sharing in a process. CI also blocks it. Environment variables, Google login, updates and `--yes` cannot grant consent.
 
@@ -284,7 +285,7 @@ When interpreting results:
 
 ## Update or uninstall
 
-Updating preserves the preference in the same data directory while the notice stays the same. Permissions from earlier trial notices do not transfer to notice 3. If collection becomes available after consent, the same ID would help recognize upgrades including the move to 2.0. A first observation can come from an existing installation. Before removing local files, run `gsc telemetry delete` and keep the directory if deletion is pending. The npm update check is separate (`GSC_UPDATE_CHECK=0`).
+Updating preserves the preference in the same data directory while the notice stays the same. Permissions from earlier trial notices do not transfer to notice 4. If collection becomes available after consent, the same ID would help recognize upgrades including the move to 2.0. A first observation can come from an existing installation. Before removing local files, run `gsc telemetry delete` and keep the directory if deletion is pending. The npm update check is separate (`GSC_UPDATE_CHECK=0`).
 
 On a global npm or Bun installation, `gsc setup` and `gsc auth login` can offer
 updates in an interactive terminal. GSC MCP also checks during read requests.

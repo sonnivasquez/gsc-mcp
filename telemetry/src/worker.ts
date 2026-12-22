@@ -1,6 +1,6 @@
 import { isOwner, type PanelAccess } from "./access";
 import { MAX_COUNTS_BYTES, parseCountsV1 } from "../../src/telemetry/contract";
-import { date, deletionId, erase, ingest, purge } from "./storage";
+import { accessId, date, deletionId, erase, ingest, linkedRecords, purge } from "./storage";
 import { dashboard } from "./dashboard";
 
 // ISO 3166-1 alpha-2, from the pinned Workers runtime definitions.
@@ -62,7 +62,7 @@ async function handle(req: Request, env: Env, pilot?: PanelAccess) {
   const url = new URL(req.url);
   if (url.protocol !== "https:" || req.url.includes("?") || url.hash) return empty(400);
   const path = url.pathname;
-  if (!["/dashboard", "/v1/counts", "/v1/delete"].includes(path)) return empty(404);
+  if (!["/dashboard", "/v1/counts", "/v1/delete", "/v1/access"].includes(path)) return empty(404);
   if (req.method !== (path === "/dashboard" ? "GET" : "POST")) return empty(405);
   const limit = Number(env.DAILY_LIMIT);
   if (path === "/v1/counts") {
@@ -88,6 +88,13 @@ async function handle(req: Request, env: Env, pilot?: PanelAccess) {
       !/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(req.headers.get("content-type") ?? "")) return empty(415);
   const json = await read(req).catch(() => "");
   if (json === undefined) return empty(413);
+  if (path === "/v1/access") {
+    const id = await accessId(json).catch(() => undefined);
+    if (!id) return empty(400);
+    const result = await linkedRecords(env, id, date(now));
+    if (!result) return empty(413);
+    return Response.json(result, { headers });
+  }
   if (path === "/v1/delete") {
     const id = await deletionId(json).catch(() => undefined);
     if (!id) return empty(400);

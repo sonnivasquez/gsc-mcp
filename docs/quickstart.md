@@ -12,6 +12,8 @@ Usage statistics start off worldwide. Interactive setup asks once per data direc
 
 Check with `gsc telemetry status` after a global npm or Bun install, `npx -y @sonnivasquez/gsc-mcp telemetry status` or `bunx @sonnivasquez/gsc-mcp telemetry status` using the same data directory. To block prompts and sharing, set `GSC_TELEMETRY=0` in your shell or plugin environment or pass `-e GSC_TELEMETRY=0` to Docker. Never let an agent consent for you.
 
+In a private terminal, run `gsc telemetry access` and type `access` to view linked activity. Enter cancels. Use `gsc telemetry disable` to withdraw offline and `gsc telemetry delete` to request erasure before uninstalling.
+
 ### curl
 
 This installs the latest release globally and opens setup:

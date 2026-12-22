@@ -1,4 +1,5 @@
 import type { CountsV1 } from "../../src/telemetry/contract";
+import { domains, eraseProof, maxRecords, readProof, report } from "../../src/telemetry/rights";
 
 const utf8 = new TextEncoder();
 function hex(buffer: ArrayBuffer) {
@@ -8,15 +9,23 @@ function bytes(value: string) {
   return Uint8Array.from(value.match(/../g)!, pair => parseInt(pair, 16));
 }
 
-export async function deletionId(json: string) {
-  const proof = JSON.parse(json);
-  if (!proof || typeof proof !== "object" || Object.keys(proof).length !== 1 ||
-      typeof proof.deletion_secret !== "string" || !/^[a-f0-9]{64}$/.test(proof.deletion_secret)) return;
-  const domain = utf8.encode("gsc-mcp/installation/v1\0");
+async function digest(prefix: string, secret: string) {
+  const domain = utf8.encode(prefix);
   const data = new Uint8Array(domain.length + 32);
   data.set(domain);
-  data.set(bytes(proof.deletion_secret), domain.length);
+  data.set(bytes(secret), domain.length);
   return hex(await crypto.subtle.digest("SHA-256", data));
+}
+
+export async function deletionId(json: string) {
+  const proof = eraseProof.parse(JSON.parse(json));
+  if (!proof.id_version) return digest(domains.legacy, proof.deletion_secret);
+  return digest(domains.installation, await digest(domains.access, proof.deletion_secret));
+}
+
+export async function accessId(json: string) {
+  const proof = readProof.parse(JSON.parse(json));
+  return digest(domains.installation, proof.access_secret);
 }
 
 // Active key first. Keep previous versions for the entire recovery window.
@@ -34,6 +43,19 @@ async function derive(ring: string, id: string) {
 }
 
 export function date(ms: number) { return new Date(ms).toISOString().slice(0, 10); }
+
+export async function linkedRecords(env: Env, id: string, day: string) {
+  const keys = await derive(env.KEYRING, id);
+  const list = keys.map(() => "?").join(",");
+  // The date filter also applies before daily expiry and after any missed run.
+  const [rows] = await env.DB.batch([env.DB.prepare(
+    `SELECT day,metric,period,dimension,eligible FROM seen
+     WHERE k IN (${list}) AND day>date(?,'-90 days') AND day<=?
+     ORDER BY day,metric,period,dimension LIMIT ?`
+  ).bind(...keys, day, day, maxRecords + 1)]);
+  if (rows.results.length > maxRecords) return;
+  return report.parse({ records: rows.results });
+}
 
 export async function ingest(env: Env, batch: CountsV1, country: string, day: string, limit: number) {
   const [current, ...old] = await derive(env.KEYRING, batch.installation_id);

@@ -24,7 +24,7 @@ function TelemetryPage() {
   const heading = "pt-5 font-display text-xl font-semibold text-ink";
   return (
     <article className="mx-auto max-w-3xl space-y-4 px-4 py-10 leading-relaxed text-ink-soft sm:px-6 sm:py-12 [overflow-wrap:anywhere]">
-      <p className="font-mono text-xs tracking-wider text-cobalt-deep">NOTICE 3 · 22 DEC 2026</p>
+      <p className="font-mono text-xs tracking-wider text-cobalt-deep">NOTICE 4 · 22 DEC 2026</p>
       <h1 className="font-display text-[length:var(--ds-type-page)] font-semibold leading-tight tracking-tight text-ink">
         Optional usage statistics
       </h1>
@@ -99,7 +99,19 @@ function TelemetryPage() {
         {" "}<a className="underline" href="https://developers.cloudflare.com/d1/reference/time-travel/">Cloudflare D1 Time Travel</a>.
         Infrastructure and security logs have separate retention periods.
       </p>
-      <h2 className={heading}>Deletion and your rights</h2>
+      <h2 className={heading}>Access, deletion and your rights</h2>
+      <p>
+        From notice 4, run <code>gsc telemetry access</code> in a private terminal.
+        Type <code>access</code> to send a separate read key for each available identity.
+        Enter cancels. You can still check after withdrawing without restarting sharing,
+        for up to 90 days from the last attempted send. Earlier trial keys support deletion only.
+      </p>
+      <p>
+        Each report shows unexpired activity for one key by UTC day, metric and period,
+        including client family or version where applicable and eligibility for the activation metric.
+        An empty list only means no current activity matched. Reports exclude grouped country
+        totals, recovery copies and replay prevention markers.
+      </p>
       <p>
         Before uninstalling, run <code>gsc telemetry delete</code> to stop sharing and
         request removal of linked activity. Withdrawing offline stops future sharing.
@@ -119,8 +131,14 @@ function TelemetryPage() {
         Write privately to <a className="underline" href="mailto:privacy@gscmcp.dev">privacy@gscmcp.dev</a>.
         If you lost your directory, we may be unable to associate a record with you by email.
         The message and your email address are used to handle the request separately
-        from usage statistics. Never include credentials, installation IDs, preference
-        files or deletion keys. You can also contact your local data protection authority.
+        from usage statistics. Cloudflare forwards email to the controller’s Gmail inbox.
+        Both providers may process it abroad. He manually reviews and deletes correspondence
+        30 days after closing each case. He documents any exception and keeps only the minimum
+        necessary for a legal obligation or pending claim while it lasts.
+        This deadline covers correspondence under his control.
+        {" "}<a className="underline" href="https://developers.cloudflare.com/email-service/observability/logs/">Cloudflare logs</a>
+        {" "}and <a className="underline" href="https://policies.google.com/technologies/retention">Google backups</a>
+        {" "}have separate lifecycles. Never include credentials, installation IDs, preference files or keys. You can also contact your local data protection authority.
       </p>
       <a className="inline-block text-cobalt-deep underline" href="https://github.com/sonnivasquez/gsc-mcp/commits/main/web/src/routes/telemetry.tsx">
         Notice history on GitHub

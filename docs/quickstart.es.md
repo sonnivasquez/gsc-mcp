@@ -12,6 +12,8 @@ Las estadísticas están desactivadas por defecto en todo el mundo. El asistente
 
 Usa `gsc telemetry status` tras instalar globalmente con npm o Bun, `npx -y @sonnivasquez/gsc-mcp telemetry status` o `bunx @sonnivasquez/gsc-mcp telemetry status` con el mismo directorio de datos. Para bloquear la pregunta y los envíos, configura `GSC_TELEMETRY=0` en la terminal o en el plugin. En Docker usa `-e GSC_TELEMETRY=0`. El agente debe dejarte la decisión.
 
+En una terminal privada, usa `gsc telemetry access` y escribe `access` para consultar la actividad vinculada. Enter cancela. Usa `gsc telemetry disable` para retirar el permiso sin conexión y `gsc telemetry delete` para solicitar el borrado antes de desinstalar.
+
 ### curl
 
 Instala la última versión de forma global y abre la configuración:

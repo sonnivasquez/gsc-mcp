@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { spawn } from "node:child_process";
 import { CLI_TEST_TIMEOUT_MS, observeChild, stopChild } from "./helpers/subprocess.mjs";
 import {
-  requestConsent, sessionIdentity, withConsent, disableTelemetry, deleteTelemetry, resetTelemetry, telemetryStatus,
+  accessKeys, requestConsent, sessionIdentity, withConsent, disableTelemetry, deleteTelemetry, resetTelemetry, telemetryStatus,
 } from "../dist/telemetry/preferences.js";
 
 const blocks = { GSC_TELEMETRY: "0", GSC_TELEMETRY_DISABLED: "1", DO_NOT_TRACK: "1", OTEL_SDK_DISABLED: "TRUE", CI: "1" };
@@ -16,6 +16,14 @@ const unexpected = () => assert.fail("unexpected prompt");
 const enable = () => requestConsent(true, "en", yes);
 const stateFile = () => join(process.env.GSC_DATA_DIR, ".gsc-telemetry.json");
 const state = () => JSON.parse(readFileSync(stateFile(), "utf8"));
+const derive = (scope, key) => createHash("sha256").update("gsc-mcp/" + scope + "\0")
+  .update(Buffer.from(key, "hex")).digest("hex");
+function earlierTrial(notice) {
+  const old = state();
+  old.active.notice = notice;
+  old.active.installation_id = derive("installation/v1", old.active.secret);
+  return old;
+}
 
 function isolated(name, run) {
   test(name, { timeout: CLI_TEST_TIMEOUT_MS }, async () => {
@@ -46,9 +54,10 @@ isolated("one private ID per directory, generated only after explicit acceptance
   const id = sessionIdentity();
   const { secret, locale, notice } = state().active;
   assert.equal(locale, "es");
-  assert.equal(notice, 3);
+  assert.equal(notice, 4);
   assert.match(secret, /^[a-f0-9]{64}$/);
-  assert.equal(id, createHash("sha256").update("gsc-mcp/installation/v1\0").update(Buffer.from(secret, "hex")).digest("hex"));
+  assert.equal(id, derive("installation/v2", derive("access/v1", secret)));
+  assert.deepEqual(accessKeys(), { keys: [], legacy: false });
   if (process.platform !== "win32") {
     assert.equal(statSync(process.env.GSC_DATA_DIR).mode & 0o777, 0o700);
     assert.equal(statSync(stateFile()).mode & 0o777, 0o600);
@@ -93,7 +102,7 @@ isolated("exclusions prevent enrollment and block existing sessions without rewr
     assert.equal(sessionIdentity(), undefined);
     assert.equal(await withConsent(id, yes), false);
     assert.deepEqual(await telemetryStatus(), { consent: true, blocked: true, pending: false,
-      receipt: { notice: 3, locale: "en", acceptedAt: new Date(state().active.acceptedAt).toISOString() } });
+      receipt: { notice: 4, locale: "en", acceptedAt: new Date(state().active.acceptedAt).toISOString() } });
     delete process.env[key];
   }
   assert.equal(state().active.lastAttempt, undefined);
@@ -131,12 +140,14 @@ isolated("withdrawal rotates identity, manual deletion retries only unconfirmed 
   assert.equal(await withConsent(oldId, yes), true);
   await disableTelemetry();
   assert.equal(state().retired[0].secret, first);
+  assert.deepEqual(accessKeys().keys, [derive("access/v1", first)]);
   assert.equal((await telemetryStatus()).pending, false);
   await enable();
   const second = state().active.secret;
   assert.notEqual(oldId, sessionIdentity());
   assert.equal(await withConsent(oldId, yes), false);
   assert.equal(await withConsent(sessionIdentity(), yes), true);
+  assert.deepEqual(accessKeys().keys, [derive("access/v1", second), derive("access/v1", first)]);
   const sent = [];
   assert.equal(await deleteTelemetry(async proof => {
     sent.push(proof);
@@ -144,9 +155,10 @@ isolated("withdrawal rotates identity, manual deletion retries only unconfirmed 
     return true;
   }), "pending");
   assert.equal(sessionIdentity(), undefined);
-  assert.deepEqual(sent, [{ deletion_secret: first }, { deletion_secret: second }]);
+  assert.deepEqual(sent, [{ deletion_secret: first, id_version: 2 }, { deletion_secret: second, id_version: 2 }]);
   assert.equal((await telemetryStatus()).pending, true);
   assert.deepEqual(state().retired.map(x => x.secret), [second]);
+  assert.deepEqual(accessKeys().keys, [derive("access/v1", second)]);
   process.env.DO_NOT_TRACK = "1";
   assert.equal(await deleteTelemetry(yes), "pending");
   delete process.env.DO_NOT_TRACK;
@@ -156,7 +168,7 @@ isolated("withdrawal rotates identity, manual deletion retries only unconfirmed 
   assert.deepEqual(state().retired, []);
 });
 
-isolated("delete capability expires 90 days after the last attempt, even if pending", async () => {
+isolated("read and delete capabilities expire 90 days after the last attempt, even if pending", async () => {
   await enable();
   await withConsent(sessionIdentity(), yes);
   const last = state().active.lastAttempt;
@@ -165,6 +177,7 @@ isolated("delete capability expires 90 days after the last attempt, even if pend
   const original = Date.now;
   try {
     Date.now = () => last + 90 * 86400000;
+    assert.deepEqual(accessKeys().keys, []);
     assert.equal((await telemetryStatus()).pending, false);
     assert.deepEqual(state().retired, []);
   } finally { Date.now = original; }
@@ -311,7 +324,7 @@ isolated("withdrawal cancels the active request and discards a queued success", 
     await sleep(30);
     assert.equal(attempts.length, 1);
     assert.equal(state().active, null);
-    assert.deepEqual(Object.keys(state().retired[0]).sort(), ["expiresAt", "pending", "secret"]);
+    assert.deepEqual(Object.keys(state().retired[0]).sort(), ["expiresAt", "idVersion", "pending", "secret"]);
   } finally { session.close(); }
 });
 
@@ -335,21 +348,19 @@ isolated("a hung receiver has a one-second deadline and no automatic retry", asy
 
 isolated("an offline trial cannot silently opt in to the public receiver", async () => {
   await enable();
-  const old = state();
-  old.active.notice = 1;
+  const old = earlierTrial(1);
   writeFileSync(stateFile(), JSON.stringify(old));
   assert.equal(sessionIdentity(), undefined);
   assert.equal((await telemetryStatus()).consent, false);
   assert.equal(await requestConsent(false, "en", unexpected), false);
   await enable();
   assert.notEqual(sessionIdentity(), old.active.installation_id);
-  assert.equal(state().active.notice, 3);
+  assert.equal(state().active.notice, 4);
 });
 
 isolated("notice 2 is retired once, retains deletion capability and cannot resume on restart", async () => {
   await enable();
-  const old = state();
-  old.active.notice = 2;
+  const old = earlierTrial(2);
   old.active.lastAttempt = old.active.acceptedAt;
   writeFileSync(stateFile(), JSON.stringify(old));
   assert.deepEqual(await telemetryStatus(), { consent: false, blocked: false, pending: false });
@@ -359,6 +370,7 @@ isolated("notice 2 is retired once, retains deletion capability and cannot resum
   assert.equal(await requestConsent(false, "es", unexpected), false);
   assert.equal(state().retired.length, 1);
   assert.equal(state().retired[0].pending, false);
+  assert.deepEqual(accessKeys(), { keys: [], legacy: true });
   assert.equal(await enable(), true);
   assert.notEqual(sessionIdentity(), old.active.installation_id);
   const sent = [];
@@ -367,10 +379,9 @@ isolated("notice 2 is retired once, retains deletion capability and cannot resum
   assert.deepEqual(state().retired, []);
 });
 
-isolated("an MCP session rejects notice 2 before any interactive command", async () => {
+isolated("an MCP session rejects notice 3 before any interactive command", async () => {
   await enable();
-  const old = state();
-  old.active.notice = 2;
+  const old = earlierTrial(3);
   writeFileSync(stateFile(), JSON.stringify(old));
   assert.equal(sessionIdentity(), undefined);
   assert.deepEqual(await reserveCounts(old.active.installation_id, { connected: true, now: Date.now() }), []);

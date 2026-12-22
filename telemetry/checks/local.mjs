@@ -3,6 +3,11 @@ import { setTimeout as delay } from "node:timers/promises";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { runtime, day, url, secret, derive } from "./runtime.mjs";
+import { createHash } from "node:crypto";
+const digest = (prefix, value) => createHash("sha256").update("gsc-mcp/"+prefix+"\0")
+  .update(Buffer.from(value,"hex")).digest("hex");
+const accessKey = key => digest("access/v1",key);
+const publicId = key => digest("installation/v2",accessKey(key));
 const week = "2026-W51";
 const first = { metric:"first_seen", period:week, origin:"new" };
 const connected = { metric:"connected_day", period:day };
@@ -24,16 +29,68 @@ async function setup(t,...args) {
 test("the separate pilot requires a private harness and never reads the tester country", async t=>{
   const key=secret();
   const {db,send,panel}=await setup(t,{TEST_PILOT:true,PILOT_TOKEN:key});
-  const id=secret();
+  const proof=secret(), id=publicId(proof);
   const batch=packet(id,[first,connected,active]);
   for (const headers of [{},{"X-GSC-Pilot":secret()}]) {
     assert.equal((await send("/v1/counts",batch,"PE",headers)).status,403);
+    assert.equal((await send("/v1/access",{access_secret:secret()},"PE",headers)).status,403);
     assert.equal((await send("/v1/delete",{deletion_secret:secret()},"PE",headers)).status,403);
   }
   assert.equal((await panel()).status,403);
   assert.equal(await sum(db,"seen"),0);
   assert.equal((await send("/v1/counts",batch,"PE",{"X-GSC-Pilot":key})).status,204);
+  const read=await send("/v1/access",{access_secret:accessKey(proof)},"PE",{"X-GSC-Pilot":key});
+  assert.equal(read.status,200);
+  assert.equal((await read.json()).records.length,3);
   assert.deepEqual(await query(db,"SELECT DISTINCT label FROM totals WHERE series='country'"),[{label:"unknown"}]);
+});
+
+test("access only reads the proved directory, survives rotation and cannot erase or re-enable it", async t=>{
+  const old=secret(), proof=secret(), readKey=accessKey(proof), id=publicId(proof);
+  const {db,send,change,mf}=await setup(t,{KEYRING:"v1:"+old});
+  const read=key=>send("/v1/access",{access_secret:key});
+  assert.equal((await send("/v1/counts",packet(id,[connected,client]))).status,204);
+  assert.equal((await send("/v1/counts",packet(publicId(secret()),[active]))).status,204);
+  await change({KEYRING:"v2:"+secret()+",v1:"+old,INGEST:"off"});
+  for (const key of [id,secret(),proof]) assert.deepEqual(await (await read(key)).json(),{records:[]});
+  for (const value of [{installation_id:id},{deletion_secret:proof},{access_secret:"bad"},
+      {access_secret:readKey,installation_id:id},null]) {
+    assert.equal((await send("/v1/access",value)).status,400);
+  }
+  assert.equal((await mf.dispatchFetch(url+"/v1/access")).status,405);
+  assert.equal((await send("/v1/access?key=private",{})).status,400);
+  const response=await read(readKey);
+  assert.equal(response.status,200);
+  assert.match(response.headers.get("Cache-Control"),/no-store/);
+  assert.equal(response.headers.get("x-test-rows").split(",")[1],"0");
+  const rows=await response.json();
+  assert.deepEqual(rows,{records:[
+    {day,metric:client.metric,period:week,dimension:"codex",eligible:0},
+    {day,metric:connected.metric,period:day,dimension:"",eligible:0},
+  ]});
+  assert.equal((await send("/v1/delete",{access_secret:readKey})).status,400);
+  for (const deletion_secret of [id,readKey]) {
+    await send("/v1/delete",{deletion_secret,id_version:2});
+    assert.deepEqual(await (await read(readKey)).json(),rows);
+  }
+  assert.equal((await send("/v1/delete",{deletion_secret:proof,id_version:2})).status,204);
+  assert.deepEqual(await (await read(readKey)).json(),{records:[]});
+  assert.equal(await sum(db,"seen"),1);
+});
+
+test("private access excludes expired rows before purge and never returns a partial report",async t=>{
+  const proof=secret();
+  const {db,send}=await setup(t);
+  const read=()=>send("/v1/access",{access_secret:accessKey(proof)});
+  await send("/v1/counts",packet(publicId(proof),[connected]));
+  await db.prepare("UPDATE seen SET day=date(?,'-90 days')").bind(day).run();
+  assert.deepEqual(await (await read()).json(),{records:[]});
+  await db.prepare(`WITH RECURSIVE seq(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM seq WHERE n<1025)
+    INSERT INTO seen(k,metric,period,dimension,day)
+    SELECT k,'active_version_week',?,'1.0.'||n,? FROM seen,seq`).bind(week,day).run();
+  const tooMany=await read();
+  assert.equal(tooMany.status,413);
+  assert.equal(await tooMany.text(),"");
 });
 
 test("concurrent duplicates, two clients, one active installation, one country per metric", async t => {
@@ -274,10 +331,10 @@ test("compiled MCP and explicit deletion CLI work with the real local Worker, in
   const {mkdtempSync,rmSync}=await import("node:fs");
   const {tmpdir}=await import("node:os");
   const {join}=await import("node:path");
-  const {requestConsent,sessionIdentity,telemetryStatus}=await import("../../dist/telemetry/preferences.js");
+  const {requestConsent,sessionIdentity,telemetryStatus,accessKeys}=await import("../../dist/telemetry/preferences.js");
   const {startSession}=await import("../../dist/telemetry/session.js");
   const {runTelemetry}=await import("../../dist/telemetry/cli.js");
-  const {db,mf}=await setup(t,{CLOCK:new Date().toISOString().slice(0,10)});
+  const {db,mf,send}=await setup(t,{CLOCK:new Date().toISOString().slice(0,10)});
   const home=mkdtempSync(join(tmpdir(),"gsc-d1-client-"));
   const saved={...process.env};
   const vars={GSC_DATA_DIR:home,CI:"0",DO_NOT_TRACK:"0",GSC_TELEMETRY:"1",GSC_TELEMETRY_DISABLED:"0",OTEL_SDK_DISABLED:"false"};
@@ -300,14 +357,21 @@ test("compiled MCP and explicit deletion CLI work with the real local Worker, in
   for(let i=0;i<200 && !await sum(db,"seen");i++) await new Promise(r=>setTimeout(r,10));
   assert.equal(await sum(db,"seen"),7);
   assert.equal(requests[0].body.installation_id,id);
+  const [access_secret]=accessKeys().keys;
+  assert.notEqual(access_secret,id);
+  const access=async()=>await (await send("/v1/access",{access_secret})).json();
+  assert.equal((await access()).records.length,7);
   assert.equal(await runTelemetry(["delete"],async()=>new Response(null,{status:503})),1);
   assert.deepEqual(await telemetryStatus(),{consent:false,pending:true,blocked:false});
   assert.equal(await runTelemetry(["delete"],receive),0);
   assert.deepEqual(await telemetryStatus(),{consent:false,pending:false,blocked:false});
   assert.equal(requests.length,2);
   assert.equal(requests[1].endpoint,"https://telemetry.gscmcp.dev/v1/delete");
-  assert.deepEqual(Object.keys(requests[1].body),["deletion_secret"]);
-  assert.ok(derive(requests[1].body.deletion_secret)===id);
+  assert.deepEqual(Object.keys(requests[1].body),["deletion_secret","id_version"]);
+  assert.equal(requests[1].body.id_version,2);
+  assert.notEqual(access_secret,requests[1].body.deletion_secret);
+  assert.ok(publicId(requests[1].body.deletion_secret)===id);
+  assert.deepEqual(await access(),{records:[]});
   assert.equal(await sum(db,"seen"),0);
   assert.equal(await sum(db,"suppressed"),1);
   assert.equal(await sum(db,"budget"),1);

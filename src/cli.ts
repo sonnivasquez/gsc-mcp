@@ -29,6 +29,7 @@ export const HELP_TEXT = `gsc ${CLI_VERSION} — Google Search Console MCP serve
   gsc update [--check | --to <ver>]   Check for or install a release
   gsc telemetry status|preview        Inspect preferences or a fictional example
   gsc telemetry enable|disable        Choose interactively or turn off offline
+  gsc telemetry access                Review linked usage records in a private terminal
   gsc telemetry delete|reset          Request erasure or discard local keys
   gsc auth login                        Connect Google in this terminal (browser)
   gsc auth status [--online]            Show session state without secrets
