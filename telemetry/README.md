@@ -19,9 +19,9 @@ Open `.local/demo.html` for an offline preview with fictitious data. The preview
 
 ## Closed volunteer rehearsal
 
-Run `npm run rehearse:volunteers` in this directory after building the parent project. CI runs it through `npm test`. The fixture uses two disposable data directories, a third decline, generated secrets, the compiled consent and marker logic, and a local Worker with ephemeral D1. It never needs a real client profile or pilot key. It simulates seven days of eligibility, a repeated observation per day, a paused receiver, separate access reports, interrupted erasure, retry and scheduled expiry.
+Run `npm run rehearse:volunteers` in this directory after building the parent project. CI runs it through `npm test`. The rehearsal creates temporary private builds and exercises consent, client eligibility, real OpenTelemetry counters and the separate volunteer Worker with ephemeral D1. It checks simultaneous claims, withdrawal, access, deletion and the exact seven-day boundary with simulated clocks. A separate race test runs the unmodified database trigger with the system clock.
 
-The fixture controls its own clock and participants. The released package does not enforce those boundaries. Passing the fixture cannot enroll volunteers or authorize a rollout. Follow the [closed trial checklist](../docs/volunteer-trial.md) before making a private build available.
+The [volunteer configuration](wrangler.volunteers.jsonc) starts without a route, usable database or intake. Its separate database requires the base migration and [trial admission schema](volunteers.sql). Never apply the latter to the synthetic or public database. The private build and receiver enforce the same window. The public package remains independent. Follow the [closed trial checklist](../docs/volunteer-trial.md) before distribution.
 
 ## Capacity rehearsal
 

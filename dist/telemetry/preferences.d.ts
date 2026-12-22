@@ -16,7 +16,7 @@ export declare function telemetryStatus(): Promise<{
     pending: boolean;
 }>;
 export declare function requestConsent(explicit: boolean, locale: SetupLocale, ask: () => Promise<boolean>): Promise<boolean>;
-export declare function sessionIdentity(): string | undefined;
+export declare function sessionIdentity(client?: string): string | undefined;
 export declare function reserveCounts(id: string, event: Observation, signal?: AbortSignal): Promise<({
     metric: "first_seen";
     period: string;

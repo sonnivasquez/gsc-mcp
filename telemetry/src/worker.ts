@@ -2,6 +2,8 @@ import { isOwner, type PanelAccess } from "./access";
 import { MAX_COUNTS_BYTES, parseCountsV1 } from "../../src/telemetry/contract";
 import { accessId, date, deletionId, erase, ingest, linkedRecords, purge } from "./storage";
 import { dashboard } from "./dashboard";
+import { admit, type Admission } from "./admission";
+import { openAt, parseTrial } from "../../src/telemetry/trial";
 
 // ISO 3166-1 alpha-2, from the pinned Workers runtime definitions.
 const countries = new Set("AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW".split(" "));
@@ -58,7 +60,10 @@ async function read(req: Request) {
   return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes.subarray(0, length));
 }
 
-async function handle(req: Request, env: Env, pilot?: PanelAccess) {
+type Mode = { kind:"synthetic"; access:PanelAccess } | { kind:"volunteers"; access:VolunteerEnv };
+async function handle(req: Request, env: Env | VolunteerEnv, mode?: Mode) {
+  const pilot = mode?.kind === "synthetic" ? mode.access : undefined;
+  const volunteers = mode?.kind === "volunteers";
   const url = new URL(req.url);
   if (url.protocol !== "https:" || req.url.includes("?") || url.hash) return empty(400);
   const path = url.pathname;
@@ -76,14 +81,21 @@ async function handle(req: Request, env: Env, pilot?: PanelAccess) {
   }
   const now = Date.now();
   if (path === "/dashboard") {
-    if (pilot && !await isOwner(req, pilot)) return empty(403);
-    if (!pilot && !await authorized(req, env.PANEL_PASSWORD)) return new Response(null, {
+    if (mode && !await isOwner(req, mode.access)) return empty(403);
+    if (!mode && (!("PANEL_PASSWORD" in env) || !await authorized(req, env.PANEL_PASSWORD))) return new Response(null, {
       status: 401, headers: { ...headers, "WWW-Authenticate": 'Basic realm="GSC MCP"' },
     });
-    return new Response(await dashboard(env.DB, now, env.INGEST === "on" ? limit : 0, !!pilot), {
+    const trial = volunteers && parseTrial(mode.access.TRIAL_MANIFEST);
+    const enabled = env.INGEST === "on" && (!volunteers || (trial && openAt(trial, now) && trial.seats.some(s => !s.revoked)));
+    return new Response(await dashboard(env.DB, now, enabled ? limit : 0, !!pilot), {
       headers: { ...headers, "Content-Type": "text/html; charset=utf-8" },
     });
   }
+  let seat: Admission | undefined;
+  if (volunteers && path === "/v1/counts") {
+    seat = await admit(req, mode.access.TRIAL_MANIFEST);
+    if (!seat) return empty(403);
+  } else if (req.headers.has("X-GSC-Invitation")) return empty(403);
   if (["cookie","authorization","content-encoding"].some(h => req.headers.has(h)) ||
       !/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(req.headers.get("content-type") ?? "")) return empty(415);
   const json = await read(req).catch(() => "");
@@ -98,26 +110,33 @@ async function handle(req: Request, env: Env, pilot?: PanelAccess) {
   if (path === "/v1/delete") {
     const id = await deletionId(json).catch(() => undefined);
     if (!id) return empty(400);
-    await erase(env, id, date(now));
+    await erase(env, id, date(now), volunteers);
   } else {
+    if (seat && Date.now() >= seat.until) return empty(403);
     const batch = parseCountsV1(json, now, new Set(env.VERSIONS.split(",")));
     if (!batch) return empty(400);
+    if (seat && batch.counts.some(item => "client" in item && item.client !== seat.client)) return empty(403);
     const geo = batch.counts.some(i => i.metric === "first_seen" || i.metric === "active_week");
     // Respect the one-second UTC rollover allowed by the shared validator.
     const signalDay = batch.counts.find(i => i.metric === "active_day" || i.metric === "connected_day")?.period;
-    const used = await ingest(env, batch, geo && !pilot ? country(req) : "unknown", signalDay ?? date(now), limit);
+    const used = await ingest(env, batch, geo && !pilot ? country(req) : "unknown", signalDay ?? date(now), limit, seat);
     if (used === undefined) return failure(429, pilot, "quota");
   }
   return empty(204);
 }
 
 export function handleSynthetic(req: Request, env: Env & PanelAccess) {
-  return handle(req, env, env).catch(error => {
+  return handle(req, env, { kind:"synthetic", access:env }).catch(error => {
     const message = error instanceof Error ? error.message : "";
     const reason = message.startsWith("D1_") ? "storage" :
       message === "Invalid key" || message === "Invalid key versions" ? "settings" : "receiver";
     return failure(503, env, reason);
   });
+}
+
+export function handleVolunteers(req: Request, env: VolunteerEnv) {
+  return handle(req, env, { kind:"volunteers", access:env }).catch(error =>
+    empty(error instanceof Error && error.message.includes("trial_denied") ? 403 : 503));
 }
 
 export default {

@@ -1,0 +1,24 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "gsc-telemetry-volunteers",
+  "main": "src/volunteers.ts",
+  "compatibility_date": "2026-10-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "send_metrics": false,
+  "observability": { "enabled": false, "logs": { "enabled": false }, "traces": { "enabled": false } },
+  "vars": { "INGEST": "off", "DAILY_LIMIT": "0", "VERSIONS": "1.4.0" },
+  "secrets": { "required": ["KEYRING", "TRIAL_MANIFEST", "ACCESS_EMAIL", "ACCESS_ISSUER", "ACCESS_AUD"] },
+  "d1_databases": [{
+    "binding": "DB",
+    "database_name": "gsc-telemetry-volunteers",
+    "database_id": "00000000-0000-0000-0000-000000000000",
+    "remote": false,
+    "migrations_dir": "migrations"
+  }],
+  "ratelimits": [{
+    "name": "LIMITER", "namespace_id": "1403",
+    "simple": { "limit": 120, "period": 60 }
+  }],
+  "triggers": { "crons": ["5 0 * * *"] }
+}

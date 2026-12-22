@@ -1,5 +1,8 @@
 import type { CountsV1 } from "../../src/telemetry/contract";
 import { domains, eraseProof, maxRecords, readProof, report } from "../../src/telemetry/rights";
+import type { Admission } from "./admission";
+
+type StorageEnv = Pick<Env, "KEYRING" | "DB">;
 
 const utf8 = new TextEncoder();
 function hex(buffer: ArrayBuffer) {
@@ -44,7 +47,7 @@ async function derive(ring: string, id: string) {
 
 export function date(ms: number) { return new Date(ms).toISOString().slice(0, 10); }
 
-export async function linkedRecords(env: Env, id: string, day: string) {
+export async function linkedRecords(env: StorageEnv, id: string, day: string) {
   const keys = await derive(env.KEYRING, id);
   const list = keys.map(() => "?").join(",");
   // The date filter also applies before daily expiry and after any missed run.
@@ -57,7 +60,7 @@ export async function linkedRecords(env: Env, id: string, day: string) {
   return report.parse({ records: rows.results });
 }
 
-export async function ingest(env: Env, batch: CountsV1, country: string, day: string, limit: number) {
+export async function ingest(env: StorageEnv, batch: CountsV1, country: string, day: string, limit: number, seat?: Admission) {
   const [current, ...old] = await derive(env.KEYRING, batch.installation_id);
   const db = env.DB;
   const writes: D1PreparedStatement[] = [];
@@ -65,13 +68,24 @@ export async function ingest(env: Env, batch: CountsV1, country: string, day: st
   // batches must not migrate keys or create suppression rows.
   const price = batch.counts.length;
   const fits = "coalesce((SELECT used FROM budget WHERE day=?),0)+?<=?";
+  if (seat && Date.now() >= seat.until) throw Error("trial_denied");
   if (old.length) {
     const previous = old.map(() => "?").join(",");
+    if (seat) {
+      writes.push(db.prepare(`UPDATE trial_seats SET k=? WHERE k IN (${previous}) AND ${fits}`)
+        .bind(current, ...old, day, price, limit));
+    }
     writes.push(db.prepare(`UPDATE seen SET k=? WHERE k IN (${previous}) AND ${fits}`)
       .bind(current, ...old, day, price, limit));
     writes.push(db.prepare(`INSERT INTO suppressed SELECT ?,max(expires) FROM suppressed
       WHERE k IN (${previous}) AND ${fits} HAVING max(expires)>?
       ON CONFLICT(k) DO UPDATE SET expires=max(expires,excluded.expires)`).bind(current, ...old, day, price, limit, day));
+  }
+  if (seat) {
+    // The trial-only trigger aborts the entire transaction on a late batch,
+    // a copied invitation with a new ID or a spent slot. No raw token in D1.
+    writes.push(db.prepare(`INSERT INTO trial_admission(slot,k,ends) SELECT ?,?,? WHERE ${fits}`)
+      .bind(seat.slot, current, seat.until / 1000, day, price, limit));
   }
   // A conditional insert gates the whole batch. The budget counter is
   // advanced last in this same transaction, including for valid replays.
@@ -98,11 +112,12 @@ export async function ingest(env: Env, batch: CountsV1, country: string, day: st
   return result.at(-1)?.results[0]?.used;
 }
 
-export async function erase(env: Env, id: string, day: string) {
+export async function erase(env: StorageEnv, id: string, day: string, trial = false) {
   const keys = await derive(env.KEYRING, id);
   const list = keys.map(() => "?").join(",");
   const db = env.DB;
   await db.batch([
+    ...(trial ? [db.prepare(`UPDATE trial_seats SET k=NULL WHERE k IN (${list})`).bind(...keys)] : []),
     ...keys.map(k => db.prepare(`INSERT INTO suppressed VALUES(?,date(?,'+90 days'))
       ON CONFLICT(k) DO UPDATE SET expires=max(expires,excluded.expires)`).bind(k, day)),
     db.prepare(`INSERT INTO coverage(day,verified) SELECT DISTINCT day,0 FROM seen WHERE k IN (${list})

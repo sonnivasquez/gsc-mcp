@@ -68,6 +68,8 @@ export declare function parseSetupLanguage(value: string | undefined): SetupLoca
 export interface SetupCatalog {
     telemetryNotice: string;
     telemetryScope: string;
+    telemetryTrial: string;
+    telemetryTrialClosed: string;
     telemetryChoice: string;
     telemetryDetails: string;
     telemetryOn: string;

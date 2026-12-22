@@ -3,10 +3,21 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.offerTelemetry = offerTelemetry;
 exports.runTelemetry = runTelemetry;
 const policy_js_1 = require("./policy.js");
+const invitation_js_1 = require("./invitation.js");
 const rights_js_1 = require("./rights.js");
 const flow_js_1 = require("../setup/flow.js");
 const i18n_js_1 = require("../setup/i18n.js");
 const preferences_js_1 = require("./preferences.js");
+function scope(locale) {
+    if (!invitation_js_1.privateBuild)
+        return console.log((0, i18n_js_1.translateSetup)(locale, "telemetryScope"));
+    if (invitation_js_1.trial)
+        console.log((0, i18n_js_1.translateSetup)(locale, "telemetryTrial", {
+            start: new Date(invitation_js_1.trial.from).toISOString(), end: new Date(invitation_js_1.trial.until).toISOString(),
+        }));
+    if (!(0, invitation_js_1.invitation)())
+        console.log((0, i18n_js_1.translateSetup)(locale, "telemetryTrialClosed"));
+}
 function preview(locale) {
     console.log((0, i18n_js_1.translateSetup)(locale, "telemetryDetails"));
     const example = {
@@ -26,7 +37,7 @@ async function offerTelemetry(prompt, locale, explicit = false) {
     let asked = false;
     await (0, preferences_js_1.requestConsent)(explicit, locale, async () => {
         asked = true;
-        console.log((0, i18n_js_1.translateSetup)(locale, "telemetryScope"));
+        scope(locale);
         console.log((0, i18n_js_1.translateSetup)(locale, "telemetryNotice", { notice: preferences_js_1.NOTICE }));
         for (;;) {
             const answer = await prompt.text((0, i18n_js_1.translateSetup)(locale, "telemetryChoice"), "");
@@ -35,6 +46,8 @@ async function offerTelemetry(prompt, locale, explicit = false) {
             preview(locale);
         }
     });
+    if (explicit && !asked && invitation_js_1.privateBuild)
+        scope(locale);
     if (asked || explicit)
         await showStatus(locale);
 }
@@ -119,7 +132,7 @@ async function runTelemetry(args, receiver = policy_js_1.telemetryReceiver) {
     }
     try {
         if (command === "preview" || command === "status") {
-            console.log((0, i18n_js_1.translateSetup)(locale, "telemetryScope"));
+            scope(locale);
             if (command === "preview") {
                 console.log((0, i18n_js_1.translateSetup)(locale, "telemetryNotice", { notice: preferences_js_1.NOTICE }));
                 preview(locale);

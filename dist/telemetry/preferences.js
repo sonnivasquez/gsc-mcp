@@ -53,7 +53,8 @@ const zod_1 = require("zod");
 const profiles_js_1 = require("../profiles.js");
 const markers_js_1 = require("./markers.js");
 const rights_js_1 = require("./rights.js");
-const FILE = ".gsc-telemetry.json";
+const invitation_js_1 = require("./invitation.js");
+const FILE = invitation_js_1.privateBuild ? ".gsc-telemetry.json.trial" : ".gsc-telemetry.json";
 const RETENTION = 90 * 86_400_000;
 exports.NOTICE = 4;
 const hex = zod_1.z.string().length(64).regex(/^[a-f0-9]+$/);
@@ -68,6 +69,7 @@ const schema = zod_1.z.strictObject({
         acceptedAt: time,
         secret: hex,
         installation_id: hex,
+        trialScope: hex.optional(),
         lastAttempt: time.optional(),
         markers: markers_js_1.markers.optional(),
     }).nullable(),
@@ -75,6 +77,11 @@ const schema = zod_1.z.strictObject({
         secret: hex, expiresAt: time, pending: zod_1.z.boolean(), idVersion: zod_1.z.literal(2).optional(),
     })),
 });
+function admitted(active, client) {
+    if (!invitation_js_1.privateBuild)
+        return active.trialScope === undefined;
+    return !!active.trialScope && (0, invitation_js_1.invitation)(client)?.scope === active.trialScope;
+}
 function digest(domain, secret) {
     return (0, node_crypto_1.createHash)("sha256").update(domain, "utf8")
         .update(Buffer.from(secret, "hex")).digest("hex");
@@ -123,8 +130,11 @@ function read(file) {
         throw Error("Invalid deletion key");
     return parsed.data;
 }
+function ended(active) {
+    return active.notice !== exports.NOTICE || (!!invitation_js_1.trial && Date.now() >= invitation_js_1.trial.until);
+}
 function needsCleanup(state) {
-    return (!!state.active && state.active.notice !== exports.NOTICE) ||
+    return (!!state.active && ended(state.active)) ||
         state.retired.some(item => item.expiresAt <= Date.now());
 }
 // Lock only for the local read/modify/rename. Never wait for input or a
@@ -167,7 +177,7 @@ async function transaction(fn, reset = false, signal) {
         if (state && !reset && needsCleanup(state)) {
             // Persist withdrawal under the lock so an older CLI cannot reuse a
             // superseded choice. Keep deletion capability for previous attempts.
-            if (state.active && state.active.notice !== exports.NOTICE) {
+            if (state.active && ended(state.active)) {
                 const old = state.active;
                 state = off(state);
                 retire(state, old);
@@ -220,6 +230,9 @@ async function telemetryStatus() {
 async function requestConsent(explicit, locale, ask) {
     if (telemetryBlocked())
         return false;
+    const scope = (0, invitation_js_1.invitation)()?.scope;
+    if (invitation_js_1.privateBuild && !scope)
+        return false;
     const ticket = await transaction((state, save) => {
         if (state?.active || (state && !explicit))
             return undefined;
@@ -232,8 +245,12 @@ async function requestConsent(explicit, locale, ask) {
     return transaction((state, save) => {
         if (!state || state.revision !== ticket || state.active || telemetryBlocked())
             return false;
+        if (invitation_js_1.privateBuild && (0, invitation_js_1.invitation)()?.scope !== scope)
+            return false;
         const secret = (0, node_crypto_1.randomBytes)(32).toString("hex");
         state.active = { notice: exports.NOTICE, locale, acceptedAt: Date.now(), secret, installation_id: deriveId(secret) };
+        if (scope)
+            state.active.trialScope = scope;
         state.revision++;
         save(state);
         return true;
@@ -241,7 +258,7 @@ async function requestConsent(explicit, locale, ask) {
 }
 // Capture only after MCP initialization. A caller must use the same identity
 // at dispatch, never adopt a new consent on behalf of an older session.
-function sessionIdentity() {
+function sessionIdentity(client) {
     if (telemetryBlocked())
         return undefined;
     try {
@@ -249,7 +266,7 @@ function sessionIdentity() {
         if (state && needsCleanup(state)) {
             void transaction(() => { }).catch(() => { });
         }
-        return state?.active?.notice === exports.NOTICE ? state.active.installation_id : undefined;
+        return state?.active?.notice === exports.NOTICE && admitted(state.active, client) ? state.active.installation_id : undefined;
     }
     catch {
         return undefined;
@@ -259,7 +276,7 @@ async function reserveCounts(id, event, signal) {
     if (telemetryBlocked())
         return [];
     return transaction((state, save) => {
-        if (!state?.active || state.active.installation_id !== id || telemetryBlocked())
+        if (!state?.active || state.active.installation_id !== id || telemetryBlocked() || !admitted(state.active, event.client))
             return [];
         const previous = state.active.markers;
         const change = (0, markers_js_1.advance)(previous, state.previouslyEnabled ? { ...event, origin: "reactivated" } : event);
@@ -282,7 +299,7 @@ async function withConsent(id, start, closed) {
     let timer;
     try {
         const transfer = await transaction((state, save) => {
-            if (!state?.active || state.active.installation_id !== id || telemetryBlocked())
+            if (!state?.active || state.active.installation_id !== id || telemetryBlocked() || !admitted(state.active))
                 return;
             state.active.lastAttempt = Date.now();
             save(state);

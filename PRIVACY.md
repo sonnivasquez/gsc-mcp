@@ -26,6 +26,23 @@ no se envían estadísticas ni se consulta el país. El acceso a Google y la
 comprobación de actualizaciones son independientes. Si otras personas usan el
 mismo directorio, deja las estadísticas apagadas o usa uno privado.
 
+### Solo para la copia privada de siete días
+
+Dos invitaciones permiten probar dos clientes distintos. El país no condiciona
+el acceso. La copia privada muestra el inicio y el cierre en UTC antes de
+pedir permiso. Guarda la elección y las claves en `.gsc-telemetry.json.trial`,
+separadas de las del paquete público. Conserva también en privado el archivo
+`.gsc-telemetry.json.trial-key`. Tenerlo no activa las estadísticas.
+
+Esta copia usa `trial.gscmcp.dev` para los recuentos, la consulta y el borrado.
+Solo los recuentos incluyen la clave de invitación en una cabecera HTTPS.
+El primer envío aceptado vincula el cupo a una clave derivada de la instalación.
+El borrado elimina ese vínculo y deja el cupo cerrado. La limpieza diaria
+retira los cupos al finalizar el piloto. Los envíos se detienen al cumplirse
+168 horas desde el inicio común, incluso con el MCP abierto. Conserva la copia
+privada y el directorio para consultar o borrar la actividad después del cierre.
+El permiso del piloto no activa la telemetría del paquete público.
+
 ### Qué se guarda y qué se envía
 
 Al aceptar se guardan en tu directorio la versión e idioma del aviso, la fecha
@@ -35,7 +52,7 @@ clientes del directorio y permite reconocer actividad entre versiones, incluido
 el paso a 2.0. Las instalaciones observadas pueden corresponder a usuarios
 anteriores. Una persona puede tener varios directorios.
 
-Las siguientes conexiones MCP pueden enviar a `telemetry.gscmcp.dev` el ID,
+En el paquete público, las siguientes conexiones MCP pueden enviar a `telemetry.gscmcp.dev` el ID,
 la primera observación, conexiones, actividad correcta, familia de cliente,
 versión y cambios de versión por periodo. El origen figura como desconocido o
 como reactivación si antes se aceptó y después se retiró el permiso.

@@ -1,4 +1,5 @@
 import { accessURL, deletionURL, telemetryReceiver } from "./policy.js";
+import { invitation, privateBuild, trial } from "./invitation.js";
 import { maxReportBytes, report } from "./rights.js";
 import { terminalPromptAdapter, type PromptAdapter } from "../setup/flow.js";
 import { resolveSetupLocale, translateSetup, type SetupLocale } from "../setup/i18n.js";
@@ -7,6 +8,14 @@ import type { Receiver } from "./session.js";
 import {
   NOTICE, accessKeys, deleteTelemetry, disableTelemetry, requestConsent, resetTelemetry, telemetryBlocked, telemetryStatus,
 } from "./preferences.js";
+
+function scope(locale: SetupLocale): void {
+  if (!privateBuild) return console.log(translateSetup(locale, "telemetryScope"));
+  if (trial) console.log(translateSetup(locale, "telemetryTrial", {
+    start: new Date(trial.from).toISOString(), end: new Date(trial.until).toISOString(),
+  }));
+  if (!invitation()) console.log(translateSetup(locale, "telemetryTrialClosed"));
+}
 
 function preview(locale: SetupLocale): void {
   console.log(translateSetup(locale, "telemetryDetails"));
@@ -27,7 +36,7 @@ export async function offerTelemetry(prompt: PromptAdapter, locale: SetupLocale,
   let asked = false;
   await requestConsent(explicit, locale, async () => {
     asked = true;
-    console.log(translateSetup(locale, "telemetryScope"));
+    scope(locale);
     console.log(translateSetup(locale, "telemetryNotice", { notice: NOTICE }));
     for (;;) {
       const answer = await prompt.text(translateSetup(locale, "telemetryChoice"), "");
@@ -35,6 +44,7 @@ export async function offerTelemetry(prompt: PromptAdapter, locale: SetupLocale,
       preview(locale);
     }
   });
+  if (explicit && !asked && privateBuild) scope(locale);
   if (asked || explicit) await showStatus(locale);
 }
 
@@ -111,7 +121,7 @@ export async function runTelemetry(args: string[], receiver: Receiver = telemetr
   }
   try {
     if (command === "preview" || command === "status") {
-      console.log(translateSetup(locale, "telemetryScope"));
+      scope(locale);
       if (command === "preview") {
         console.log(translateSetup(locale, "telemetryNotice", { notice: NOTICE }));
         preview(locale);

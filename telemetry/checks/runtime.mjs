@@ -15,6 +15,7 @@ const bundle = await build({
   stdin: { resolveDir: process.cwd(), contents: `
     import app from "./src/worker.ts";
     import pilot, { Expiry } from "./src/pilot.ts";
+    import volunteers from "./src/volunteers.ts";
     export { Expiry };
     export default {
       async fetch(req, env, ctx) {
@@ -46,12 +47,14 @@ const bundle = await build({
           await app.scheduled({}, testEnv, ctx);
           response = new Response(null, {status:204});
         } else {
-          response = await (env.TEST_PILOT ? pilot : app).fetch(req,testEnv,ctx);
+          response = await (env.TEST_PILOT ? pilot : env.TEST_TRIAL ? volunteers : app).fetch(req,testEnv,ctx);
         }
         response.headers.set("x-test-rows",reads+","+writes);
         return response;
       },
-      scheduled: app.scheduled
+      scheduled(controller, env, ctx) {
+        return (env.TEST_TRIAL ? volunteers : app).scheduled(controller, env, ctx);
+      }
     };
   ` },
   format: "esm", bundle: true, write: false, platform: "browser", external:["cloudflare:workers"],
@@ -62,8 +65,9 @@ const bundle = await build({
 export async function runtime(overrides = {}, throttle = 1000, outboundService) {
   const bindings = { INGEST:"on", DAILY_LIMIT:"10000", KEYRING:"v1:"+secret(), PANEL_PASSWORD:secret(),
     VERSIONS:"1.3.2,1.4.0", ...overrides };
+  const instant = () => bindings.INSTANT ?? (bindings.CLOCK??day)+"T12:00:00Z";
   const options = () => ({
-    modules:true, script:bundle.outputFiles[0].text.replace(day+"T12:00:00Z",(bindings.CLOCK??day)+"T12:00:00Z"), compatibilityDate:"2026-10-01",
+    modules:true, script:bundle.outputFiles[0].text.replace(day+"T12:00:00Z",instant()), compatibilityDate:"2026-10-01",
     d1Databases:["DB"], cf:false, bindings, outboundService,
     durableObjects:{EXPIRY:{className:"Expiry",useSQLite:true}},
     ratelimits:{ LIMITER:{ namespace_id:"1401", simple:{ limit:throttle, period:60 } } },
@@ -75,6 +79,22 @@ export async function runtime(overrides = {}, throttle = 1000, outboundService) 
     const i = ddl.indexOf("CREATE TRIGGER");
     const statements = ddl.slice(0,i).replace(/^--.*$/gm,"").split(";").filter(s=>s.trim());
     await db.batch([...statements, ddl.slice(i)].map(sql => db.prepare(sql)));
+    async function syncClock() {
+      if (bindings.TEST_TRIAL && !bindings.REAL_DB_CLOCK) {
+        await db.prepare("UPDATE fixture_clock SET t=?").bind(Math.floor(Date.parse(instant())/1000)).run();
+      }
+    }
+    if (bindings.TEST_TRIAL) {
+      let sql = readFileSync(new URL("../volunteers.sql",import.meta.url),"utf8").replace(/^--.*$/gm,"");
+      if (!bindings.REAL_DB_CLOCK) {
+        await db.prepare("CREATE TABLE fixture_clock AS SELECT 0 AS t").run();
+        await syncClock();
+        sql = sql.replaceAll("unixepoch()", "(SELECT t FROM fixture_clock)");
+      }
+      const trigger = sql.indexOf("CREATE TRIGGER");
+      const schema = sql.slice(0,trigger).split(";").filter(s=>s.trim());
+      await db.batch([...schema,sql.slice(trigger)].map(statement=>db.prepare(statement)));
+    }
     const auth = "Basic "+Buffer.from("panel:"+bindings.PANEL_PASSWORD).toString("base64");
     const send = (path, body, country="PE", headers={}) => mf.dispatchFetch(url+path,{
       method:"POST", body:typeof body==="string"?body:JSON.stringify(body),
@@ -86,6 +106,7 @@ export async function runtime(overrides = {}, throttle = 1000, outboundService) 
         Object.assign(bindings,patch);
         await mf.setOptions(convertV4MiniflareOptions(options()));
         db = await mf.getD1Database('DB');
+        await syncClock();
       },
     };
   } catch(error) { await mf.dispose(); throw error; }
