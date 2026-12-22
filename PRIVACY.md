@@ -14,9 +14,11 @@
 
 ## Estadísticas opcionales · Aviso 3
 
-Sonni Vasquez usa estas estadísticas con tu consentimiento para medir adopción,
-uso recurrente y actualizaciones de GSC MCP. No vende estos datos ni los usa
-para publicidad o para vincularlos a cuentas de Google.
+Sonni Vasquez, persona natural establecida en Perú, es el responsable de
+estas estadísticas. Puedes escribirle a [privacy@gscmcp.dev](mailto:privacy@gscmcp.dev).
+Con tu consentimiento mide la adopción, el uso recurrente y las actualizaciones
+de GSC MCP. No vende estos datos ni los usa para publicidad o para vincularlos
+a cuentas de Google.
 
 El asistente interactivo ofrece una sola elección por directorio en todos los
 países. Enter rechaza sin perder funciones. Antes de aceptar no se genera un ID,
@@ -69,8 +71,8 @@ Los registros de seguridad e infraestructura tienen plazos independientes.
 
 Para información, acceso, rectificación, oposición, supresión, limitación o
 portabilidad según corresponda, escribe a [privacy@gscmcp.dev](mailto:privacy@gscmcp.dev).
-Usamos tu dirección y mensaje para atender la solicitud, por separado de
-las estadísticas. Si perdiste el directorio, puede que no podamos localizar tus
+Sonni Vasquez atiende personalmente las solicitudes y usa tu dirección y
+mensaje para ese fin, por separado de las estadísticas. Si perdiste el directorio, puede que no podamos localizar tus
 registros a partir del correo. No envíes IDs, claves, archivos de preferencias
 ni credenciales. También puedes acudir a la autoridad de protección de datos
 de tu jurisdicción.

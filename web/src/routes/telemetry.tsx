@@ -55,8 +55,9 @@ function TelemetryPage() {
       </p>
       <h2 className={heading} id="schema">What we count after consent</h2>
       <p>
-        With your consent, Sonni Vasquez uses these counts to measure adoption, repeat use and
-        upgrades, including the transition to 2.0. We do not sell these records, use them
+        Sonni Vasquez, an individual based in Peru, is the data controller for these
+        statistics. With your consent, he measures adoption, repeat use and
+        upgrades, including the transition to 2.0. He does not sell these records, use them
         for ads or match them to Google accounts. Consent creates a random installation ID
         in <code>.gsc-telemetry.json</code> under <code>GSC_DATA_DIR</code>.
         Clients sharing that directory share the ID across versions. Separate directories
@@ -113,11 +114,10 @@ function TelemetryPage() {
         local keys and leaves sharing off. It cannot erase remote records.
       </p>
       <p>
-        Contact <a className="underline" href="https://sonnivasquez.com">Sonni Vasquez</a>,
-        the maintainer, about access, correction, deletion, restriction, portability
-        or objections under applicable law. If you lost your directory, we may be
-        unable to associate a record with you by email.
+        Sonni Vasquez personally handles requests for access, correction, deletion,
+        restriction, portability or objections under applicable law.
         Write privately to <a className="underline" href="mailto:privacy@gscmcp.dev">privacy@gscmcp.dev</a>.
+        If you lost your directory, we may be unable to associate a record with you by email.
         The message and your email address are used to handle the request separately
         from usage statistics. Never include credentials, installation IDs, preference
         files or deletion keys. You can also contact your local data protection authority.

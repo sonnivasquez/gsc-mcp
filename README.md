@@ -261,7 +261,7 @@ After you agree, a new MCP connection can send a random installation ID and usag
 - `gsc telemetry enable` opens the interactive choice, including after an update. Reconnect the MCP after opting in. `gsc telemetry disable` withdraws consent offline.
 - `gsc telemetry delete` turns sharing off and requests erasure of linked records. A replay prevention marker lasts up to 90 days. Grouped totals expire separately. If pending, keep the directory and retry manually. `gsc telemetry reset` discards local keys after confirmation and keeps sharing off. Use `delete` first.
 
-Privacy requests go to [privacy@gscmcp.dev](mailto:privacy@gscmcp.dev). Never send tokens, installation IDs, preference files or deletion keys by email.
+Sonni Vasquez in Peru is responsible for these statistics. Send privacy requests to [privacy@gscmcp.dev](mailto:privacy@gscmcp.dev). Never send tokens, installation IDs, preference files or deletion keys by email.
 
 Set `GSC_TELEMETRY=0`, `GSC_TELEMETRY_DISABLED=1`, `DO_NOT_TRACK=1` or `OTEL_SDK_DISABLED=true` to block sharing in a process. CI also blocks it. Environment variables, Google login, updates and `--yes` cannot grant consent.
 

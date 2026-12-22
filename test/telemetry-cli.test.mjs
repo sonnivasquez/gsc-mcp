@@ -119,6 +119,7 @@ cliTest("setup offers one localized choice, details and Enter leave a persistent
   assert.match(output, /Ejemplo ficticio/);
   const firstChoice = output.split("1) Sí, compartir")[0];
   assert.match(firstChoice, /Aviso 3/);
+  assert.match(firstChoice, /Sonni Vasquez en Perú/);
   assert.match(firstChoice, /90 días.*30 días/);
   assert.match(firstChoice, /privacy@gscmcp\.dev/);
   assert.match(output, /No, gracias.*\[2\]/);
@@ -138,6 +139,7 @@ cliTest("setup offers one localized choice, details and Enter leave a persistent
 cliTest("preview is synthetic and status, diagnostics and repeat setup never reveal the ID or secret", ({ run, setup, file, state }) => {
   const preview = run("preview");
   assert.match(preview, /Notice 3/);
+  assert.match(preview, /Sonni Vasquez in Peru/);
   assert.match(preview, /90 days.*30 days/);
   const example = JSON.parse(preview.slice(preview.indexOf("{")));
   assert.equal(example.installation_id, "0".repeat(64));
