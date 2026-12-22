@@ -17,6 +17,12 @@ npm run demo
 
 Open `.local/demo.html` for an offline preview with fictitious data. The preview contains no client identifiers or credentials. Tests run the Worker in Miniflare with ephemeral databases, generated keys, a fixed clock and a test-only row counter. `npm run check` generates local binding types, checks TypeScript and runs [Wrangler in dry-run mode](https://developers.cloudflare.com/workers/wrangler/commands/workers/). The compatibility date matches the latest date supported by the pinned local workerd. To separately verify the migration on a fresh disposable local database, use `npx --no-install wrangler d1 migrations apply DB --local --persist-to .local/validation`.
 
+## Closed volunteer rehearsal
+
+Run `npm run rehearse:volunteers` in this directory after building the parent project. CI runs it through `npm test`. The fixture uses two disposable data directories, a third decline, generated secrets, the compiled consent and marker logic, and a local Worker with ephemeral D1. It never needs a real client profile or pilot key. It simulates seven days of eligibility, a repeated observation per day, a paused receiver, separate access reports, interrupted erasure, retry and scheduled expiry.
+
+The fixture controls its own clock and participants. The released package does not enforce those boundaries. Passing the fixture cannot enroll volunteers or authorize a rollout. Follow the [closed trial checklist](../docs/volunteer-trial.md) before making a private build available.
+
 ## Capacity rehearsal
 
 `npm run capacity` runs locally against an ephemeral D1 database. It calls the compiled MCP marker logic, simulates one UTC day and checks that deletion remains available after the daily allowance is exhausted. Linux CI runs this check. No Cloudflare credentials are required.
