@@ -166,7 +166,7 @@ function TermsPage() {
         >
           github.com/sonnivasquez
         </a>
-        . No additional support email is published on this page.
+        . For privacy requests, email <a className="underline" href="mailto:privacy@gscmcp.dev">privacy@gscmcp.dev</a>.
       </p>
     </div>
   );

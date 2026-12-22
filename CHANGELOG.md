@@ -4,6 +4,7 @@
 
 **Compact analytics, simpler URL submissions and safer updates** · 2026-12-22
 
+- Usage statistics are optional worldwide. Interactive setup asks once. Press Enter to decline. No installation ID, usage counts or country estimate before consent.
 - Request compact JSON for Search Analytics and performance overviews while retaining the standard response by default.
 - Submit Indexing API notifications without repeated content-type warnings. Google still decides whether to index a URL.
 - The updater now checks the targeted package version against your runtime before offering or installing it.
@@ -14,7 +15,7 @@
 
 ### Documentation
 
-- Usage collection is disabled in 1.4.0. Setup does not ask for consent, generate an installation ID or check your country. Run gsc telemetry preview to inspect a fictional example of the proposed counts.
+- Interactive setup offers optional usage statistics once per data directory. Enter declines. Only consent permits a random installation ID, activity counts and a country estimate. Run gsc telemetry preview for an example or gsc telemetry disable to withdraw.
 
 ## 1.3.2
 

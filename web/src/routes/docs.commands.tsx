@@ -21,7 +21,7 @@ function CommandsPage() {
       </h1>
       <p className="mt-3 leading-relaxed text-ink-soft">
         Use <code>gsc telemetry status</code> or <code>gsc telemetry preview</code> to review the choice.
-        Version 1.4.0 blocks <code>gsc telemetry enable</code>. Use <code>gsc telemetry disable</code> to withdraw.
+        Run <code>gsc telemetry enable</code> to decide locally and reconnect the MCP after opting in. Use <code>gsc telemetry disable</code> to withdraw.
         Request deletion with <code>gsc telemetry delete</code> before discarding local keys with <code>gsc telemetry reset</code>.{" "}
         <a href="/telemetry" className="underline">Usage statistics and controls</a>
       </p>

@@ -14,33 +14,35 @@
 
 ## Estadísticas opcionales
 
-La versión 1.4.0 no solicita consentimiento, no genera un identificador
-de instalación, no envía métricas ni consulta el país.
-En una versión futura, solo tras aceptar, el identificador aleatorio
-representaría un directorio de datos. Una misma persona
+El asistente interactivo ofrece una sola elección por directorio en todos los países.
+Enter rechaza sin perder funciones. Antes de aceptar no se genera un ID,
+no se envían estadísticas ni se solicita el país. Tras aceptar, la siguiente
+conexión MCP puede enviar recuentos y un ID aleatorio a `telemetry.gscmcp.dev`.
+El ID representa un directorio de datos. Una misma persona
 puede tener varios y varios clientes pueden compartir uno. Con permiso, el mismo ID permitiría reconocer el paso
 a 2.0 si se conserva el directorio. Una primera observación puede corresponder
 a una instalación anterior.
 
 El [aviso y ejemplo de datos](https://gscmcp.dev/telemetry#schema) detalla
 los recuentos previstos de actividad, cliente y versión. Solo con permiso,
-Cloudflare procesaría la IP para estimar el país en la primera observación
+Cloudflare procesa la IP para estimar el país en la primera observación
 y en la actividad semanal. Podría procesar solicitudes en otros países.
 El receptor guarda totales por país y claves derivadas hasta 90 días.
 Excluye IP, ID original, credenciales, propiedades, consultas y resultados
 de Search Console del almacenamiento. La supresión conserva una marca hasta
 90 días para impedir reenvíos. Los totales ya agrupados permanecen hasta su
-vencimiento. Antes del piloto falta revisar los registros del proveedor
-y confirmar un canal privado para derechos y reclamaciones. Nunca publiques
+vencimiento. Los registros técnicos de infraestructura y las copias de seguridad
+se gestionan por separado. Para consultas, acceso, oposición, rectificación
+o supresión escribe a [privacy@gscmcp.dev](mailto:privacy@gscmcp.dev). Nunca publiques
 identificadores o claves en una incidencia.
 
 Consulta la decisión con `gsc telemetry status` y el ejemplo ficticio con
-`gsc telemetry preview`. La activación con `gsc telemetry enable` está bloqueada en esta versión.
+`gsc telemetry preview`. Para decidir más adelante usa `gsc telemetry enable` en tu terminal y vuelve a conectar el MCP.
 Puedes retirar un permiso anterior con `gsc telemetry disable` sin conexión. La autorización
 de Google y la comprobación de actualizaciones se gestionan por separado.
 
 `gsc telemetry delete` desactiva las estadísticas y comprueba si quedan
-claves para solicitar la supresión. El servicio remoto aún no está conectado.
+claves para solicitar la supresión.
 Si aparece una solicitud pendiente, debes repetir el comando cuando el servicio
 esté disponible. `gsc telemetry reset` elimina las claves locales tras confirmar
 y deja las estadísticas apagadas. Antes de usarlo o desinstalar, solicita la
@@ -103,7 +105,7 @@ comprobación automática.
 ## Contacto
 
 Mantenedor: Sonni Vasquez — https://sonnivasquez.com — https://github.com/sonnivasquez
-No se publica otro correo de soporte en esta página.
+Privacidad y derechos: [privacy@gscmcp.dev](mailto:privacy@gscmcp.dev). No envíes claves ni credenciales.
 
 ## Auditorías e historial bajo demanda
 

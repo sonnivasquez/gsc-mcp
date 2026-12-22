@@ -20,7 +20,7 @@ function TroubleshootingPage() {
         Troubleshooting
       </h1>
       <p className="mt-3 leading-relaxed text-ink-soft">
-        Version 1.4.0 skips the usage prompt and blocks activation. Check <code>gsc telemetry status</code>.{" "}
+        Setup asks once per directory in an interactive terminal. To decide after an update, run <code>gsc telemetry enable</code> and reconnect. Check <code>gsc telemetry status</code>.{" "}
         <a href="/telemetry" className="underline">Usage statistics and controls</a>
       </p>
       <Lead>

@@ -1,3 +1,4 @@
+import { countsURL } from "./policy.js";
 import { CLI_VERSION } from "../version.js";
 import { parseCountsV1, type CountsV1 } from "./contract.js";
 import { normalizeClient } from "./markers.js";
@@ -6,7 +7,6 @@ import { reserveCounts, sessionIdentity, withConsent } from "./preferences.js";
 type Counters = ReturnType<typeof import("./metrics.js").createCounters>;
 export type Receiver = (url: string, options: RequestInit) => Promise<Response>;
 
-const endpoint = "https://telemetry.gscmcp.dev/v1/counts";
 const versions = new Set([CLI_VERSION]);
 
 async function transmit(receiver: Receiver, id: string, counts: CountsV1["counts"], closed: AbortSignal) {
@@ -15,7 +15,7 @@ async function transmit(receiver: Receiver, id: string, counts: CountsV1["counts
     const body = JSON.stringify({ schema: 1, installation_id: id, counts });
     if (!parseCountsV1(body, Date.now(), versions)) return false;
     const signal = AbortSignal.any([closed, revoked, AbortSignal.timeout(1000)]);
-    const response = await receiver(endpoint, {
+    const response = await receiver(countsURL, {
       method: "POST", headers: { "Content-Type": "application/json" }, body,
       credentials: "omit", redirect: "error", referrerPolicy: "no-referrer", signal,
     });
@@ -24,8 +24,7 @@ async function transmit(receiver: Receiver, id: string, counts: CountsV1["counts
   }, closed);
 }
 
-// Receiver injection is internal, for isolated tests. The shipped entrypoint
-// supplies none until the pilot is approved. No env, CLI or MCP override.
+// Only a session initialized after local consent can submit counts.
 export function startSession(receiver: Receiver, clientName?: string) {
   const id = sessionIdentity();
   if (!id) return;

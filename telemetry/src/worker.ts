@@ -48,7 +48,7 @@ async function read(req: Request) {
   return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes.subarray(0, length));
 }
 
-async function handle(req: Request, env: Env) {
+async function handle(req: Request, env: Env, synthetic = false) {
   const url = new URL(req.url);
   if (url.protocol !== "https:" || req.url.includes("?") || url.hash) return empty(400);
   const path = url.pathname;
@@ -80,10 +80,14 @@ async function handle(req: Request, env: Env) {
     const geo = batch.counts.some(i => i.metric === "first_seen" || i.metric === "active_week");
     // Respect the one-second UTC rollover allowed by the shared validator.
     const signalDay = batch.counts.find(i => i.metric === "active_day" || i.metric === "connected_day")?.period;
-    const used = await ingest(env, batch, geo ? country(req) : "unknown", signalDay ?? date(now), limit);
+    const used = await ingest(env, batch, geo && !synthetic ? country(req) : "unknown", signalDay ?? date(now), limit);
     if (used === undefined) return empty(429);
   }
   return empty(204);
+}
+
+export function handleSynthetic(req: Request, env: Env) {
+  return handle(req, env, true).catch(() => empty(503));
 }
 
 export default {

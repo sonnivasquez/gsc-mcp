@@ -14,6 +14,7 @@ export const url = "https://local.invalid";
 const bundle = await build({
   stdin: { resolveDir: process.cwd(), contents: `
     import app from "./src/worker.ts";
+    import pilot from "./src/pilot.ts";
     export default {
       async fetch(req, env, ctx) {
         const testEnv = { ...env };
@@ -26,7 +27,7 @@ const bundle = await build({
             return records;
           }
         };
-        const response=await app.fetch(req,testEnv,ctx);
+        const response=await (env.TEST_PILOT ? pilot : app).fetch(req,testEnv,ctx);
         response.headers.set("x-test-rows",reads+","+writes);
         return response;
       },

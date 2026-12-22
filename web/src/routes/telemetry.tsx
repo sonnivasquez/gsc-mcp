@@ -24,34 +24,33 @@ function TelemetryPage() {
   const heading = "pt-5 font-display text-xl font-semibold text-ink";
   return (
     <article className="mx-auto max-w-3xl space-y-4 px-4 py-10 leading-relaxed text-ink-soft sm:px-6 sm:py-12 [overflow-wrap:anywhere]">
-      <p className="font-mono text-xs tracking-wider text-cobalt-deep">NOTICE 1 · 22 DEC 2026</p>
+      <p className="font-mono text-xs tracking-wider text-cobalt-deep">NOTICE 2 · 22 DEC 2026</p>
       <h1 className="font-display text-[length:var(--ds-type-page)] font-semibold leading-tight tracking-tight text-ink">
         Optional usage statistics
       </h1>
       <p className="rounded-xl border border-line bg-paper p-5">
-        <strong>Usage collection is disabled worldwide in 1.4.0.</strong> Setup skips
-        the consent prompt and creates no installation ID. No usage counts leave your
-        machine and there is no country lookup.
+        <strong>Off by default worldwide.</strong> Interactive setup asks once per data
+        directory. Press Enter to decline or choose the preview before deciding.
+        All features work either way.
       </p>
       <h2 className={heading}>Your choice</h2>
       <p>
-        If collection becomes available, interactive setup would ask once per data directory.
-        Only you could opt in. Google sign-in, updates,
-        an agent and unattended setup cannot give permission. All features would
-        remain available if you decline.
+        Until you agree, the MCP creates no installation ID, sends no usage counts
+        and makes no country lookup. Signing in to Google, installing an update,
+        starting an MCP client and running unattended setup cannot grant consent.
       </p>
       <p>
         Run <code>gsc telemetry status</code> to check your choice and
         {" "}<code>gsc telemetry preview</code> for a fictional example.
-        Activation with <code>gsc telemetry enable</code> is blocked. Use
-        {" "}<code>gsc telemetry disable</code> to withdraw offline.
+        Run <code>gsc telemetry enable</code> to decide in a terminal, then reconnect
+        the MCP. Use <code>gsc telemetry disable</code> to withdraw offline.
         Set <code>GSC_TELEMETRY=0</code> in a client to block prompts and sharing for that process.
         The npm update check has a separate switch, <code>GSC_UPDATE_CHECK=0</code>.
       </p>
-      <h2 className={heading} id="schema">What would be counted</h2>
+      <h2 className={heading} id="schema">What we count after consent</h2>
       <p>
-        Sonni Vasquez would use these counts to measure adoption, repeat use and
-        upgrades, including the transition to 2.0. Consent would create a random installation ID
+        Sonni Vasquez uses these counts to measure adoption, repeat use and
+        upgrades, including the transition to 2.0. Consent creates a random installation ID
         in <code>.gsc-telemetry.json</code> under <code>GSC_DATA_DIR</code>.
         Clients sharing that directory share the ID across versions. Separate directories
         or a reset can produce multiple IDs on one device. A first observation can be
@@ -59,41 +58,43 @@ function TelemetryPage() {
       </p>
       <p>
         Schema 1 contains the ID and counters by UTC day, ISO week or month.
-        They cover first observation and origin when known, daily connection,
-        successful activity, weekly client family and version, and first success
-        within seven days for known new installations. Local period markers avoid repeats.
+        They cover first observation, daily connection, successful activity,
+        weekly client family and version. Version 1.4.0 reports the installation
+        origin as unknown, so it cannot measure activation within seven days of install.
+        Local period markers avoid repeats.
         Sites, URLs, search queries, prompts, credentials and Search Console data are excluded.
       </p>
       <pre aria-label="Fictional usage counts" className="overflow-x-auto rounded-xl bg-panel p-5 text-sm text-bright">
         <code>{JSON.stringify(example, null, 2)}</code>
       </pre>
-      <h2 className={heading}>Where the counts would go</h2>
+      <h2 className={heading}>Where the counts go</h2>
       <p>
-        Cloudflare would process requests, potentially across borders. Only after consent,
-        on first observation and weekly activity, the receiver would use Cloudflare’s
-        IP-based country estimate. A VPN can change the estimate. The receiver would keep
+        New MCP connections send these counts to <code>telemetry.gscmcp.dev</code>.
+        Cloudflare processes requests, potentially across borders. Only after consent,
+        on first observation and weekly activity, the receiver uses Cloudflare’s
+        IP-based country estimate. A VPN can change the estimate. The receiver keeps
         country totals, derived keys for deduplication and aggregate counts for up to
-        90 days. It would discard the raw ID and IP. Provider logs are separate and
-        must be reviewed before collection starts.
+        90 days. The application does not store the raw ID or IP. Infrastructure logs and
+        backup copies have separate retention periods.
       </p>
       <h2 className={heading}>Deletion and your rights</h2>
       <p>
         Before uninstalling, run <code>gsc telemetry delete</code> to stop sharing and
         check for deletion keys. After a transmission, a private key may remain locally
         for up to 90 days. Only an explicit deletion request sends it. The receiver
-        would remove linked records and retain a suppression marker for up to 90 days.
+        removes linked records and retains a suppression marker for up to 90 days.
         Group totals cannot be traced back for subtraction.
       </p>
       <p>
-        The remote service is disconnected. If deletion is pending, keep the directory
+        If deletion is pending, keep the directory
         and retry when available. Confirming <code>gsc telemetry reset</code> discards
         local keys and leaves sharing off. It cannot erase remote records.
       </p>
       <p>
         Contact <a className="underline" href="https://sonnivasquez.com">Sonni Vasquez</a>,
         the maintainer, about access, correction, deletion or objections.
-        Keep IDs and keys out of public issues. A confidential request channel must
-        be confirmed before any pilot. You can also contact your local data protection authority.
+        Write privately to <a className="underline" href="mailto:privacy@gscmcp.dev">privacy@gscmcp.dev</a>.
+        Never include credentials, installation IDs or deletion keys. You can also contact your local data protection authority.
       </p>
       <a className="inline-block text-cobalt-deep underline" href="https://github.com/sonnivasquez/gsc-mcp/commits/main/web/src/routes/telemetry.tsx">
         Notice history on GitHub

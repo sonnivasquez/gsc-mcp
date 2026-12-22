@@ -4,14 +4,13 @@ import * as fs from "node:fs";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
-import { OFFER_USAGE_SHARING } from "./policy.js";
 import { dataDir } from "../profiles.js";
 import type { SetupLocale } from "../setup/i18n.js";
 import { advance, markers, type Observation } from "./markers.js";
 
 const FILE = ".gsc-telemetry.json";
 const RETENTION = 90 * 86_400_000;
-const NOTICE = 1;
+const NOTICE = 2;
 const hex = z.string().length(64).regex(/^[a-f0-9]+$/);
 const time = z.number().int().nonnegative();
 const schema = z.strictObject({
@@ -19,7 +18,7 @@ const schema = z.strictObject({
   revision: z.number().int().positive(),
   previouslyEnabled: z.literal(true).optional(),
   active: z.strictObject({
-    notice: z.literal(NOTICE),
+    notice: z.union([z.literal(1), z.literal(NOTICE)]),
     locale: z.enum(["en", "es"]),
     acceptedAt: time,
     secret: hex,
@@ -39,7 +38,7 @@ function deriveId(secret: string): string {
 }
 
 export function telemetryBlocked(env = process.env): boolean {
-  return !OFFER_USAGE_SHARING || env.GSC_TELEMETRY === "0" || env.GSC_TELEMETRY_DISABLED === "1" || env.DO_NOT_TRACK === "1" ||
+  return env.GSC_TELEMETRY === "0" || env.GSC_TELEMETRY_DISABLED === "1" || env.DO_NOT_TRACK === "1" ||
     env.OTEL_SDK_DISABLED?.toLowerCase() === "true" ||
     (!!env.CI && !/^(0|false)$/i.test(env.CI));
 }
@@ -70,6 +69,12 @@ function read(file: string): State | undefined {
       (active.lastAttempt !== undefined && active.lastAttempt < active.acceptedAt))) throw Error("Invalid identity");
   if (parsed.data.retired.some(item => item.expiresAt > Date.now() + RETENTION ||
       item.secret === active?.secret)) throw Error("Invalid deletion key");
+  // Consent from pre-release offline trials is never a grant for live sharing.
+  if (active && active.notice !== NOTICE) {
+    const next = off(parsed.data);
+    retire(next, active);
+    return next;
+  }
   return parsed.data;
 }
 

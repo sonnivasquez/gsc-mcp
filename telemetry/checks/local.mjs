@@ -19,6 +19,21 @@ async function setup(t,...args) {
   return f;
 }
 
+test("the separate pilot requires a private harness and never reads the tester country", async t=>{
+  const key=secret();
+  const {db,send,panel}=await setup(t,{TEST_PILOT:true,PILOT_TOKEN:key});
+  const id=secret();
+  const batch=packet(id,[first,connected,active]);
+  for (const headers of [{},{"X-GSC-Pilot":secret()}]) {
+    assert.equal((await send("/v1/counts",batch,"PE",headers)).status,403);
+    assert.equal((await send("/v1/delete",{deletion_secret:secret()},"PE",headers)).status,403);
+  }
+  assert.equal((await panel()).status,403);
+  assert.equal(await sum(db,"seen"),0);
+  assert.equal((await send("/v1/counts",batch,"PE",{"X-GSC-Pilot":key})).status,204);
+  assert.deepEqual(await query(db,"SELECT DISTINCT label FROM totals WHERE series='country'"),[{label:"unknown"}]);
+});
+
 test("concurrent duplicates, two clients, one active installation, one country per metric", async t => {
   const {db,send} = await setup(t);
   const a = secret(), b = secret();
@@ -239,8 +254,6 @@ test("compiled MCP and explicit deletion CLI work with the real local Worker, in
   const {mkdtempSync,rmSync}=await import("node:fs");
   const {tmpdir}=await import("node:os");
   const {join}=await import("node:path");
-  const {default:pilot}=await import("../../fixtures/offline-pilot.cjs");
-  t.after(pilot.useOfflinePilot());
   const {requestConsent,sessionIdentity,telemetryStatus}=await import("../../dist/telemetry/preferences.js");
   const {startSession}=await import("../../dist/telemetry/session.js");
   const {runTelemetry}=await import("../../dist/telemetry/cli.js");

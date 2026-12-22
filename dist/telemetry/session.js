@@ -1,11 +1,11 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.startSession = startSession;
+const policy_js_1 = require("./policy.js");
 const version_js_1 = require("../version.js");
 const contract_js_1 = require("./contract.js");
 const markers_js_1 = require("./markers.js");
 const preferences_js_1 = require("./preferences.js");
-const endpoint = "https://telemetry.gscmcp.dev/v1/counts";
 const versions = new Set([version_js_1.CLI_VERSION]);
 async function transmit(receiver, id, counts, closed) {
     await (0, preferences_js_1.withConsent)(id, async (revoked) => {
@@ -15,7 +15,7 @@ async function transmit(receiver, id, counts, closed) {
         if (!(0, contract_js_1.parseCountsV1)(body, Date.now(), versions))
             return false;
         const signal = AbortSignal.any([closed, revoked, AbortSignal.timeout(1000)]);
-        const response = await receiver(endpoint, {
+        const response = await receiver(policy_js_1.countsURL, {
             method: "POST", headers: { "Content-Type": "application/json" }, body,
             credentials: "omit", redirect: "error", referrerPolicy: "no-referrer", signal,
         });
@@ -23,8 +23,7 @@ async function transmit(receiver, id, counts, closed) {
         return response.ok;
     }, closed);
 }
-// Receiver injection is internal, for isolated tests. The shipped entrypoint
-// supplies none until the pilot is approved. No env, CLI or MCP override.
+// Only a session initialized after local consent can submit counts.
 function startSession(receiver, clientName) {
     const id = (0, preferences_js_1.sessionIdentity)();
     if (!id)

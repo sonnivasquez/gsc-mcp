@@ -11,9 +11,13 @@ import { parseCountsV1 } from "../dist/telemetry/contract.js";
 // Fail even when application code catches a network exception.
 const driver = `
   const opts = JSON.parse(process.env.INPUT);
-  if (opts.pilot) require("./fixtures/offline-pilot.cjs").useOfflinePilot();
   const offline = () => { console.error("NETWORK_ATTEMPT"); throw Error("offline"); };
-  global.fetch = offline;
+  global.fetch = async (url, options) => {
+    if (!opts.erase || url !== "https://telemetry.gscmcp.dev/v1/delete" || options.method !== "POST") return offline();
+    const data = JSON.parse(options.body);
+    if (Object.keys(data).join() !== "deletion_secret" || options.redirect !== "error") return offline();
+    return new Response(null, {status: opts.erase});
+  };
   require("node:net").Socket.prototype.connect = offline;
   require("node:dns").lookup = offline;
   if (opts.tty) {
@@ -55,11 +59,11 @@ function cliTest(name, fn) {
     for (const k of Object.keys(env)) {
       if (/^(GSC_|OTEL_|CI$|DO_NOT_TRACK$|GOOGLE_)/.test(k)) delete env[k];
     }
-    const run = (cmd, { pilot = true, tty = false, answers = [], redirected = false, code = 0, extra = {} } = {}) => {
+    const run = (cmd, { tty = false, erase, answers = [], redirected = false, code = 0, extra = {} } = {}) => {
       const args = typeof cmd === "string" ? ["telemetry", ...cmd.split(" ")] : cmd;
       const result = spawnSync("node", ["-e", driver], {
         env: { ...env, ...homeEnvironment(home), LC_ALL: "en_US", GSC_DATA_DIR: dir, GSC_UPDATE_CHECK: "0",
-          INPUT: JSON.stringify({ args, pilot, tty, answers, redirected }), ...extra },
+          INPUT: JSON.stringify({ args, tty, erase, answers, redirected }), ...extra },
         input: "1\n", encoding: "utf8", timeout: 15000,
       });
       const output = result.stdout + result.stderr;
@@ -72,13 +76,13 @@ function cliTest(name, fn) {
   });
 }
 
-cliTest("release setup and explicit enable cannot create an ID or ask for consent", ({run,setup,file}) => {
-  const opts = { pilot:false, tty:true, answers:["1"], extra:{ GSC_TELEMETRY:"1" } };
-  assert.doesNotMatch(run(setup, opts), /Compartir estadísticas|No, gracias|telemetry enable/);
-  assert.match(run("enable", {...opts,code:1}), /blocked/);
-  assert.doesNotMatch(run("preview", opts), /Share usage statistics to improve/);
-  assert.match(run("status", opts), /sharing is off/);
-  assert.equal(existsSync(file), false);
+cliTest("the environment never consents, only an explicit interactive choice creates an ID", ({run,setup,state}) => {
+  const opts = { tty:true, extra:{ GSC_TELEMETRY:"1" } };
+  assert.match(run(setup, opts), /Compartir estadísticas/);
+  assert.equal(state().active, null);
+  assert.match(run("enable", {...opts, answers:["1"]}), /consent saved/);
+  assert.match(state().active.installation_id, /^[0-9a-f]{64}$/);
+  assert.doesNotMatch(run(setup, opts), /Compartir estadísticas/);
 });
 
 cliTest("silent, dry run, --yes, redirected and CI setup never consent, even with piped input", ({ run, setup, file }) => {
@@ -140,7 +144,7 @@ cliTest("pending delete is explicit, reset requires confirmation, malformed pref
   const fixture = state();
   fixture.active.lastAttempt = fixture.active.acceptedAt;
   writeFileSync(file, JSON.stringify(fixture));
-  assert.match(run("delete", { code: 1 }), /pending/);
+  assert.match(run("delete", { code: 1, erase: 503 }), /pending/);
   assert.equal(state().active, null);
   assert.match(run("status"), /pending/);
   assert.match(run("reset", { code: 1 }), /interactive/);
@@ -153,4 +157,15 @@ cliTest("pending delete is explicit, reset requires confirmation, malformed pref
   const output = run(setup, { tty: true });
   assert.match(output, /No se pudieron verificar/);
   assert.doesNotMatch(output, /DO_NOT_PRINT|Compartir estadísticas/);
+});
+
+cliTest("only an explicit delete submits a pending deletion key", ({run,state,file}) => {
+  run("enable", { tty:true, answers:["1"] });
+  const fixture = state();
+  fixture.active.lastAttempt = fixture.active.acceptedAt;
+  writeFileSync(file,JSON.stringify(fixture));
+  run("disable");
+  assert.equal(state().retired.length,1);
+  assert.match(run("delete",{erase:204}), /confirmed/);
+  assert.deepEqual(state().retired,[]);
 });

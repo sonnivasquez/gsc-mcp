@@ -5,6 +5,7 @@
     "github": true,
     "title": "Compact analytics, simpler URL submissions and safer updates",
     "changes": [
+      "Usage statistics are optional worldwide. Interactive setup asks once. Press Enter to decline. No installation ID, usage counts or country estimate before consent.",
       "Request compact JSON for Search Analytics and performance overviews while retaining the standard response by default.",
       "Submit Indexing API notifications without repeated content-type warnings. Google still decides whether to index a URL.",
       "The updater now checks the targeted package version against your runtime before offering or installing it."

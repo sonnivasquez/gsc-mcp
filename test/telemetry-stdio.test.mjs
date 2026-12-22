@@ -17,7 +17,6 @@ const note = obj => fs.appendFileSync(log, JSON.stringify(obj) + "\\n");
 const forbidden = () => { note({ network: true }); throw Error("unexpected network"); };
 global.fetch = require("node:http").request = require("node:https").request =
   require("node:dns").lookup = require("node:net").Socket.prototype.connect = forbidden;
-const restorePolicy = require("./fixtures/offline-pilot.cjs").useOfflinePilot();
 const prefs = require("./dist/telemetry/preferences.js");
 const tools = require("./dist/gsc/tools.js");
 tools.gscSearchAnalytics = async args => ({
@@ -53,11 +52,8 @@ const receive = async (url, { signal, ...options }) => {
     };
   }
   process.on("exit", () => note({ loaded: Object.keys(require.cache).some(k => k.includes("sdk-metrics")) }));
-  if (mode === "shipped") {
-    restorePolicy();
-    require("./dist/index.js");
-  }
-  else await require("./dist/server.js").serve({}, receive);
+  global.fetch = receive;
+  require("./dist/index.js");
 })();
 `;
 
@@ -116,11 +112,11 @@ async function waitFor(check) {
   assert.fail("missing synthetic transmission");
 }
 
-test("no SDK, DNS, HTTP or usage markers without consent or without a pilot receiver", { timeout: MCP_TEST_TIMEOUT_MS }, async () => {
-  for (const mode of ["absent", "declined", "blocked", "corrupt", "shipped"]) {
+test("no SDK, DNS, HTTP or usage markers in the packaged entrypoint without valid consent", { timeout: MCP_TEST_TIMEOUT_MS }, async () => {
+  for (const mode of ["absent", "declined", "blocked", "corrupt"]) {
     const trace = await run(mode, async ({ query, state }) => {
       await query("PRIVATE_PROPERTY");
-      if (mode === "blocked" || mode === "shipped") assert.equal(state().active.markers, undefined);
+      if (mode === "blocked") assert.equal(state().active.markers, undefined);
     });
     assert.deepEqual(trace, [{ loaded: false }], mode);
   }

@@ -81,11 +81,13 @@ async function checkTelemetry(base, entry, runtime, env) {
   // Exercise the installed telemetry code, including lazy SDK dependencies,
   // with synthetic counts only. No receiver, account or user data is involved.
   const dataDir = path.join(base, 'telemetry-smoke');
-  const offline = { ...env, GSC_DATA_DIR:dataDir, GSC_UPDATE_CHECK:'0', GSC_TELEMETRY:'1', CI:'0', LC_ALL:'en_US' };
+  const offline = { ...env, GSC_DATA_DIR:dataDir, GSC_UPDATE_CHECK:'0', GSC_TELEMETRY:'1', GSC_TELEMETRY_DISABLED:'0', CI:'0', DO_NOT_TRACK:'0', OTEL_SDK_DISABLED:'false', LC_ALL:'en_US' };
   const telemetry = command => run(runtime, [entry, 'telemetry', command], base, offline);
   const status = await telemetry('status');
   assert.match(status, /sharing is off/);
-  assert.match(status, /blocked/);
+  assert.doesNotMatch(status, /blocked/);
+  assert.match(await run(runtime, [entry, 'telemetry', 'status'], base,
+    { ...offline, GSC_TELEMETRY:'0' }), /blocked/);
   const preview = await telemetry('preview');
   const example = JSON.parse(preview.slice(preview.indexOf('{')));
   assert.equal(example.installation_id, '0'.repeat(64));

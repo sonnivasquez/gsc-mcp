@@ -39,15 +39,14 @@ async function offerTelemetry(prompt, locale, explicit = false) {
 }
 async function showStatus(locale) {
     const status = await (0, preferences_js_1.telemetryStatus)();
-    console.log((0, i18n_js_1.translateSetup)(locale, policy_js_1.OFFER_USAGE_SHARING && status.consent ? "telemetryOn" : "telemetryOff"));
+    console.log((0, i18n_js_1.translateSetup)(locale, status.consent ? "telemetryOn" : "telemetryOff"));
     if (status.blocked)
         console.log((0, i18n_js_1.translateSetup)(locale, "telemetryBlocked"));
     if (status.pending)
         console.log((0, i18n_js_1.translateSetup)(locale, "telemetryPending"));
 }
-// As with counts, only offline integration tests currently supply a receiver.
 // Deletion has its own route and never carries a batch or public ID.
-async function runTelemetry(args, receiver) {
+async function runTelemetry(args, receiver = policy_js_1.telemetryReceiver) {
     const locale = (0, i18n_js_1.resolveSetupLocale)();
     const usage = "gsc telemetry status|preview|enable|disable|reset|delete";
     const [command] = args;
@@ -59,8 +58,7 @@ async function runTelemetry(args, receiver) {
         if (command === "preview" || command === "status") {
             console.log((0, i18n_js_1.translateSetup)(locale, "telemetryScope"));
             if (command === "preview") {
-                if (policy_js_1.OFFER_USAGE_SHARING)
-                    console.log((0, i18n_js_1.translateSetup)(locale, "telemetryNotice"));
+                console.log((0, i18n_js_1.translateSetup)(locale, "telemetryNotice"));
                 preview(locale);
             }
             else
@@ -73,15 +71,15 @@ async function runTelemetry(args, receiver) {
             return 0;
         }
         if (command === "delete") {
-            const result = await (0, preferences_js_1.deleteTelemetry)(receiver && (async ({ deletion_secret }) => {
-                const response = await receiver("https://telemetry.gscmcp.dev/v1/delete", {
+            const result = await (0, preferences_js_1.deleteTelemetry)(async ({ deletion_secret }) => {
+                const response = await receiver(policy_js_1.deletionURL, {
                     method: "POST", headers: { "Content-Type": "application/json" },
                     credentials: "omit", redirect: "error", referrerPolicy: "no-referrer",
                     signal: AbortSignal.timeout(1000), body: JSON.stringify({ deletion_secret }),
                 });
                 void response.body?.cancel().catch(() => { });
                 return response.status === 204;
-            }));
+            });
             console.log((0, i18n_js_1.translateSetup)(locale, "telemetryOff"));
             console.log((0, i18n_js_1.translateSetup)(locale, result === "none" ? "telemetryNone" :
                 result === "pending" ? "telemetryPending" : "telemetryDeleted"));

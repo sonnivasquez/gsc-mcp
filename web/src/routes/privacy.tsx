@@ -22,7 +22,7 @@ function PrivacyPage() {
       <p className="mt-3 leading-relaxed text-ink-soft">
         Google requests run locally. Tool responses reach your MCP client and its AI provider.
         {" "}<a className="underline" href="/telemetry">Optional usage statistics</a> are off by default.
-        Version 1.4.0 skips the consent prompt, sends no counts and makes no country lookup.
+        Only your explicit agreement allows a random ID, counts and an approximate country. Google data stays out of telemetry.
       </p>
 
       <h2 className="mt-10 font-display text-[length:var(--ds-type-heading)] font-semibold tracking-[-0.01em] text-ink">
@@ -87,7 +87,7 @@ function PrivacyPage() {
             <tr>
               <td className="px-4 py-3">Optional usage preference</td>
               <td className="px-4 py-3">.gsc-telemetry.json in your data directory</td>
-              <td className="px-4 py-3">Local clients sharing that directory. No counts are sent in this build.</td>
+              <td className="px-4 py-3">Local clients sharing that directory. Only consented usage counts and the installation ID go to the Cloudflare receiver.</td>
             </tr>
           </tbody>
         </table>
@@ -233,7 +233,7 @@ function PrivacyPage() {
         >
           github.com/sonnivasquez
         </a>
-        . No additional support email is published on this page.
+        . For privacy requests, email <a className="underline" href="mailto:privacy@gscmcp.dev">privacy@gscmcp.dev</a>.
       </p>
     </div>
   );

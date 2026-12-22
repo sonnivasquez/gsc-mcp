@@ -48,12 +48,11 @@ const fs = __importStar(require("node:fs"));
 const node_path_1 = require("node:path");
 const promises_1 = require("node:timers/promises");
 const zod_1 = require("zod");
-const policy_js_1 = require("./policy.js");
 const profiles_js_1 = require("../profiles.js");
 const markers_js_1 = require("./markers.js");
 const FILE = ".gsc-telemetry.json";
 const RETENTION = 90 * 86_400_000;
-const NOTICE = 1;
+const NOTICE = 2;
 const hex = zod_1.z.string().length(64).regex(/^[a-f0-9]+$/);
 const time = zod_1.z.number().int().nonnegative();
 const schema = zod_1.z.strictObject({
@@ -61,7 +60,7 @@ const schema = zod_1.z.strictObject({
     revision: zod_1.z.number().int().positive(),
     previouslyEnabled: zod_1.z.literal(true).optional(),
     active: zod_1.z.strictObject({
-        notice: zod_1.z.literal(NOTICE),
+        notice: zod_1.z.union([zod_1.z.literal(1), zod_1.z.literal(NOTICE)]),
         locale: zod_1.z.enum(["en", "es"]),
         acceptedAt: time,
         secret: hex,
@@ -76,7 +75,7 @@ function deriveId(secret) {
         .update(Buffer.from(secret, "hex")).digest("hex");
 }
 function telemetryBlocked(env = process.env) {
-    return !policy_js_1.OFFER_USAGE_SHARING || env.GSC_TELEMETRY === "0" || env.GSC_TELEMETRY_DISABLED === "1" || env.DO_NOT_TRACK === "1" ||
+    return env.GSC_TELEMETRY === "0" || env.GSC_TELEMETRY_DISABLED === "1" || env.DO_NOT_TRACK === "1" ||
         env.OTEL_SDK_DISABLED?.toLowerCase() === "true" ||
         (!!env.CI && !/^(0|false)$/i.test(env.CI));
 }
@@ -113,6 +112,12 @@ function read(file) {
     if (parsed.data.retired.some(item => item.expiresAt > Date.now() + RETENTION ||
         item.secret === active?.secret))
         throw Error("Invalid deletion key");
+    // Consent from pre-release offline trials is never a grant for live sharing.
+    if (active && active.notice !== NOTICE) {
+        const next = off(parsed.data);
+        retire(next, active);
+        return next;
+    }
     return parsed.data;
 }
 // Lock only for the local read/modify/rename. Never wait for input or a

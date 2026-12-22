@@ -1,6 +1,6 @@
-# GSC MCP telemetry · local validation only
+# GSC MCP telemetry · opt-in client and synthetic pilot
 
-The Worker has its own package, D1 migration and [Wrangler configuration](wrangler.jsonc). It shares the [v1 validator](../src/telemetry/contract.ts) with the MCP. The site and the npm package receive no D1 credentials. The shipped CLI supplies no network receiver. The default Worker has no route, preview or usable database ID, and both the ingestion switch and daily allowance are off.
+The Worker has its own package, D1 migration and [Wrangler configuration](wrangler.jsonc). It shares the [v1 validator](../src/telemetry/contract.ts) with the MCP. The site and the npm package receive no D1 credentials. Only explicit local consent permits counts from a new MCP session. The production client uses fixed HTTPS endpoints and has no pilot credential. The default Worker has no route, preview or usable database ID, and both the ingestion switch and daily allowance are off.
 
 ## Reproduce locally
 
@@ -15,6 +15,14 @@ npm run demo
 ```
 
 Open `.local/demo.html` for an offline preview with fictitious data. The preview contains no client identifiers or credentials. Tests run the Worker in Miniflare with ephemeral databases, generated keys, a fixed clock and a test-only row counter. `npm run check` generates local binding types, checks TypeScript and runs [Wrangler in dry-run mode](https://developers.cloudflare.com/workers/wrangler/commands/workers/). The compatibility date matches the latest date supported by the pinned local workerd. To separately verify the migration on a fresh disposable local database, use `npx --no-install wrangler d1 migrations apply DB --local --persist-to .local/validation`.
+
+## Remote synthetic pilot
+
+The separate `wrangler.pilot.jsonc` binds the pilot database in the EU. Its entrypoint rejects all dashboard requests and requires an independent pilot secret on both POST routes. The test harness supplies it through stdin. The public MCP never receives that secret. Only synthetic packets are accepted for tests, with the country forced to unknown. Normal MCP requests cannot populate this database. The daily limit of 1,000 increments counts repeats and does not cap platform charges.
+
+Use `node checks/pilot.mjs` from this directory after building the parent project. Provide the trial secret on stdin via a secure pipe. Never put it in command arguments. Review aggregate D1 counts, suppression and responses after each run. If erasure is pending, preserve the disposable test directory until the synthetic records have been removed. The pilot purges expired data during authenticated tests. It has no independent scheduled cleanup. The normal Worker has a daily maintenance handler, which must be scheduled and verified before live traffic.
+
+Keep the dashboard closed until an operator-only Access policy is verified. Before accepting real data provision a separate database and keys, protect the private dashboard, test retention and alerts, review the privacy controls and obtain approval. Never point production at the pilot database or count test traffic in adoption metrics.
 
 ## Boundaries
 
@@ -36,6 +44,6 @@ npm is independent. An operator can load reviewed seven-day npm snapshots into `
 
 `INGEST=on` and a positive `DAILY_LIMIT` are both required for counts. The allowance measures submitted increments, including repeats, and is enforced transactionally. The panel changes warning colors at 50% and 80%. The per-route burst limiter runs before D1. This is not a billing cap. Monitor [D1 rows read and written](https://developers.cloudflare.com/d1/platform/pricing/), storage, Worker CPU, request volume, rejected traffic, errors, and the rest of the account separately. Stop counts with `INGEST=off` and keep deletion operational. Validate alert delivery and test the approved budget before a pilot.
 
-Daily cleanup removes expired marks, suppressions and operational data. Keep product aggregates for at most 90 UTC days in this pilot pending an irreversibility review. Public npm snapshots expire after 13 months. Restore only to a quarantined copy with access and ingestion disabled. Reapply subsequent deletion requests from the authoritative ledger and run the purge before serving. If that ledger is incomplete, discard the restored analytics using [the recovery script](recovery/discard.sql) **only on that isolated copy**. Never resume with recovered marks of uncertain deletion status.
+Schedule daily cleanup before opening the service to remove expired marks, suppressions and operational data. Keep product aggregates for at most 90 UTC days in this pilot pending an irreversibility review. Public npm snapshots expire after 13 months. Restore only to a quarantined copy with access and ingestion disabled. Reapply subsequent deletion requests from the authoritative ledger and run the purge before serving. If that ledger is incomplete, discard the restored analytics using [the recovery script](recovery/discard.sql) **only on that isolated copy**. Never resume with recovered marks of uncertain deletion status.
 
-Before creating remote resources, decide jurisdiction, separate production and staging, review privacy notices, key custody, access controls and budget. Automatic Worker logs and traces are intentionally disabled for these routes. Inspect the actual zone, edge and WAF logs, D1 diagnostics, Logpush, backups and recovery windows separately. Local execution cannot establish provider retention or production cost.
+Before provisioning production, decide jurisdiction, separate production and staging, review privacy notices, key custody, access controls and budget. Automatic Worker logs and traces are intentionally disabled for these routes. Inspect the actual zone, edge and WAF logs, D1 diagnostics, Logpush, backups and recovery windows separately. Local execution cannot establish provider retention or production cost.
