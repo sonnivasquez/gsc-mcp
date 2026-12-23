@@ -21,7 +21,17 @@ Open `.local/demo.html` for an offline preview with fictitious data. The preview
 
 Run `npm run rehearse:volunteers` in this directory after building the parent project. CI runs it through `npm test`. The rehearsal creates temporary private builds and exercises consent, client eligibility, real OpenTelemetry counters and the separate volunteer Worker with ephemeral D1. It checks simultaneous claims, withdrawal, access, deletion and the exact seven-day boundary with simulated clocks. A separate race test runs the unmodified database trigger with the system clock.
 
-The [volunteer configuration](wrangler.volunteers.jsonc) starts without a route, usable database or intake. Its separate database requires the base migration and [trial admission schema](volunteers.sql). Never apply the latter to the synthetic or public database. The private build and receiver enforce the same window. The public package remains independent. Follow the [closed trial checklist](../docs/volunteer-trial.md) before distribution.
+The [volunteer configuration](wrangler.volunteers.jsonc) starts without a route, usable database or intake. Its separate database requires the base migration and [trial admission schema](volunteers.sql). Keep the trial schema out of the original pilot and production databases. The private build and receiver enforce the same window. The public package remains independent. The [closed trial checklist](../docs/volunteer-trial.md) is retained for reference. Version 1.4.0 uses only synthetic fixtures.
+
+## Isolated Cloudflare rehearsal
+
+The [rehearsal Worker](wrangler.rehearsal.jsonc) at `trial.gscmcp.dev` has an independent EU database, keyring, rate limiter and Access application. Its only operator uses the owner policy for `/dashboard`. The dashboard labels all observations as synthetic. The Worker never reads a country for this rehearsal. Ordinary clients and previously issued pilot keys cannot access any data route.
+
+1. Check the account, dedicated database and Access application. Apply the base and trial schemas once to an empty database. Set all required secrets via protected input. Keep the manifest, test keys and owner information out of Git, frontend assets, URLs and logs.
+2. Deploy closed first. Expect an Access redirect for the dashboard and 403 for unauthenticated POSTs. Only the test harness adds `X-GSC-Rehearsal` on data routes. Counts also require `X-GSC-Invitation`. Use distinct generated keys and a time-limited synthetic manifest. An earlier simulated start allows testing a live cutoff without reducing the 168-hour window.
+3. During the approved window override ingestion and quota for that deployment only. Exercise two consenting disposable directories, including a decline, duplicate, attempted third identity, withdrawal, access isolation, deletion and replay. Check aggregated D1 counts without reading identifiers. Rejected requests must not consume the daily allowance.
+4. At the deadline, confirm rejection with intake still enabled. Verify access and erasure independently. The authenticated, empty `POST /_purge` runs the scheduled retention routine against this rehearsal database only. Check that an expired fixture disappears and current suppressions remain.
+5. Redeploy the checked-in settings with ingestion off and zero allowance. Verify the effective bindings, scheduled trigger, paused response, anonymous denial and zero linked activity. Retire temporary credentials and do not copy any rehearsal records into production.
 
 ## Capacity rehearsal
 

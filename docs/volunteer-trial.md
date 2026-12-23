@@ -1,5 +1,7 @@
 # Closed telemetry trial
 
+> The 1.4.0 release uses [synthetic validation](release-checklist.md#140-rehearsal) only. This reference describes a possible future trial. There is no live enrollment. The rehearsal hostname and database are reserved for synthetic traffic. Provision a separate environment and review the private client destination before any future distribution.
+
 The private client and volunteer Worker enforce two invitations for a shared 168-hour window. This checklist covers a proposed trial. The public npm package keeps its global opt-in with no invitation or country requirement. The live synthetic receiver rejects ordinary MCP requests. Keep all three environments separate.
 
 ## Decide whether to proceed

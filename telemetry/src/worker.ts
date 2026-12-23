@@ -60,10 +60,11 @@ async function read(req: Request) {
   return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes.subarray(0, length));
 }
 
-type Mode = { kind:"synthetic"; access:PanelAccess } | { kind:"volunteers"; access:VolunteerEnv };
+type Mode = { kind:"synthetic"; access:PanelAccess } | { kind:"volunteers" | "rehearsal"; access:VolunteerEnv };
 async function handle(req: Request, env: Env | VolunteerEnv, mode?: Mode) {
   const pilot = mode?.kind === "synthetic" ? mode.access : undefined;
-  const volunteers = mode?.kind === "volunteers";
+  const volunteers = mode?.kind === "volunteers" || mode?.kind === "rehearsal";
+  const synthetic = !!pilot || mode?.kind === "rehearsal";
   const url = new URL(req.url);
   if (url.protocol !== "https:" || req.url.includes("?") || url.hash) return empty(400);
   const path = url.pathname;
@@ -87,7 +88,7 @@ async function handle(req: Request, env: Env | VolunteerEnv, mode?: Mode) {
     });
     const trial = volunteers && parseTrial(mode.access.TRIAL_MANIFEST);
     const enabled = env.INGEST === "on" && (!volunteers || (trial && openAt(trial, now) && trial.seats.some(s => !s.revoked)));
-    return new Response(await dashboard(env.DB, now, enabled ? limit : 0, !!pilot), {
+    return new Response(await dashboard(env.DB, now, enabled ? limit : 0, synthetic), {
       headers: { ...headers, "Content-Type": "text/html; charset=utf-8" },
     });
   }
@@ -119,7 +120,7 @@ async function handle(req: Request, env: Env | VolunteerEnv, mode?: Mode) {
     const geo = batch.counts.some(i => i.metric === "first_seen" || i.metric === "active_week");
     // Respect the one-second UTC rollover allowed by the shared validator.
     const signalDay = batch.counts.find(i => i.metric === "active_day" || i.metric === "connected_day")?.period;
-    const used = await ingest(env, batch, geo && !pilot ? country(req) : "unknown", signalDay ?? date(now), limit, seat);
+    const used = await ingest(env, batch, geo && !synthetic ? country(req) : "unknown", signalDay ?? date(now), limit, seat);
     if (used === undefined) return failure(429, pilot, "quota");
   }
   return empty(204);
@@ -135,7 +136,11 @@ export function handleSynthetic(req: Request, env: Env & PanelAccess) {
 }
 
 export function handleVolunteers(req: Request, env: VolunteerEnv) {
-  return handle(req, env, { kind:"volunteers", access:env }).catch(error =>
+  return handleTrial(req, env, "volunteers");
+}
+
+export function handleTrial(req: Request, env: VolunteerEnv, kind: "volunteers" | "rehearsal") {
+  return handle(req, env, { kind, access:env }).catch(error =>
     empty(error instanceof Error && error.message.includes("trial_denied") ? 403 : 503));
 }
 

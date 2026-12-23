@@ -16,6 +16,7 @@ const bundle = await build({
     import app from "./src/worker.ts";
     import pilot, { Expiry } from "./src/pilot.ts";
     import volunteers from "./src/volunteers.ts";
+    import rehearsal from "./src/rehearsal.ts";
     export { Expiry };
     export default {
       async fetch(req, env, ctx) {
@@ -47,7 +48,8 @@ const bundle = await build({
           await app.scheduled({}, testEnv, ctx);
           response = new Response(null, {status:204});
         } else {
-          response = await (env.TEST_PILOT ? pilot : env.TEST_TRIAL ? volunteers : app).fetch(req,testEnv,ctx);
+          const handler = env.TEST_REHEARSAL ? rehearsal : env.TEST_PILOT ? pilot : env.TEST_TRIAL ? volunteers : app;
+          response = await handler.fetch(req,testEnv,ctx);
         }
         response.headers.set("x-test-rows",reads+","+writes);
         return response;

@@ -3,6 +3,7 @@
 .wrangler/
 worker-configuration.d.ts
 volunteers-configuration.d.ts
+rehearsal-configuration.d.ts
 *.sqlite*
 *.log
 .local/

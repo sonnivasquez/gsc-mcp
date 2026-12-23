@@ -327,3 +327,30 @@ test("erasure mid-trial closes the slot without retaining its link or blocking t
   assert.equal(await db.prepare("SELECT COUNT(*) n FROM seen").first("n"),1);
   assert.equal(await db.prepare("SELECT SUM(used) n FROM budget").first("n"),2);
 });
+
+test("remote rehearsal needs both credentials for counts and stores no tester country", async t => {
+  const { manifest, keys }=fixture(t);
+  const token=secret();
+  const auth={ "X-GSC-Rehearsal":token };
+  const { db, mf, send, change, panel }=await worker(t,manifest,start,{ TEST_REHEARSAL:true, REHEARSAL_KEY:token });
+  const post=(headers)=>send("/v1/counts",{
+    schema:1,installation_id:secret(),counts:[{metric:"first_seen",period:"2026-W51",origin:"unknown"}],
+  },"PE",headers);
+  const purge=headers=>mf.dispatchFetch("https://trial.gscmcp.dev/_purge",{method:"POST",headers});
+  for (const headers of [{},{"X-GSC-Rehearsal":secret()}]) {
+    assert.equal((await post({...headers,...header(keys[0])})).status,403);
+    assert.equal((await send("/v1/access",{access_secret:secret()},"PE",headers)).status,403);
+    assert.equal((await send("/v1/delete",{deletion_secret:secret()},"PE",headers)).status,403);
+    assert.equal((await purge(headers)).status,403);
+  }
+  assert.equal((await panel()).status,403);
+  assert.equal((await post(auth)).status,403);
+  assert.equal((await post({...auth,...header(keys[0])})).status,204);
+  assert.deepEqual((await db.prepare("SELECT label FROM totals WHERE series='country'").all()).results,[{label:"unknown"}]);
+  await change({INGEST:"off",INSTANT:iso(end+90*DAY)});
+  assert.equal((await purge(auth)).status,204);
+  assert.equal(await db.prepare("SELECT COUNT(*) n FROM seen").first("n"),0);
+  assert.equal(await db.prepare("SELECT COUNT(*) n FROM trial_seats").first("n"),0);
+  await change({REHEARSAL_KEY:""});
+  assert.equal((await purge(auth)).status,403);
+});

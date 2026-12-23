@@ -1,0 +1,63 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "gsc-telemetry-rehearsal",
+  "main": "src/rehearsal.ts",
+  "compatibility_date": "2026-10-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "send_metrics": false,
+  "observability": {
+    "enabled": false,
+    "logs": {
+      "enabled": false
+    },
+    "traces": {
+      "enabled": false
+    }
+  },
+  "vars": {
+    "INGEST": "off",
+    "DAILY_LIMIT": "0",
+    "VERSIONS": "1.4.0"
+  },
+  "secrets": {
+    "required": [
+      "KEYRING",
+      "TRIAL_MANIFEST",
+      "ACCESS_EMAIL",
+      "ACCESS_ISSUER",
+      "ACCESS_AUD",
+      "REHEARSAL_KEY"
+    ]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "gsc-telemetry-volunteers-synthetic",
+      "database_id": "65218218-a9f0-4f92-9e1b-0ee011ab0484",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "ratelimits": [
+    {
+      "name": "LIMITER",
+      "namespace_id": "1404",
+      "simple": {
+        "limit": 120,
+        "period": 60
+      }
+    }
+  ],
+  "triggers": {
+    "crons": [
+      "5 0 * * *"
+    ]
+  },
+  "account_id": "c251cb6323883d1617acb7e823f138c1",
+  "routes": [
+    {
+      "pattern": "trial.gscmcp.dev",
+      "custom_domain": true
+    }
+  ]
+}
