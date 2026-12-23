@@ -61,7 +61,7 @@ export function snapshot(events, file, prior) {
   return {digest:hash,...verify(file,hash).status};
 }
 
-async function synthetic(file) {
+export async function synthetic(file) {
   const {runtime} = await import("./runtime.mjs");
   const {panel,audit,mf} = await runtime();
   try {

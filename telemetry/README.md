@@ -133,7 +133,24 @@ node checks/archive.mjs --synthetic .local/panel-sample.json
 node checks/archive.mjs --verify .local/panel-sample.json "$INDEPENDENT_SHA256"
 ```
 
-Keep copies and digests under separate control. The script has no upload destination. A checksum held beside its file cannot establish independent custody. A real archive still requires an approved destination, restricted access, a retention schedule and tested retrieval. Never send erasure markers or request contents to this archive.
+Keep copies and digests under separate control. The local exporter has no upload destination. Never send erasure markers or request contents to this archive.
+
+### Independent R2 rehearsal
+
+Run the [R2 check](checks/archive-r2.mjs) manually from `telemetry/`. It uses the account in the closed configuration and a private, EU-jurisdiction [R2 Standard](https://developers.cloudflare.com/r2/pricing/) bucket. The Worker has no R2 binding. Restoring any D1 leaves the object and its local checksum outside that restore. The same account can still administer both services and change the rules.
+
+```sh
+# Read the bucket policy without reading or creating objects.
+node checks/archive-r2.mjs --check
+# After checking quota and authorization, create ONE synthetic view and read it back.
+node checks/archive-r2.mjs --remote-synthetic
+# Use the returned UUID to repeat retrieval without writing another object.
+node checks/archive-r2.mjs --verify "$UUID"
+```
+
+The preflight checks the storage class, disabled r2.dev access, absence of custom domains and the exact rules using the pinned Wrangler version. A change in the CLI format can fail this check. Review the rules before retrying. The upload accepts no input file. It generates a fresh paired view in a local emulator and saves its SHA-256 digest in `.local/r2-<UUID>.sha256` with mode 0600 before writing `gsc-mcp-audit-vault/synthetic/<UUID>.json`. On interruption, identify the new receipt and use read-only verification first. Each successful retrieval checks the digest, schema and pairing. Temporary copies are removed.
+
+Only the `synthetic/` prefix has a [one-day lock](https://developers.cloudflare.com/r2/buckets/bucket-locks/) against deletion and overwrite and a [seven-day expiry](https://developers.cloudflare.com/r2/buckets/object-lifecycles/). Removal is asynchronous. These are rehearsal settings. Verify removal through the object inventory and retain the receipt independently until the review is complete. A real archive requires approved retention, independent access controls, a protected copy of the digests, tested retrieval and monitoring for missing exports. The 15-minute maintenance check reads only D1 and never exports panel data.
 
 Before any production use, verify the private mapping of the owner role, session correlation, independent archive access, retention and integrity, and an alert for failed writes or unpaired events. A local D1 table alone cannot demonstrate immutable storage, provider session history, direct database changes or mailbox access. Keep audit storage and its lifecycle separate from the 90-day product tables and never include participant data in operational evidence.
 
