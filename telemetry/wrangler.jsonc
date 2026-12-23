@@ -12,13 +12,19 @@
     "DAILY_LIMIT": "0",
     "VERSIONS": "1.3.2,1.4.0"
   },
-  "secrets": { "required": ["KEYRING", "PANEL_PASSWORD"] },
+  "secrets": { "required": ["KEYRING", "ACCESS_EMAIL", "ACCESS_ISSUER", "ACCESS_AUD"] },
   "d1_databases": [{
     "binding": "DB",
     "database_name": "gsc-telemetry-local",
     "database_id": "00000000-0000-0000-0000-000000000000",
     "remote": false,
     "migrations_dir": "migrations"
+  }, {
+    "binding": "PANEL_AUDIT",
+    "database_name": "gsc-panel-audit-local",
+    "database_id": "00000000-0000-0000-0000-000000000001",
+    "remote": false,
+    "migrations_dir": "panel-migrations"
   }],
   "ratelimits": [{
     "name": "LIMITER", "namespace_id": "1401",

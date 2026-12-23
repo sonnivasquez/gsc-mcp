@@ -24,7 +24,11 @@ function TelemetryPage() {
   const heading = "pt-5 font-display text-xl font-semibold text-ink";
   return (
     <article className="mx-auto max-w-3xl space-y-4 px-4 py-10 leading-relaxed text-ink-soft sm:px-6 sm:py-12 [overflow-wrap:anywhere]">
-      <p className="font-mono text-xs tracking-wider text-cobalt-deep">NOTICE 4 · 22 DEC 2026</p>
+      <nav aria-label="Notice language" className="flex gap-4 text-sm font-semibold text-cobalt-deep underline">
+        <a href="#en" lang="en">English</a>
+        <a href="#es" lang="es">Español</a>
+      </nav>
+      <p id="en" className="scroll-mt-24 font-mono text-xs tracking-wider text-cobalt-deep">NOTICE 5 · 22 DEC 2026</p>
       <h1 className="font-display text-[length:var(--ds-type-page)] font-semibold leading-tight tracking-tight text-ink">
         Optional usage statistics
       </h1>
@@ -41,7 +45,7 @@ function TelemetryPage() {
       </p>
       <p>
         If other people use your data directory, leave sharing off or use a private
-        directory. All clients using it share one choice. Earlier trial permissions
+        directory. All clients using it share one choice. Earlier permissions
         do not carry over to this notice.
       </p>
       <p>
@@ -49,9 +53,19 @@ function TelemetryPage() {
         language and time of any current acceptance. These details stay on your device.
         Use <code>gsc telemetry preview</code> for a fictional example.
         Run <code>gsc telemetry enable</code> to decide in a terminal, then reconnect
-        the MCP. Use <code>gsc telemetry disable</code> to withdraw offline.
+        the MCP. Use <code>gsc telemetry pause</code> (also <code>disable</code>) to stop
+        sharing offline without erasure. Sharing again requires a new choice and creates a fresh ID.
+        Use <code>gsc telemetry withdraw</code> to stop sharing and send private deletion keys
+        to the receiver to erase linked activity.
         Set <code>GSC_TELEMETRY=0</code> in a client to block prompts and sharing for that process.
         The npm update check has a separate switch, <code>GSC_UPDATE_CHECK=0</code>.
+      </p>
+      <p>
+        <code>gsc telemetry receipt</code> exports your latest acceptance as local JSON.
+        It shows scope, notice version, language and the times sharing was accepted and ended.
+        It contains no ID or keys. It remains available while active and for up to 90 days
+        after sharing stops. A new acceptance replaces it. Reset removes it. Expired local
+        items are cleaned up on next use. This editable record cannot confirm remote deletion.
       </p>
       <h2 className={heading} id="schema">What we count after consent</h2>
       <p>
@@ -101,10 +115,11 @@ function TelemetryPage() {
       </p>
       <h2 className={heading}>Access, deletion and your rights</h2>
       <p>
-        From notice 4, run <code>gsc telemetry access</code> in a private terminal.
+        Run <code>gsc telemetry access</code> in a private terminal.
         Type <code>access</code> to send a separate read key for each available identity.
-        Enter cancels. You can still check after withdrawing without restarting sharing,
-        for up to 90 days from the last attempted send. Earlier trial keys support deletion only.
+        Enter cancels. You can check after a pause or while deletion is pending for up to
+        90 days from the last attempted send. Read keys work from notice 4 onward.
+        Older keys support deletion only.
       </p>
       <p>
         Each report shows unexpired activity for one key by UTC day, metric and period,
@@ -114,16 +129,17 @@ function TelemetryPage() {
       </p>
       <p>
         Before uninstalling, run <code>gsc telemetry delete</code> to stop sharing and
-        request removal of linked activity. Withdrawing offline stops future sharing.
-        It leaves any deletion key usable for up to 90 days from the last transmission
-        attempt. Only an explicit deletion request sends that key. The receiver
+        request removal of linked activity. This is the same action as <code>gsc telemetry withdraw</code>.
+        Only these commands send deletion keys to <code>telemetry.gscmcp.dev</code>.
+        Confirmed keys are discarded. The receiver
         removes linked activity and keeps a marker for up to 90 days to prevent
         replay. Grouped totals remain until expiry.
       </p>
       <p>
         If deletion is pending, keep the directory
-        and retry when available. Confirming <code>gsc telemetry reset</code> discards
-        local keys and leaves sharing off. It cannot erase remote records.
+        and retry <code>gsc telemetry withdraw</code> manually before the keys expire.
+        Environment blocks also prevent rights requests. Confirming <code>gsc telemetry reset</code>
+        {" "}discards local keys and the receipt, and leaves sharing off. It cannot erase remote records.
       </p>
       <p>
         Sonni Vasquez personally handles requests for access, correction, deletion,
@@ -131,7 +147,7 @@ function TelemetryPage() {
         Write privately to <a className="underline" href="mailto:privacy@gscmcp.dev">privacy@gscmcp.dev</a>.
         If you lost your directory, we may be unable to associate a record with you by email.
         The message and your email address are used to handle the request separately
-        from usage statistics. Cloudflare forwards email to the controller’s Gmail inbox.
+        from usage statistics. Cloudflare forwards email to the controller’s personal Gmail inbox and handles outgoing replies.
         Both providers may process it abroad. He manually reviews and deletes correspondence
         30 days after closing each case. He documents any exception and keeps only the minimum
         necessary for a legal obligation or pending claim while it lasts.
@@ -143,6 +159,119 @@ function TelemetryPage() {
       <a className="inline-block text-cobalt-deep underline" href="https://github.com/sonnivasquez/gsc-mcp/commits/main/web/src/routes/telemetry.tsx">
         Notice history on GitHub
       </a>
+      <SpanishNotice />
     </article>
+  );
+}
+
+function SpanishNotice() {
+  const heading = "pt-5 font-display text-xl font-semibold text-ink";
+  return (
+    <section id="es" lang="es" aria-labelledby="titulo-es" className="scroll-mt-24 space-y-4 border-t border-line pt-10">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="font-mono text-xs tracking-wider text-cobalt-deep">AVISO 5 · 22 DIC 2026</p>
+        <a className="text-sm font-semibold text-cobalt-deep underline" href="#en" lang="en">English</a>
+      </div>
+      <h2 id="titulo-es" className="font-display text-[length:var(--ds-type-page)] font-semibold leading-tight tracking-tight text-ink">
+        Estadísticas opcionales
+      </h2>
+      <p className="rounded-xl border border-line bg-paper p-5">
+        <strong>Desactivadas por defecto en todo el mundo.</strong> El asistente pregunta una vez
+        por directorio. Pulsa Enter para rechazar sin perder funciones o elige ver los detalles antes de decidir.
+      </p>
+      <h3 className={heading}>Tu elección</h3>
+      <p>
+        Hasta que aceptes, el MCP no crea un ID de instalación, no envía estadísticas ni consulta
+        el país. El acceso a Google, los clientes MCP, las actualizaciones y la instalación
+        desatendida no pueden aceptar por ti. Los permisos anteriores caducan con este aviso.
+        Usa un directorio privado porque todos los clientes que usan <code>GSC_DATA_DIR</code> comparten
+        la elección y el ID entre versiones del paquete.
+      </p>
+      <p>
+        Consulta tu elección con <code>gsc telemetry status</code> y los detalles sin conexión con
+        {" "}<code>gsc telemetry preview</code>. Para aceptar, ejecuta <code>gsc telemetry enable</code> y
+        reconecta el MCP. <code>gsc telemetry pause</code> (también <code>disable</code>) detiene los envíos
+        sin conexión ni borrado. Reactivar requiere una nueva aceptación y genera otro ID.
+        {" "}<code>gsc telemetry withdraw</code> retira el permiso y envía las claves privadas para
+        solicitar el borrado en una sola acción. <code>GSC_TELEMETRY=0</code> bloquea los avisos
+        y las solicitudes de estadísticas, acceso y borrado en ese proceso.
+        La comprobación de actualizaciones usa otro control, <code>GSC_UPDATE_CHECK=0</code>.
+      </p>
+      <p>
+        <code>gsc telemetry receipt</code> exporta un JSON con alcance, versión del aviso, idioma y
+        fechas de aceptación y fin, sin ID ni claves. Este comprobante editable permanece en tu equipo
+        durante el permiso y hasta 90 días después, salvo nueva aceptación o reinicio. No acredita el
+        borrado remoto. Al volver a usar el programa se limpian los datos locales vencidos.
+      </p>
+      <h3 className={heading}>Qué medimos y con qué fin</h3>
+      <p>
+        Sonni Vasquez, persona natural establecida en Perú, es el responsable. Con tu consentimiento
+        mide adopción, recurrencia y actualizaciones, incluido el paso a 2.0. No vende los datos ni los usa
+        para publicidad o para vincularlos con cuentas de Google. El ID aleatorio guardado en
+        {" "}<code>.gsc-telemetry.json</code> permite relacionar la actividad del directorio.
+        Una instalación anterior puede aparecer por primera vez y un equipo puede tener varios
+        directorios. Los recuentos no identifican cuántas personas o dispositivos hay.
+      </p>
+      <p>
+        El esquema 1 incluye ID y recuentos por día UTC, semana ISO o mes. Registra primera observación,
+        conexiones diarias, actividad correcta, familia del cliente, versión y cambios de versión.
+        En 1.4.0 el origen figura como desconocido o reactivación. Desconocemos la fecha de instalación.
+        Las marcas locales evitan repeticiones. Se excluyen sitios, URLs, consultas, instrucciones,
+        credenciales y resultados de Search Console.
+      </p>
+      <pre aria-label="Ejemplo ficticio de estadísticas" className="overflow-x-auto rounded-xl bg-panel p-5 text-sm text-bright">
+        <code>{JSON.stringify(example, null, 2)}</code>
+      </pre>
+      <h3 className={heading}>Destino y conservación</h3>
+      <p>
+        Las nuevas conexiones envían los recuentos a <code>telemetry.gscmcp.dev</code>.
+        Cloudflare procesa IP y metadatos para entregar y proteger las solicitudes. Tras aceptar,
+        solo se usa el país aproximado en la primera observación y la actividad semanal.
+        Una VPN puede cambiarlo. La aplicación descarta IP e ID originales y guarda totales por
+        país. Las claves derivadas permiten relacionar actividad.
+      </p>
+      <p>
+        La base activa en la Unión Europea conserva actividad y totales hasta 90 días.
+        {" "}<a className="underline" href="https://developers.cloudflare.com/d1/reference/time-travel/">D1 Time Travel</a>
+        {" "}puede conservar versiones anteriores hasta 30 días más tras el borrado o vencimiento.
+        Los registros de infraestructura y seguridad siguen otros plazos. Cloudflare y sus
+        {" "}<a className="underline" href="https://www.cloudflare.com/gdpr/subprocessors/">proveedores</a>
+        {" "}pueden procesar solicitudes o prestar soporte en otros países. Puedes consultar las garantías
+        aplicables en el correo de privacidad.
+      </p>
+      <h3 className={heading}>Acceso, retirada y derechos</h3>
+      <p>
+        En una terminal privada, usa <code>gsc telemetry access</code> y escribe <code>access</code> para
+        enviar una clave de lectura independiente por identidad disponible desde el aviso 4. Enter cancela.
+        Las claves anteriores solo permiten borrar. Puedes consultar tras pausar o si el borrado está pendiente
+        hasta 90 días desde el último intento de envío. El informe muestra día UTC, métrica, periodo, cliente
+        o versión cuando corresponda y elegibilidad para activación. Una lista vacía indica que no se
+        encontraron marcas vigentes para esa clave. Se excluyen totales de país, bloqueos y copias.
+      </p>
+      <p>
+        Antes de desinstalar, ejecuta <code>gsc telemetry withdraw</code> o <code>gsc telemetry delete</code>.
+        Solo estos comandos envían las claves de borrado al receptor. Tras la confirmación se descartan.
+        Se elimina la actividad vinculada. Los totales permanecen hasta vencer y una marca impide reenvíos
+        hasta 90 días. Si queda pendiente, conserva el directorio y reintenta manualmente antes del vencimiento.
+        {" "}<code>gsc telemetry reset</code> elimina las claves y el comprobante locales tras confirmar y
+        deja los envíos apagados. No borra registros remotos.
+      </p>
+      <p>
+        Escribe a <a className="underline" href="mailto:privacy@gscmcp.dev">privacy@gscmcp.dev</a> por
+        información, acceso, rectificación, oposición, supresión, limitación o portabilidad. Sonni Vasquez
+        usa personalmente tu dirección y mensaje para atenderte por separado de las estadísticas.
+        Cloudflare reenvía al Gmail personal del responsable y gestiona las respuestas. Ambos proveedores
+        pueden procesar el correo fuera de tu país. El responsable revisa y elimina manualmente la correspondencia
+        a los 30 días del cierre de cada caso. Documenta las excepciones y guarda solo lo imprescindible por
+        obligación legal o reclamación pendiente mientras dure. Los
+        {" "}<a className="underline" href="https://developers.cloudflare.com/email-service/observability/logs/">registros de Cloudflare</a>
+        {" "}y las <a className="underline" href="https://policies.google.com/technologies/retention?hl=es">copias de Google</a>
+        {" "}siguen sus propios ciclos. Si perdiste el directorio, quizá no podamos localizar tu actividad por correo.
+        No envíes claves, archivos de preferencias, IDs ni credenciales. Puedes acudir a tu autoridad de protección de datos.
+      </p>
+      <a className="inline-block text-cobalt-deep underline" href="https://github.com/sonnivasquez/gsc-mcp/commits/main/web/src/routes/telemetry.tsx">
+        Historial del aviso en GitHub
+      </a>
+    </section>
   );
 }

@@ -33,14 +33,6 @@ function failure(status: number, pilot: PanelAccess | undefined, reason: Reason)
   return res;
 }
 
-async function authorized(req: Request, password: string) {
-  const auth = req.headers.get("Authorization") ?? "";
-  if (!password || !/^[a-f0-9]{64}$/.test(password) || auth.length > 160) return false;
-  const digest = (value: string) => crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
-  const [a,b] = await Promise.all([digest(auth), digest("Basic " + btoa("panel:" + password))]);
-  return crypto.subtle.timingSafeEqual(a,b);
-}
-
 async function read(req: Request) {
   if (Number(req.headers.get("content-length")) > MAX_COUNTS_BYTES) return;
   const reader = req.body?.getReader();
@@ -60,8 +52,27 @@ async function read(req: Request) {
   return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes.subarray(0, length));
 }
 
+// A reference is unique to one authorized view, never derived from a token,
+// email, request header or installation. Only the designated owner has access.
+async function auditedDashboard(archive: D1Database, render: () => Promise<string>) {
+  const view = crypto.randomUUID();
+  const append = async (event: "authorized" | "failed" | "rendered") => {
+    const result = await archive.prepare(
+      "INSERT INTO panel_events(view_id, at_utc, actor, action, result) VALUES(?,?,'owner','dashboard.read',?)"
+    ).bind(view, new Date().toISOString(), event).run();
+    if (!result.success || result.meta.changes !== 1) throw Error("Panel audit unavailable");
+  };
+  await append("authorized");
+  let html: string;
+  try { html = await render(); }
+  catch (error) { await append("failed"); throw error; }
+  await append("rendered");
+  return html;
+}
+
+export type PilotEnv = Omit<Env, "PANEL_AUDIT">;
 type Mode = { kind:"synthetic"; access:PanelAccess } | { kind:"volunteers" | "rehearsal"; access:VolunteerEnv };
-async function handle(req: Request, env: Env | VolunteerEnv, mode?: Mode) {
+async function handle(req: Request, env: Env | PilotEnv | VolunteerEnv, mode?: Mode) {
   const pilot = mode?.kind === "synthetic" ? mode.access : undefined;
   const volunteers = mode?.kind === "volunteers" || mode?.kind === "rehearsal";
   const synthetic = !!pilot || mode?.kind === "rehearsal";
@@ -82,13 +93,19 @@ async function handle(req: Request, env: Env | VolunteerEnv, mode?: Mode) {
   }
   const now = Date.now();
   if (path === "/dashboard") {
-    if (mode && !await isOwner(req, mode.access)) return empty(403);
-    if (!mode && (!("PANEL_PASSWORD" in env) || !await authorized(req, env.PANEL_PASSWORD))) return new Response(null, {
-      status: 401, headers: { ...headers, "WWW-Authenticate": 'Basic realm="GSC MCP"' },
-    });
+    if (!await isOwner(req, env)) return empty(403);
     const trial = volunteers && parseTrial(mode.access.TRIAL_MANIFEST);
     const enabled = env.INGEST === "on" && (!volunteers || (trial && openAt(trial, now) && trial.seats.some(s => !s.revoked)));
-    return new Response(await dashboard(env.DB, now, enabled ? limit : 0, synthetic), {
+    const render = () => dashboard(env.DB, now, enabled ? limit : 0, synthetic);
+    // The general receiver requires an independent record before reading
+    // analytics and before releasing the response. Synthetic profiles stay isolated.
+    let html: string;
+    if (mode) html = await render();
+    else {
+      if (!("PANEL_AUDIT" in env) || !env.PANEL_AUDIT || env.PANEL_AUDIT === env.DB) return empty(503);
+      html = await auditedDashboard(env.PANEL_AUDIT, render);
+    }
+    return new Response(html, {
       headers: { ...headers, "Content-Type": "text/html; charset=utf-8" },
     });
   }
@@ -126,7 +143,7 @@ async function handle(req: Request, env: Env | VolunteerEnv, mode?: Mode) {
   return empty(204);
 }
 
-export function handleSynthetic(req: Request, env: Env & PanelAccess) {
+export function handleSynthetic(req: Request, env: PilotEnv) {
   return handle(req, env, { kind:"synthetic", access:env }).catch(error => {
     const message = error instanceof Error ? error.message : "";
     const reason = message.startsWith("D1_") ? "storage" :

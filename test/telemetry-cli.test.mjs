@@ -16,7 +16,19 @@ test("the website and shipped privacy notice match the consent version and D1 re
     const text = readFileSync(new URL("../" + path, import.meta.url), "utf8");
     assert.ok(text.includes(label + " " + NOTICE), path);
     assert.ok(text.includes(window), path);
-    assert.ok(text.includes("gsc telemetry access"), path);
+    for (const command of ["access","receipt","pause","withdraw","reset"]) {
+      assert.ok(text.includes("gsc telemetry " + command), path + " " + command);
+    }
+    if (path.endsWith(".tsx")) {
+      const [en,es] = text.split('id="es"');
+      assert.ok(en.includes('href="#es"'));
+      assert.ok(es.includes("AVISO " + NOTICE));
+      for (const section of [en,es]) {
+        for (const marker of ["gsc telemetry withdraw","gsc telemetry receipt","Gmail","privacy@gscmcp.dev"]) {
+          assert.ok(section.includes(marker), marker);
+        }
+      }
+    }
     assert.match(text, /30 days after closing each case|30 días del cierre de cada caso/);
     assert.ok(text.includes("privacy@gscmcp.dev"), path);
     assert.ok(text.includes("https://developers.cloudflare.com/d1/reference/time-travel/"), path);
@@ -129,7 +141,7 @@ cliTest("setup offers one localized choice, details and Enter leave a persistent
   assert.match(output, /Compartir estadísticas/);
   assert.match(output, /Ejemplo ficticio/);
   const firstChoice = output.split("1) Sí, compartir")[0];
-  assert.match(firstChoice, /Aviso 4/);
+  assert.match(firstChoice, /Aviso 5/);
   assert.match(firstChoice, /Sonni Vasquez en Perú/);
   assert.match(firstChoice, /90 días.*30 días/);
   assert.match(firstChoice, /privacy@gscmcp\.dev/);
@@ -149,7 +161,7 @@ cliTest("setup offers one localized choice, details and Enter leave a persistent
 
 cliTest("preview is synthetic and status, diagnostics and repeat setup never reveal the ID or secret", ({ run, setup, file, state }) => {
   const preview = run("preview");
-  assert.match(preview, /Notice 4/);
+  assert.match(preview, /Notice 5/);
   assert.match(preview, /Sonni Vasquez in Peru/);
   assert.match(preview, /90 days.*30 days/);
   const example = JSON.parse(preview.slice(preview.indexOf("{")));
@@ -163,8 +175,8 @@ cliTest("preview is synthetic and status, diagnostics and repeat setup never rev
   assert.equal(run("preview"), preview);
   const status = run("status", { extra: { GSC_TELEMETRY: "0", LC_ALL: "es_PE" } });
   assert.match(status, /Consentimiento/);
-  assert.ok(status.includes("Aviso 4 (es) aceptado el " + new Date(state().active.acceptedAt).toISOString()));
-  assert.match(run("status"), /Notice 4 \(es\) accepted on/);
+  assert.ok(status.includes("Aviso 5 (es) aceptado el " + new Date(state().active.acceptedAt).toISOString()));
+  assert.match(run("status"), /Notice 5 \(es\) accepted on/);
   assert.match(status, /bloquea/);
   const output = status + run(setup, { tty: true }) + run(["doctor"]) + run(["--help"]);
   assert.doesNotMatch(output, /Compartir estadísticas/);
@@ -194,7 +206,7 @@ cliTest("pending delete is explicit, reset requires confirmation, malformed pref
   assert.doesNotMatch(output, /DO_NOT_PRINT|Compartir estadísticas/);
 });
 
-cliTest("only an explicit delete submits a pending deletion key", ({run,state,file}) => {
+cliTest("legacy disable stays offline, and explicit deletion sends the key", ({run,state,file}) => {
   run("enable", { tty:true, answers:["1"] });
   const fixture = state();
   fixture.active.lastAttempt = fixture.active.acceptedAt;
@@ -234,4 +246,50 @@ cliTest("private access requires a live local key, an interactive request and an
   assert.equal(state().active,null);
   run("delete",{erase:204});
   assert.match(run("access",yes),/No eligible local read keys/);
+});
+
+cliTest("withdraw requires no second prompt and never leaks keys in the receipt or repeats requests automatically", ({run,state,file}) => {
+  assert.equal(JSON.parse(run("receipt")),null);
+  assert.equal(existsSync(file),false);
+  const consent = run("enable",{tty:true, answers:["1"]});
+  assert.match(consent,/privately.*across versions/);
+  assert.match(consent,/gsc telemetry withdraw.*deletion keys/);
+  const fixture=state();
+  fixture.active.lastAttempt=fixture.active.acceptedAt;
+  writeFileSync(file,JSON.stringify(fixture));
+  const active=JSON.parse(run("receipt"));
+  assert.equal(active.endedAt,null);
+  assert.match(run("withdraw",{extra:{DO_NOT_TRACK:"1"},code:1}),/pending/);
+  assert.equal(state().active,null);
+  assert.equal(state().retired[0].pending,true);
+  assert.match(run("status"),/pending/);
+  assert.match(run("withdraw",{erase:503,code:1}),/Requesting erasure.*telemetry\.gscmcp\.dev/);
+  const result=run("withdraw",{erase:204});
+  assert.match(result,/confirmed/);
+  assert.deepEqual(state().retired,[]);
+  const exported=run("receipt");
+  assert.doesNotMatch(exported+result,/installation_id|secret|[0-9a-f]{64}/);
+  const record=JSON.parse(exported);
+  assert.ok(Date.parse(record.endedAt)>=fixture.active.acceptedAt);
+  assert.deepEqual(record,{...active,endedAt:record.endedAt});
+  assert.match(run("withdraw"),/No remote request/);
+});
+
+cliTest("pause is local, details explain rights offline and Enter still declines", ({run,state,file}) => {
+  const extra={LC_ALL:"es_PE"};
+  const details=run("enable",{tty:true,answers:["3",""],extra});
+  assert.match(details,/uso personal/);
+  assert.match(details,/gsc telemetry receipt/);
+  assert.match(details,/Gmail personal/);
+  assert.match(details,/gsc telemetry withdraw/);
+  assert.doesNotMatch(details,/\{host\}/);
+  assert.equal(state().active,null);
+  run("enable",{tty:true,answers:["1"],extra});
+  const fixture=state();
+  fixture.active.lastAttempt=fixture.active.acceptedAt;
+  writeFileSync(file,JSON.stringify(fixture));
+  assert.match(run("pause",{extra}),/sin conexión ni borrado/);
+  assert.equal(state().retired[0].pending,false);
+  assert.equal(state().active,null);
+  assert.match(run("withdraw",{extra,erase:204}),/Borrado remoto confirmado/);
 });

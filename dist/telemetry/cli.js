@@ -19,7 +19,7 @@ function scope(locale) {
         console.log((0, i18n_js_1.translateSetup)(locale, "telemetryTrialClosed"));
 }
 function preview(locale) {
-    console.log((0, i18n_js_1.translateSetup)(locale, "telemetryDetails"));
+    console.log((0, i18n_js_1.translateSetup)(locale, "telemetryDetails", { host: new URL(policy_js_1.deletionURL).hostname }));
     const example = {
         schema: 1,
         installation_id: "0".repeat(64),
@@ -95,7 +95,7 @@ async function showRecords(locale, prompt, receiver) {
             console.log((0, i18n_js_1.translateSetup)(locale, "telemetryNoAccess"));
         return legacy ? 1 : 0;
     }
-    if (await prompt.text((0, i18n_js_1.translateSetup)(locale, "telemetryRead"), "") !== "access") {
+    if (await prompt.text((0, i18n_js_1.translateSetup)(locale, "telemetryRead", { host: new URL(policy_js_1.accessURL).hostname }), "") !== "access") {
         console.log((0, i18n_js_1.translateSetup)(locale, "telemetryCancelled"));
         return 0;
     }
@@ -124,13 +124,18 @@ async function showRecords(locale, prompt, receiver) {
 // Rights requests have independent routes and never carry batches or public IDs.
 async function runTelemetry(args, receiver = policy_js_1.telemetryReceiver) {
     const locale = (0, i18n_js_1.resolveSetupLocale)();
-    const usage = "gsc telemetry status|preview|enable|disable|access|reset|delete";
+    const actions = ["status", "preview", "receipt", "enable", "pause", "disable", "access", "withdraw", "delete", "reset"];
     const [command] = args;
-    if (args.length !== 1 || !["status", "preview", "enable", "disable", "access", "reset", "delete"].includes(command)) {
-        console.log(usage);
+    if (args.length !== 1 || !actions.includes(command)) {
+        console.log("gsc telemetry " + actions.join("|"));
+        console.log((0, i18n_js_1.translateSetup)(locale, "telemetryControls", { host: new URL(policy_js_1.deletionURL).hostname }));
         return args.length === 1 && ["--help", "-h"].includes(command) ? 0 : 2;
     }
     try {
+        if (command === "receipt") {
+            console.log(JSON.stringify(await (0, preferences_js_1.localReceipt)(), null, 2));
+            return 0;
+        }
         if (command === "preview" || command === "status") {
             scope(locale);
             if (command === "preview") {
@@ -141,25 +146,35 @@ async function runTelemetry(args, receiver = policy_js_1.telemetryReceiver) {
                 await showStatus(locale);
             return 0;
         }
-        if (command === "disable") {
+        if (command === "disable" || command === "pause") {
             await (0, preferences_js_1.disableTelemetry)();
             await showStatus(locale);
+            console.log((0, i18n_js_1.translateSetup)(locale, "telemetryControls", { host: new URL(policy_js_1.deletionURL).hostname }));
             return 0;
         }
-        if (command === "delete") {
+        if (command === "withdraw" || command === "delete") {
+            // The same explicit action stops sharing locally before any network I/O.
+            let deadline;
             const result = await (0, preferences_js_1.deleteTelemetry)(async (proof) => {
+                if (!deadline) {
+                    console.log((0, i18n_js_1.translateSetup)(locale, "telemetryErasing", { host: new URL(policy_js_1.deletionURL).hostname }));
+                    deadline = AbortSignal.timeout(5000);
+                }
+                if (deadline.aborted)
+                    return false;
                 const response = await receiver(policy_js_1.deletionURL, {
-                    method: "POST", headers: { "Content-Type": "application/json" },
+                    method: "POST", headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
                     credentials: "omit", redirect: "error", referrerPolicy: "no-referrer",
-                    signal: AbortSignal.timeout(1000), body: JSON.stringify(proof),
+                    signal: deadline, body: JSON.stringify(proof),
                 });
                 void response.body?.cancel().catch(() => { });
                 return response.status === 204;
             });
             console.log((0, i18n_js_1.translateSetup)(locale, "telemetryOff"));
             console.log((0, i18n_js_1.translateSetup)(locale, result === "none" ? "telemetryNone" :
-                result === "pending" ? "telemetryPending" : "telemetryDeleted"));
-            return result === "pending" ? 1 : 0;
+                result === "unconfirmed" ? "telemetryUnconfirmed" :
+                    result === "pending" ? "telemetryPending" : "telemetryDeleted"));
+            return result === "pending" || result === "unconfirmed" ? 1 : 0;
         }
         if ((command === "enable" || command === "access") && (0, preferences_js_1.telemetryBlocked)()) {
             console.error((0, i18n_js_1.translateSetup)(locale, "telemetryBlocked"));

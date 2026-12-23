@@ -1,7 +1,6 @@
-import type { PanelAccess } from "./access";
 import type { Expiry } from "./expiry";
 export { Expiry } from "./expiry";
-import { handleSynthetic } from "./worker";
+import { handleSynthetic, type PilotEnv } from "./worker";
 
 // Separate entrypoint and D1 binding. Only the synthetic smoke harness has
 // this credential. Neither an installed MCP nor a dashboard visitor has it.
@@ -35,4 +34,4 @@ export default {
     }
     return handleSynthetic(req, env);
   },
-} satisfies ExportedHandler<Env & PanelAccess & { PILOT_TOKEN: string; EXPIRY: DurableObjectNamespace<Expiry> }>;
+} satisfies ExportedHandler<PilotEnv & { PILOT_TOKEN: string; EXPIRY: DurableObjectNamespace<Expiry> }>;

@@ -1,10 +1,6 @@
 import { createRemoteJWKSet, jwtVerify } from "jose";
 
-export type PanelAccess = {
-  ACCESS_ISSUER: string;
-  ACCESS_AUD: string;
-  ACCESS_EMAIL: string;
-};
+export type PanelAccess = Pick<Env, "ACCESS_ISSUER" | "ACCESS_AUD" | "ACCESS_EMAIL">;
 
 let cached: { issuer: string; keys: ReturnType<typeof createRemoteJWKSet> } | undefined;
 

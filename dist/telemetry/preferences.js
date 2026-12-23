@@ -35,6 +35,7 @@ var __importStar = (this && this.__importStar) || (function () {
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.NOTICE = void 0;
 exports.telemetryBlocked = telemetryBlocked;
+exports.localReceipt = localReceipt;
 exports.telemetryStatus = telemetryStatus;
 exports.requestConsent = requestConsent;
 exports.sessionIdentity = sessionIdentity;
@@ -56,17 +57,22 @@ const rights_js_1 = require("./rights.js");
 const invitation_js_1 = require("./invitation.js");
 const FILE = invitation_js_1.privateBuild ? ".gsc-telemetry.json.trial" : ".gsc-telemetry.json";
 const RETENTION = 90 * 86_400_000;
-exports.NOTICE = 4;
+exports.NOTICE = 5;
 const hex = zod_1.z.string().length(64).regex(/^[a-f0-9]+$/);
 const time = zod_1.z.number().int().nonnegative();
+const choice = {
+    notice: zod_1.z.union([zod_1.z.literal(1), zod_1.z.literal(2), zod_1.z.literal(3), zod_1.z.literal(4), zod_1.z.literal(exports.NOTICE)]),
+    locale: zod_1.z.enum(["en", "es"]),
+    acceptedAt: time,
+};
 const schema = zod_1.z.strictObject({
     schema: zod_1.z.literal(1),
     revision: zod_1.z.number().int().positive(),
     previouslyEnabled: zod_1.z.literal(true).optional(),
+    // Keep only the last local choice. Never copy identifiers, keys or counters.
+    lastReceipt: zod_1.z.strictObject({ ...choice, notice: zod_1.z.literal(exports.NOTICE), endedAt: time }).optional(),
     active: zod_1.z.strictObject({
-        notice: zod_1.z.union([zod_1.z.literal(1), zod_1.z.literal(2), zod_1.z.literal(3), zod_1.z.literal(exports.NOTICE)]),
-        locale: zod_1.z.enum(["en", "es"]),
-        acceptedAt: time,
+        ...choice,
         secret: hex,
         installation_id: hex,
         trialScope: hex.optional(),
@@ -120,7 +126,10 @@ function read(file) {
     const parsed = schema.safeParse(JSON.parse(fs.readFileSync(file, "utf8")));
     if (!parsed.success)
         throw Error("Invalid preferences");
-    const { active } = parsed.data;
+    const { active, lastReceipt } = parsed.data;
+    if (lastReceipt && (active || lastReceipt.endedAt > Date.now() ||
+        lastReceipt.acceptedAt > lastReceipt.endedAt))
+        throw Error("Invalid local receipt");
     if (active && (deriveId(active.secret, active.notice) !== active.installation_id ||
         active.acceptedAt > Date.now() || (active.lastAttempt ?? 0) > Date.now() ||
         (active.lastAttempt !== undefined && active.lastAttempt < active.acceptedAt)))
@@ -135,6 +144,7 @@ function ended(active) {
 }
 function needsCleanup(state) {
     return (!!state.active && ended(state.active)) ||
+        (!!state.lastReceipt && state.lastReceipt.endedAt + RETENTION <= Date.now()) ||
         state.retired.some(item => item.expiresAt <= Date.now());
 }
 // Lock only for the local read/modify/rename. Never wait for input or a
@@ -183,6 +193,8 @@ async function transaction(fn, reset = false, signal) {
                 retire(state, old);
             }
             state.retired = state.retired.filter(item => item.expiresAt > Date.now());
+            if (state.lastReceipt && state.lastReceipt.endedAt + RETENTION <= Date.now())
+                delete state.lastReceipt;
             save(state);
         }
         return fn(state, save);
@@ -196,7 +208,12 @@ async function transaction(fn, reset = false, signal) {
     }
 }
 function off(state) {
+    // Earlier notices did not disclose post-withdrawal receipt retention.
+    const lastReceipt = state?.active?.notice === exports.NOTICE ? {
+        notice: exports.NOTICE, locale: state.active.locale, acceptedAt: state.active.acceptedAt, endedAt: Date.now(),
+    } : state?.lastReceipt;
     return { schema: 1, revision: (state?.revision ?? 0) + 1, active: null, retired: state?.retired ?? [],
+        ...(lastReceipt ? { lastReceipt } : {}),
         ...(state?.active || state?.previouslyEnabled ? { previouslyEnabled: true } : {}) };
 }
 function snapshot() {
@@ -213,15 +230,30 @@ function snapshot() {
         throw Error("Busy");
     return read((0, node_path_1.join)(dir, FILE));
 }
+async function currentState() {
+    const state = snapshot();
+    return state && needsCleanup(state) ? transaction(current => current) : state;
+}
+function receiptFor({ notice, locale, acceptedAt }) {
+    return { notice, locale, acceptedAt: new Date(acceptedAt).toISOString() };
+}
+// An export of the user's own record, not a server attestation or proof of erasure.
+async function localReceipt() {
+    const state = await currentState();
+    const value = state?.active ?? state?.lastReceipt;
+    if (!value)
+        return null;
+    return {
+        scope: invitation_js_1.privateBuild ? "trial-directory-usage" : "directory-usage",
+        ...receiptFor(value),
+        endedAt: state?.lastReceipt ? new Date(state.lastReceipt.endedAt).toISOString() : null,
+    };
+}
 async function telemetryStatus() {
-    let state = snapshot();
-    if (state && needsCleanup(state))
-        state = await transaction(current => current);
+    const state = await currentState();
     const active = state?.active;
     const pending = state?.retired.some(item => item.pending && item.expiresAt > Date.now()) ?? false;
-    const receipt = active ? {
-        notice: active.notice, locale: active.locale, acceptedAt: new Date(active.acceptedAt).toISOString(),
-    } : undefined;
+    const receipt = active ? receiptFor(active) : undefined;
     return { consent: !!active, blocked: telemetryBlocked(), pending, ...(receipt ? { receipt } : {}) };
 }
 // Reserve one prompt per directory without storing an identifier. Even a
@@ -248,6 +280,7 @@ async function requestConsent(explicit, locale, ask) {
         if (invitation_js_1.privateBuild && (0, invitation_js_1.invitation)()?.scope !== scope)
             return false;
         const secret = (0, node_crypto_1.randomBytes)(32).toString("hex");
+        delete state.lastReceipt;
         state.active = { notice: exports.NOTICE, locale, acceptedAt: Date.now(), secret, installation_id: deriveId(secret) };
         if (scope)
             state.active.trialScope = scope;
@@ -367,7 +400,9 @@ async function disableTelemetry() {
 }
 // Only after the CLI's explicit destructive-action warning.
 async function resetTelemetry() {
-    await transaction((state, save) => save({ ...off(state), previouslyEnabled: undefined, retired: [] }), true);
+    await transaction((state, save) => save({
+        schema: 1, revision: (state?.revision ?? 0) + 1, active: null, retired: [],
+    }), true);
 }
 async function deleteTelemetry(erase) {
     const secrets = await transaction((state, save) => {
@@ -386,8 +421,16 @@ async function deleteTelemetry(erase) {
     if (!erase || telemetryBlocked())
         return "pending";
     let pending = false;
+    let unavailable = false;
     for (const proof of secrets) {
         try {
+            // Another CLI may have reset the directory or confirmed a later key
+            // while this invocation was waiting for a previous request.
+            const retained = snapshot()?.retired.find(item => item.secret === proof.deletion_secret);
+            if (!retained?.pending || retained.expiresAt <= Date.now()) {
+                unavailable = true;
+                continue;
+            }
             if (telemetryBlocked() || await erase(proof) !== true) {
                 pending = true;
                 continue;
@@ -403,5 +446,5 @@ async function deleteTelemetry(erase) {
             pending = true;
         }
     }
-    return pending ? "pending" : "deleted";
+    return unavailable ? "unconfirmed" : pending ? "pending" : "deleted";
 }

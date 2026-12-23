@@ -21,7 +21,9 @@ function CommandsPage() {
       </h1>
       <p className="mt-3 leading-relaxed text-ink-soft">
         Use <code>gsc telemetry status</code> or <code>gsc telemetry preview</code> to review the choice.
-        Run <code>gsc telemetry enable</code> to decide locally and reconnect the MCP after opting in. Use <code>gsc telemetry disable</code> to withdraw.
+        Run <code>gsc telemetry enable</code> to decide locally and reconnect the MCP after opting in. Print the latest local receipt with <code>gsc telemetry receipt</code>.
+        Use <code>gsc telemetry pause</code> (or <code>disable</code>) to stop offline.
+        Run <code>gsc telemetry withdraw</code> to stop and send the private keys for erasure.
         Run <code>gsc telemetry access</code> in a private terminal to view linked activity. Enter cancels.
         Request deletion with <code>gsc telemetry delete</code> before discarding local keys with <code>gsc telemetry reset</code>.{" "}
         <a href="/telemetry" className="underline">Usage statistics and controls</a>

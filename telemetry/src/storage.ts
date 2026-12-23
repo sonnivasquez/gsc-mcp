@@ -54,8 +54,9 @@ export async function linkedRecords(env: StorageEnv, id: string, day: string) {
   const [rows] = await env.DB.batch([env.DB.prepare(
     `SELECT day,metric,period,dimension,eligible FROM seen
      WHERE k IN (${list}) AND day>date(?,'-90 days') AND day<=?
+     AND NOT EXISTS (SELECT 1 FROM suppressed WHERE k IN (${list}) AND expires>?)
      ORDER BY day,metric,period,dimension LIMIT ?`
-  ).bind(...keys, day, day, maxRecords + 1)]);
+  ).bind(...keys, day, day, ...keys, day, maxRecords + 1)]);
   if (rows.results.length > maxRecords) return;
   return report.parse({ records: rows.results });
 }

@@ -88,7 +88,7 @@ function PrivacyPage() {
             <tr>
               <td className="px-4 py-3">Optional usage preference</td>
               <td className="px-4 py-3">.gsc-telemetry.json in your data directory</td>
-              <td className="px-4 py-3">Local clients sharing that directory. Only consented usage counts and the installation ID go to the Cloudflare receiver.</td>
+              <td className="px-4 py-3">The choice and receipt stay local. After consent the receiver gets counts and a random ID. Explicit access and erasure requests send separate private keys.</td>
             </tr>
           </tbody>
         </table>

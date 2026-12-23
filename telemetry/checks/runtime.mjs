@@ -1,3 +1,4 @@
+import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import { build } from "esbuild";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 import { randomBytes, createHash } from "node:crypto";
@@ -64,13 +65,26 @@ const bundle = await build({
   banner: { js: 'function testClock(){return Date.parse("'+day+'T12:00:00Z")}' },
 });
 
+// A fake Access issuer never leaves the test process. Use the actual JWT
+// validation code even for local dashboards, demo generation and capacity tests.
+const issuer = "https://fixture.cloudflareaccess.com";
+const audience = secret();
+const owner = "owner@example.invalid";
+const { privateKey, publicKey } = await generateKeyPair("RS256");
+const jwk = await exportJWK(publicKey);
+async function localIssuer(req) {
+  if (req.url !== issuer + "/cdn-cgi/access/certs") throw Error("Unexpected outbound request");
+  return Response.json({keys:[{ ...jwk, kid:"local" }]});
+}
+
 export async function runtime(overrides = {}, throttle = 1000, outboundService) {
-  const bindings = { INGEST:"on", DAILY_LIMIT:"10000", KEYRING:"v1:"+secret(), PANEL_PASSWORD:secret(),
+  const bindings = { INGEST:"on", DAILY_LIMIT:"10000", KEYRING:"v1:"+secret(),
+    ACCESS_ISSUER:issuer, ACCESS_EMAIL:owner, ACCESS_AUD:audience,
     VERSIONS:"1.3.2,1.4.0", ...overrides };
   const instant = () => bindings.INSTANT ?? (bindings.CLOCK??day)+"T12:00:00Z";
   const options = () => ({
     modules:true, script:bundle.outputFiles[0].text.replace(day+"T12:00:00Z",instant()), compatibilityDate:"2026-10-01",
-    d1Databases:["DB"], cf:false, bindings, outboundService,
+    d1Databases:["DB","PANEL_AUDIT"], cf:false, bindings, outboundService:outboundService ?? localIssuer,
     durableObjects:{EXPIRY:{className:"Expiry",useSQLite:true}},
     ratelimits:{ LIMITER:{ namespace_id:"1401", simple:{ limit:throttle, period:60 } } },
   });
@@ -97,17 +111,27 @@ export async function runtime(overrides = {}, throttle = 1000, outboundService) 
       const schema = sql.slice(0,trigger).split(";").filter(s=>s.trim());
       await db.batch([...schema,sql.slice(trigger)].map(statement=>db.prepare(statement)));
     }
-    const auth = "Basic "+Buffer.from("panel:"+bindings.PANEL_PASSWORD).toString("base64");
+    let audit = await mf.getD1Database("PANEL_AUDIT");
+    await audit.prepare(readFileSync(new URL("../panel-migrations/0001_panel.sql",import.meta.url),"utf8")).run();
+    async function panel() {
+      const isolated = bindings.TEST_TRIAL || bindings.TEST_REHEARSAL || bindings.TEST_PILOT;
+      const token = await new SignJWT({sub:"fixture", email:owner, iss:issuer, aud:[audience]})
+        .setIssuedAt().setExpirationTime("5m").setProtectedHeader({alg:"RS256",kid:"local"}).sign(privateKey);
+      return mf.dispatchFetch(url+"/dashboard",{
+        headers:isolated ? {} : {"Cf-Access-Jwt-Assertion":token},
+      });
+    }
     const send = (path, body, country="PE", headers={}) => mf.dispatchFetch(url+path,{
       method:"POST", body:typeof body==="string"?body:JSON.stringify(body),
       headers:{"Content-Type":"application/json",...headers}, cf:{ country },
     });
-    return { db: { prepare: sql => db.prepare(sql), batch: list => db.batch(list) }, mf, send, auth,
-      panel: () => mf.dispatchFetch(url+"/dashboard",{headers:{authorization:auth}}),
+    return { db: { prepare: sql => db.prepare(sql), batch: list => db.batch(list) }, mf, send, panel,
+      audit: { prepare: sql => audit.prepare(sql) },
       change: async patch => {
         Object.assign(bindings,patch);
         await mf.setOptions(convertV4MiniflareOptions(options()));
         db = await mf.getD1Database('DB');
+        audit = await mf.getD1Database('PANEL_AUDIT');
         await syncClock();
       },
     };

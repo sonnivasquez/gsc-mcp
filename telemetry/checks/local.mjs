@@ -285,7 +285,7 @@ test("dashboard needs credentials, verified periods and groups with at least ten
   const {mf,db,panel}=await setup(t);
   for (const headers of [{},{authorization:"Basic abc"},{authorization:"Bearer bad"}]) {
     const res=await mf.dispatchFetch(url+"/dashboard",{headers});
-    assert.equal(res.status,401);
+    assert.equal(res.status,403);
     assert.equal(await res.text(),"");
     assert.equal(res.headers.get("x-test-rows"),"0,0");
   }
@@ -327,14 +327,14 @@ test("two connections on Monday, one repeats Tuesday, distinct interval still re
   assert.deepEqual(await query(db,"SELECT n FROM totals WHERE metric='active_week' AND series='base'"),[{n:1}]);
 });
 
-test("compiled MCP and explicit deletion CLI work with the real local Worker, including a retry",async t=>{
+test("compiled MCP withdrawal stops locally before erasure and retries while intake is paused",async t=>{
   const {mkdtempSync,rmSync}=await import("node:fs");
   const {tmpdir}=await import("node:os");
   const {join}=await import("node:path");
   const {requestConsent,sessionIdentity,telemetryStatus,accessKeys}=await import("../../dist/telemetry/preferences.js");
   const {startSession}=await import("../../dist/telemetry/session.js");
   const {runTelemetry}=await import("../../dist/telemetry/cli.js");
-  const {db,mf,send}=await setup(t,{CLOCK:new Date().toISOString().slice(0,10)});
+  const {db,mf,send,change}=await setup(t,{CLOCK:new Date().toISOString().slice(0,10)});
   const home=mkdtempSync(join(tmpdir(),"gsc-d1-client-"));
   const saved={...process.env};
   const vars={GSC_DATA_DIR:home,CI:"0",DO_NOT_TRACK:"0",GSC_TELEMETRY:"1",GSC_TELEMETRY_DISABLED:"0",OTEL_SDK_DISABLED:"false"};
@@ -361,9 +361,15 @@ test("compiled MCP and explicit deletion CLI work with the real local Worker, in
   assert.notEqual(access_secret,id);
   const access=async()=>await (await send("/v1/access",{access_secret})).json();
   assert.equal((await access()).records.length,7);
-  assert.equal(await runTelemetry(["delete"],async()=>new Response(null,{status:503})),1);
+  let stoppedBeforeRequest=false;
+  assert.equal(await runTelemetry(["withdraw"],async()=>{
+    stoppedBeforeRequest = !sessionIdentity();
+    return new Response(null,{status:503});
+  }),1);
+  assert.ok(stoppedBeforeRequest);
+  await change({INGEST:"off", DAILY_LIMIT:"0"});
   assert.deepEqual(await telemetryStatus(),{consent:false,pending:true,blocked:false});
-  assert.equal(await runTelemetry(["delete"],receive),0);
+  assert.equal(await runTelemetry(["withdraw"],receive),0);
   assert.deepEqual(await telemetryStatus(),{consent:false,pending:false,blocked:false});
   assert.equal(requests.length,2);
   assert.equal(requests[1].endpoint,"https://telemetry.gscmcp.dev/v1/delete");
@@ -378,9 +384,9 @@ test("compiled MCP and explicit deletion CLI work with the real local Worker, in
 });
 
 test("configuration failures stay closed and a disabled receiver leaves the private dashboard available",async t=>{
-  const {db,send,panel}=await setup(t,{KEYRING:"",PANEL_PASSWORD:""});
+  const {db,send,panel}=await setup(t,{KEYRING:"",ACCESS_AUD:""});
   assert.equal((await send("/v1/counts",packet(secret(),[first]))).status,503);
-  assert.equal((await panel()).status,401);
+  assert.equal((await panel()).status,403);
   assert.equal(await sum(db,"budget"),0);
   const stopped=await setup(t,{DAILY_LIMIT:"0"});
   assert.equal((await stopped.send("/v1/counts",packet(secret(),[first]))).status,503);
@@ -389,14 +395,58 @@ test("configuration failures stay closed and a disabled receiver leaves the priv
   assert.match(await response.text(),/Ingesta desactivada/);
 });
 
+test("the general dashboard records authorized reads separately and closes on archive failure", async t => {
+  const {audit,db,panel,mf,send}=await setup(t);
+  const events = () => query(audit,"SELECT * FROM panel_events ORDER BY result");
+  assert.equal((await mf.dispatchFetch(url+"/dashboard",{headers:{
+    "Cf-Access-Authenticated-User-Email":"owner@example.invalid", authorization:"Basic abc",
+  }})).status,403);
+  assert.deepEqual(await events(),[]);
+  assert.equal((await panel()).status,200);
+  const rows = await events();
+  assert.deepEqual(rows.map(row=>row.result),["authorized","rendered"]);
+  assert.equal(rows[0].view_id,rows[1].view_id);
+  assert.match(rows[0].view_id,/^[0-9a-f-]{36}$/);
+  for (const row of rows) {
+    assert.equal(row.actor,"owner");
+    assert.equal(row.action,"dashboard.read");
+    assert.equal(new Date(row.at_utc).toISOString(),row.at_utc);
+    assert.deepEqual(Object.keys(row).sort(),["action","actor","at_utc","result","view_id"]);
+  }
+  assert.equal(await db.prepare("SELECT count(*) n FROM sqlite_master WHERE name='panel_events'").first("n"),0);
+  await audit.prepare("CREATE TRIGGER fail_result BEFORE INSERT ON panel_events WHEN NEW.result='rendered' BEGIN SELECT RAISE(ABORT,'offline'); END").run();
+  const failed=await panel();
+  assert.equal(failed.status,503);
+  assert.equal(await failed.text(),"");
+  assert.equal((await events()).length,3);
+  await audit.prepare("DROP TABLE panel_events").run();
+  const unavailable=await panel();
+  assert.equal(unavailable.status,503);
+  assert.equal(unavailable.headers.get("x-test-rows"),"0,0");
+  assert.equal((await send("/v1/delete",{deletion_secret:secret()})).status,204);
+});
+
+test("a failed analytics read records the failure and never returns dashboard data", async t => {
+  const {audit,db,panel}=await setup(t);
+  await db.prepare("DROP TABLE coverage").run();
+  const response=await panel();
+  assert.equal(response.status,503);
+  assert.equal(await response.text(),"");
+  assert.deepEqual(await query(audit,"SELECT result FROM panel_events ORDER BY result"),
+    [{result:"authorized"},{result:"failed"}]);
+});
+
 test("emergency recovery discards a restored private snapshot if subsequent deletions cannot be verified",async t=>{
   const {db,send}=await setup(t);
   const key=secret();
-  await send("/v1/counts",packet(derive(key),[connected]));
+  await send("/v1/counts",packet(publicId(key),[connected]));
   const previous=await db.prepare("SELECT * FROM seen").first();
-  await send("/v1/delete",{deletion_secret:key});
+  assert.equal((await send("/v1/delete",{deletion_secret:key,id_version:2})).status,204);
   await db.prepare("INSERT INTO seen VALUES(?,?,?,?,?,?)")
     .bind(previous.k,previous.metric,previous.period,previous.dimension,previous.day,previous.eligible).run();
+  const restored = await send("/v1/access",{access_secret:accessKey(key)});
+  assert.equal(restored.status,200);
+  assert.deepEqual(await restored.json(),{records:[]});
   const {readFileSync}=await import("node:fs");
   const sql=readFileSync(new URL("../recovery/discard.sql",import.meta.url),"utf8");
   await db.batch(sql.split(";").filter(s=>s.trim()).map(s=>db.prepare(s)));

@@ -42,7 +42,7 @@ console.table(Object.entries(scenarios).map(([name,batches]) => ({
 const mix = ["first","sameWeek","newWeek","sameWeek","newWeek",
   "sameWeek","newWeek","sameWeek","newWeek","newWeek"].map(name => scenarios[name]);
 assert.equal(mix.reduce((n,batches) => n+cost(batches),0),40);
-const { db, mf, send, panel } = await runtime({
+const { db, mf, send, panel, audit } = await runtime({
   DAILY_LIMIT:String(allowance), TEST_CAPACITY:true, VERSIONS:config.vars.VERSIONS,
 }, 5000);
 const usage = {};
@@ -78,6 +78,9 @@ try {
     INSERT INTO coverage(day,verified) SELECT date(?,'-'||n||' days'),1 FROM seq`).bind(day).run();
   await measure("verifiedPanel", panel(), 200);
   assert.ok(usage.verifiedPanel.read >= 28*allowance);
+  const auditCount = await audit.prepare("SELECT count(*) n FROM panel_events").first("n");
+  assert.equal(auditCount, 4);
+  console.log("Separate audit events for two dashboard views:", auditCount);
   await measure("expiry", mf.dispatchFetch(url+"/_test/purge"), 204);
   assert.equal(await scalar("SELECT count(*) n FROM seen"),89*allowance);
 
