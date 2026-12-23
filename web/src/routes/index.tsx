@@ -78,6 +78,10 @@ function HeroSetup() {
           <CopyButton text={INSTALL_PROMPT} label="Copy AI agent installation prompt" targetId={runtime === "agent" ? "hero-setup-agent" : undefined} className="home-copy" />
         </TabsContent>
       </Tabs>
+      <p className="border-t border-line px-4 py-3 text-sm leading-relaxed text-ink-soft">
+        Optional usage statistics are off by default. Press Enter to decline.{" "}
+        <a href="/telemetry" className="underline">What would be shared?</a>
+      </p>
     </div>
   );
 }

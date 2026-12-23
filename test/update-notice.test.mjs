@@ -11,11 +11,12 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { ElicitRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 
-const { createReadToolRegistrar } = await import("../dist/mcp-update-notice.js");
+const { createReadToolRegistrar, observeSeo, seoOutcome } = await import("../dist/mcp-update-notice.js");
 const { reserveUpdateNotice } = await import("../dist/update-notice.js");
 const { REGISTRY_VERSION_CACHE_TTL_MS } = await import("../dist/registry-version.js");
 const require = createRequire(import.meta.url);
 const version = "9.9.9";
+const engines = { node: ">=22.0.0", bun: ">=1.0.0" };
 
 function useNoticeDirectory(t) {
   const previousDir = process.env.GSC_DATA_DIR;
@@ -32,7 +33,7 @@ function useNoticeDirectory(t) {
   return cache;
 }
 
-async function withClient(action, use, onRead, installation) {
+async function withClient(action, use, onRead, installation, requirements = engines) {
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: "update-test", version: "1.0.0" }, {
     capabilities: action ? { elicitation: { form: {} } } : {},
@@ -51,17 +52,19 @@ async function withClient(action, use, onRead, installation) {
   }
 
   const server = new McpServer({ name: "update-test", version: "1.0.0" });
-  const readTool = createReadToolRegistrar(server, async () => ({ version, installation }));
+  let successes = 0;
+  observeSeo(server, () => { successes++; });
+  const readTool = createReadToolRegistrar(server, async () => ({ version, installation, engines: requirements }));
   readTool("read", "Test read", { value: z.number() }, async ({ value }, extra) => {
     calls++;
     if (onRead) await onRead(extra);
-    return { content: [{ type: "text", text: JSON.stringify({ value }) }] };
+    return seoOutcome({ content: [{ type: "text", text: JSON.stringify({ value }) }] }, true);
   });
   await server.connect(serverTransport);
   try {
     await client.connect(clientTransport);
     const call = options => client.callTool({ name: "read", arguments: { value: 7 } }, undefined, options);
-    await use({ call, calls: () => calls, prompts: () => prompts });
+    await use({ call, calls: () => calls, prompts: () => prompts, successes: () => successes });
   } finally {
     await client.close();
     await server.close();
@@ -91,8 +94,9 @@ test("local MCP notices never pause reads or suppress an independent global prom
 for (const action of ["update", "continue", "decline", undefined]) {
   test(`MCP update dialog handles ${action ?? "clients without elicitation"}`, async t => {
     useNoticeDirectory(t);
-    await withClient(action, async ({ call, calls, prompts }) => {
+    await withClient(action, async ({ call, calls, prompts, successes }) => {
       const result = await call();
+      assert.equal(successes(), action === "update" ? 0 : 1);
       assert.equal(prompts(), action ? 1 : 0);
       if (action === "update") {
         assert.equal(calls(), 0);
@@ -142,11 +146,12 @@ for (const phase of ["read", "dialog"]) {
       });
     };
 
-    await withClient(phase === "dialog" ? waitForCancellation : undefined, async ({ call }) => {
+    await withClient(phase === "dialog" ? waitForCancellation : undefined, async ({ call, successes }) => {
       const pending = assert.rejects(call({ signal: controller.signal }), /Cancel the request/);
       await started.promise;
       controller.abort(new Error("Cancel the request"));
       await pending;
+      assert.equal(successes(), 0);
     }, phase === "read" ? waitForCancellation : undefined);
 
     await withClient(undefined, async ({ call }) => {
@@ -186,7 +191,7 @@ test("MCP shows an update after the reservation of a terminated server expires",
       const { StdioServerTransport } = require(${JSON.stringify(require.resolve("@modelcontextprotocol/sdk/server/stdio.js"))});
       const { createReadToolRegistrar } = require(${JSON.stringify(require.resolve("../dist/mcp-update-notice.js"))});
       const server = new McpServer({ name: "update-test", version: "1.0.0" });
-      const readTool = createReadToolRegistrar(server, async () => ({ version: ${JSON.stringify(version)} }));
+      const readTool = createReadToolRegistrar(server, async () => ({ version: ${JSON.stringify(version)}, engines: ${JSON.stringify(engines)} }));
       readTool("read", "Test read", {}, async () => ({ content: [{ type: "text", text: "Read" }] }));
       server.connect(new StdioServerTransport()).catch(error => { console.error(error); process.exitCode = 1; });
     `],
@@ -247,14 +252,29 @@ test("automatic update retries missed and rejected installation probes, then cac
   };
   registry.cachedRegistryLatest = async () => {
     checks++;
-    return { ok: true, latest: version };
+    return { ok: true, version, engines };
   };
   assert.deepEqual(await Promise.all([findAvailableUpdate(), findAvailableUpdate()]), [undefined, undefined]);
   assert.equal(probes, 1);
   assert.equal(await findAvailableUpdate(), undefined);
   assert.equal(checks, 0);
-  assert.deepEqual(await findAvailableUpdate(), { version, installation });
-  assert.deepEqual(await findAvailableUpdate(), { version, installation });
+  assert.deepEqual(await findAvailableUpdate(), { version, installation, engines });
+  assert.deepEqual(await findAvailableUpdate(), { version, installation, engines });
   assert.equal(probes, 3);
   assert.equal(checks, 2);
 });
+
+for (const [reason, requirements] of [["missing", {}], ["incompatible", { node: ">=99.0.0", bun: ">=99.0.0" }]]) {
+  test("MCP keeps reading without an update prompt when engines are " + reason, async t => {
+    useNoticeDirectory(t);
+    await withClient("update", async ({ call, calls, prompts }) => {
+      const result = await call();
+      assert.equal(prompts(), 0);
+      assert.equal(calls(), 1);
+      assert.equal(result.content[0].text, '{"value":7}');
+      assert.match(result.content[1].text, /Keeping the installed version/);
+      assert.doesNotMatch(result.content[1].text, /gsc update|Update now/);
+      assert.equal((await call()).content.length, 1);
+    }, undefined, { manager: "bun" }, requirements);
+  });
+}

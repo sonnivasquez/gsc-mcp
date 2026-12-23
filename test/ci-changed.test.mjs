@@ -10,6 +10,12 @@ const web = { ...none, web_changed: true };
 const core = { ...none, mcp_changed: true, bun_changed: true };
 const all = { ...core, web_changed: true };
 
+test('telemetry runs isolated D1 checks on Linux without requiring a web build', () => {
+  assert.deepEqual(classify(['telemetry/src/worker.ts']), { ...none, mcp_changed: true });
+  assert.deepEqual(classify(['telemetry/wrangler.jsonc', 'src/telemetry/contract.ts']), core);
+  assert.match(ci, /if: runner.os == 'Linux'\s+working-directory: telemetry/);
+});
+
 test('the PR and main path filters exclude only editorial documentation', () => {
   assert.match(ci, /pull_request:\n    paths: &ci-paths/);
   assert.match(ci, /push:\n    branches: \[main\]\n    paths: \*ci-paths/);

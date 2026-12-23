@@ -4,7 +4,7 @@ import { mkdtemp, rm, readFile, symlink, mkdir, readdir, stat, writeFile } from 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
-import { gscPageAudit, gscIndexingAudit, gscInternalLinkAudit, gscChangeImpact, gscMigrationAudit } from '../dist/audits/tools.js';
+import { completedAudit, gscPageAudit, gscIndexingAudit, gscInternalLinkAudit, gscChangeImpact, gscMigrationAudit } from '../dist/audits/tools.js';
 import { HistoryStore } from '../dist/audits/history.js';
 import { AuditSessionStore } from '../dist/audits/sessions.js';
 import { AuditContext } from '../dist/audits/context.js';
@@ -110,6 +110,10 @@ test('budget exhaustion yields a resumable audit and completed steps are not rep
   assert.equal(first.status, 'partial'); assert.ok(first.data.nextCursor);
   const second = await gscPageAudit({ siteUrl: SITE, cursor: first.data.nextCursor }, deps);
   assert.equal(second.data.complete, true);
+  assert.equal(completedAudit(first), false);
+  assert.equal(completedAudit(second), true);
+  const replay = await gscPageAudit({ siteUrl: SITE, cursor: first.data.nextCursor }, deps);
+  assert.equal(completedAudit(replay), false);
   assert.equal(calls.filter(c => c.url === `${SITE}a`).length, 1);
 });
 test('cursor cannot cross profiles or change original parameters', async () => {
@@ -352,6 +356,9 @@ test('all five audit tools complete through the actual MCP SDK protocol', async 
   const root = await mkdtemp(join(tmpdir(), 'gsc-audit-mcp-')); const saved = process.env.GSC_HISTORY; process.env.GSC_HISTORY = '1';
   const { deps, calls } = transport({ [`${SITE}a`]: html('a'), [`${SITE}old`]: new Response(null, { status: 301, headers: { location: `${SITE}a` } }) }, () => ({ rows: [] })); deps.historyRoot = root;
   const server = new McpServer({ name: 'audits-test', version: '1.0.0' }); registerAudits(server, deps);
+  const { observeSeo } = await import('../dist/mcp-update-notice.js');
+  let successes = 0;
+  observeSeo(server, () => { successes++; });
   const client = new Client({ name: 'audit-client', version: '1.0.0' }); const [c, s] = InMemoryTransport.createLinkedPair();
   try {
     await server.connect(s); await client.connect(c);
@@ -363,10 +370,12 @@ test('all five audit tools complete through the actual MCP SDK protocol', async 
     assert.equal((await call('gsc_indexing_audit', { siteUrl: SITE, urls: [`${SITE}a`] })).data.complete, true);
     assert.equal((await call('gsc_internal_link_audit', { siteUrl: SITE, startUrls: [`${SITE}a`] })).data.complete, true);
     const record = await call('gsc_change_impact', { siteUrl: SITE, action: 'record', change: { date: '2026-01-01', urls: [`${SITE}a`] } });
+    assert.equal(successes, 3);
     const analyzed = await call('gsc_change_impact', { siteUrl: SITE, action: 'analyze', changeId: record.data.id, saveSnapshot: true }); assert.ok(analyzed.data.summary.snapshotPath);
     assert.equal((await call('gsc_change_impact', { siteUrl: SITE, action: 'list', changeId: record.data.id })).data.snapshotsTotal, 1);
     await call('gsc_change_impact', { siteUrl: SITE, action: 'delete', changeId: record.data.id });
     assert.equal((await call('gsc_migration_audit', { sourceSiteUrl: SITE, targetSiteUrl: SITE, migrationDate: '2026-01-01', mappings: [{ oldUrl: `${SITE}old`, newUrl: `${SITE}a` }] })).data.complete, true);
+    assert.equal(successes, 5);
     const count = calls.length; await new Promise(resolve => setTimeout(resolve, 25)); assert.equal(calls.length, count);
   } finally { await client.close(); await server.close(); if (saved === undefined) delete process.env.GSC_HISTORY; else process.env.GSC_HISTORY = saved; await rm(root, { recursive: true, force: true }); }
 });

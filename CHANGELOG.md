@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.4.0
+
+**Compact analytics, simpler URL submissions and safer updates** · 2026-12-22
+
+- Usage statistics are optional worldwide. Interactive setup asks once. Press Enter to decline. No installation ID, usage counts or country estimate before consent.
+- Request compact JSON for Search Analytics and performance overviews while retaining the standard response by default.
+- Submit Indexing API notifications without repeated content-type warnings. Google still decides whether to index a URL.
+- The updater now checks the targeted package version against your runtime before offering or installing it.
+
+### Compatibility
+
+- Node 22 remains supported. Before skipping this release, check the runtime requirements of the version you plan to install.
+
+### Documentation
+
+- Interactive setup offers optional usage statistics once per data directory. Enter declines. Only consent permits a random installation ID, activity counts and a country estimate. Run gsc telemetry preview for an example or gsc telemetry disable to withdraw. Notice 4 adds gsc telemetry access for a private view of linked activity. Run gsc telemetry delete before uninstalling to request erasure. The notice explains international processing, up to 30 days of recovery history and the separate 30-day review of closed privacy correspondence. Earlier trial permissions do not carry over.
+
 ## 1.3.2
 
 **Clearer reports when data is missing** · 2026-12-17

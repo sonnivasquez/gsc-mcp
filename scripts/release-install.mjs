@@ -77,6 +77,34 @@ function aliasCommand(file, args, cwd, env) {
   return run(comspec, ['/d', '/v:off', '/s', '/c', `""${file}" ${args.join(' ')}"`], cwd, env, 30_000,
     { windowsVerbatimArguments: true });
 }
+async function checkTelemetry(base, entry, runtime, env) {
+  // Exercise the installed telemetry code, including lazy SDK dependencies,
+  // with synthetic counts only. No receiver, account or user data is involved.
+  const dataDir = path.join(base, 'telemetry-smoke');
+  const offline = { ...env, GSC_DATA_DIR:dataDir, GSC_UPDATE_CHECK:'0', GSC_TELEMETRY:'1', GSC_TELEMETRY_DISABLED:'0', CI:'0', DO_NOT_TRACK:'0', OTEL_SDK_DISABLED:'false', LC_ALL:'en_US' };
+  const telemetry = command => run(runtime, [entry, 'telemetry', command], base, offline);
+  const status = await telemetry('status');
+  assert.match(status, /sharing is off/);
+  assert.doesNotMatch(status, /blocked/);
+  assert.match(await run(runtime, [entry, 'telemetry', 'status'], base,
+    { ...offline, GSC_TELEMETRY:'0' }), /blocked/);
+  const preview = await telemetry('preview');
+  const example = JSON.parse(preview.slice(preview.indexOf('{')));
+  assert.equal(example.installation_id, '0'.repeat(64));
+  const smoke = `
+    const {createCounters} = require(process.argv[1]);
+    const counters = createCounters();
+    const counts = JSON.parse(process.argv[2]);
+    counters.collect(counts).then(actual => {
+      require('node:assert/strict').deepEqual(actual, counts);
+      console.log('collected');
+    }).finally(() => counters.shutdown());
+  `;
+  const result = await run(runtime, ['-e', smoke, path.join(path.dirname(entry), 'telemetry', 'metrics.js'),
+    JSON.stringify(example.counts)], base, offline);
+  assert.equal(result, 'collected');
+  assert(!fs.existsSync(path.join(dataDir,'.gsc-telemetry.json')), 'Telemetry state created during smoke');
+}
 async function checkInstall(base, entry, runtime, version, env, aliases) {
   // Single canonicalizer on both sides: temp roots may arrive in 8.3 short
   // spelling (C:\Users\RUNNER~1\...) while the installed CLI reports its
@@ -90,6 +118,8 @@ async function checkInstall(base, entry, runtime, version, env, aliases) {
   assert.equal(new Set(expectedTools).size, expectedTools.length, 'Duplicate canonical tool names');
   const invoke = args => run(runtime, [entry, ...args], base, env);
   assert.equal(await invoke(['--version']), version);
+  // Older tarballs can still be finalized from this checkout.
+  if (version.startsWith('1.4.')) await checkTelemetry(base, realEntry, runtime, env);
   const commands = aliases.length ? aliases.map(file => args => aliasCommand(file, args, base, env)) : [invoke];
   for (const command of commands) {
     assert.equal(await command(['--version']), version);

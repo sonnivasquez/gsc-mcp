@@ -58,4 +58,5 @@ case ":$PATH:" in
   *) echo "To use gsc in your terminal, add $(dirname "$GSC_INSTALL_BIN") to your PATH." ;;
 esac
 echo 'Starting read-only Quick Connect setup. Complete Google sign-in in your browser.'
+echo 'Optional usage statistics are off by default. Press Enter to decline. Details at https://gscmcp.dev/telemetry'
 exec "$GSC_INSTALL_BIN" setup --auth shared --access readonly </dev/tty

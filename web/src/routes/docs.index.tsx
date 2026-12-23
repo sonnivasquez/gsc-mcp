@@ -148,9 +148,18 @@ function InstallationPage() {
         <code>gsc_capabilities</code> to verify the running server version.
       </p>
       <p className="mt-3 text-base leading-relaxed text-ink-soft">
-        The assisted option compares your installed version against the npm registry
-        and, when behind, reinstalls the package for your current runtime, verifies
-        the new version, and reminds you to restart:
+        From 1.4.0, the updater checks the exact release against the running Node or Bun
+        executable, including with <code>--to</code>. If the requirement is missing or
+        incompatible, it keeps the installed package. Run <code>gsc doctor</code> offline
+        and compare the setup command with your MCP client&rsquo;s configured executable.
+        Bun can install a package that runs under Node.
+      </p>
+      <p className="mt-3 text-base leading-relaxed text-ink-soft">
+        <strong>Skipping 1.4.0?</strong> Older updaters lack this check. Before upgrading,
+        compare <code>npm view {PKG_NAME}@latest engines</code> with <code>node --version</code>{" "}
+        or <code>bun --version</code> for that executable. Upgrade the runtime or pin a
+        compatible 1.x release. For example, on Node 22 you can keep{" "}
+        <code>{PKG_NAME}@1.3.2</code> in the npx arguments.
       </p>
       <CmdBlock
         title="Update with the assisted updater"
@@ -208,9 +217,10 @@ function InstallationPage() {
       <Note tone="info" label="En español">
         <p className="m-0 font-semibold text-ink">En español</p>
         <p className="mt-2">
-          Las actualizaciones nunca rompen una instalación que funciona. Si un cambio
-          grande requiere migración, la herramienta la hace sola con respaldo de tu
-          configuración; nunca te pedirá pasos manuales.
+          Desde la 1.4.0, el asistente conserva la instalación si no puede verificar la compatibilidad.
+          Si te saltas esa versión, comprueba <code>npm view {PKG_NAME}@latest engines</code> y
+          la versión de Node o Bun que ejecuta tu cliente. Actualiza ese ejecutable o fija una
+          versión compatible. En Node 22 puedes mantener <code>{PKG_NAME}@1.3.2</code> en npx.
         </p>
         <p className="mt-2">
           También puedes actualizar con el asistente{" "}

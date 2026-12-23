@@ -116,6 +116,15 @@ The scripts never retry `npm publish` or GitHub writes. Access failures, ambiguo
 
 If installation still fails before publication, inspect the logs and confirm the stage job was skipped. For a new workflow attempt, rerun all jobs so the artifact is rebuilt and bound to the new attempt. If npm publication is uncertain, check the exact version in the registry before taking any action. Once npm has accepted the version, use only the finalization recovery procedure above.
 
+## Official MCP Registry
+
+The npm and GitHub workflows do not publish the [official MCP listing](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.sonnivasquez%2Fgsc-mcp/versions/latest). Track the Registry separately in the same release.
+
+1. Check out the exact release commit. Review `server.json`, its description, settings, transport, website and npm identifier. Both versions must match the release and the name must match the published npm `mcpName`. Verify npm integrity first.
+2. Run `node scripts/check-mcp-registry.mjs`. If it succeeds, record the result and skip publication. On a mismatch inspect both latest and the [exact version](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.sonnivasquez%2Fgsc-mcp/versions/1.4.0) (substitute the release version). A timeout or stale latest response does not prove the version is missing.
+3. Only after confirming the version is absent and publication is authorized, follow the [official instructions](https://modelcontextprotocol.io/registry/quickstart). From the release root authenticate as the GitHub namespace owner with `mcp-publisher login github` and run `mcp-publisher publish`. Keep credentials outside the repository and logs.
+4. Repeat the read-only check until the exact version and latest are both active and current. Record the public URLs and UTC time. Recheck after 24 hours and seven days. If already present, investigate propagation or [immutable versions](https://modelcontextprotocol.io/registry/versioning). Do not republish npm to fix a directory lag.
+
 ## Website deployment
 
 Website deployment is separate from npm publication. Adapt `web/wrangler.jsonc`, the domain in `web/src/lib/site.ts`, the package identity in `web/src/lib/package-info.ts`, public metadata and installer URLs for your fork. Use your own Cloudflare account and credentials.

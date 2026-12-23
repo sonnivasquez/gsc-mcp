@@ -20,6 +20,10 @@ function UninstallPage() {
       <h1 className="mt-0 font-display font-semibold tracking-[-0.02em] text-balance text-ink">
         Uninstall Google Search Console MCP
       </h1>
+      <p className="mt-3 leading-relaxed text-ink-soft">
+        Before removing the data directory, run <code>gsc telemetry delete</code>. If pending, keep the keys and retry later. A local reset cannot complete remote deletion.{" "}
+        <a href="/telemetry" className="underline">Usage statistics and controls</a>
+      </p>
       <Lead>
         Remove the global CLI and its entry from your MCP client. Your other client servers remain in place.
         Revoking Google access and deleting local credentials are separate optional steps.

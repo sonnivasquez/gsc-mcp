@@ -8,6 +8,12 @@ For English, see the [English quickstart](quickstart.md).
 
 Necesitas **Node.js 22 o superior**. El instalador usa npm de forma predeterminada. También puedes usar Bun como gestor de paquetes, pero Node sigue siendo necesario para ejecutar el comando `gsc`.
 
+Las estadísticas están desactivadas por defecto en todo el mundo. El asistente interactivo pregunta una vez por directorio. Enter rechaza. Para aceptar más adelante usa `gsc telemetry enable` y vuelve a conectar el MCP. [Consulta los datos y controles](https://gscmcp.dev/telemetry).
+
+Usa `gsc telemetry status` tras instalar globalmente con npm o Bun, `npx -y @sonnivasquez/gsc-mcp telemetry status` o `bunx @sonnivasquez/gsc-mcp telemetry status` con el mismo directorio de datos. Para bloquear la pregunta y los envíos, configura `GSC_TELEMETRY=0` en la terminal o en el plugin. En Docker usa `-e GSC_TELEMETRY=0`. El agente debe dejarte la decisión.
+
+En una terminal privada, usa `gsc telemetry access` y escribe `access` para consultar la actividad vinculada. Enter cancela. Usa `gsc telemetry disable` para retirar el permiso sin conexión y `gsc telemetry delete` para solicitar el borrado antes de desinstalar.
+
 ### curl
 
 Instala la última versión de forma global y abre la configuración:
@@ -100,7 +106,11 @@ versión 1.2.0. [Ejemplos de Search Analytics](tools.md#ejemplos-de-search-analy
 
 El actualizador conserva tus tokens de Google, perfiles y configuraciones de clientes. Revisa las notas de la versión por si necesita pasos específicos y reinicia tu cliente MCP después de actualizar.
 
-La vía asistida comprueba el registro, reinstala y verifica:
+Desde la 1.4.0, el actualizador verifica los requisitos de la versión elegida, incluso con `--to`. Si el ejecutable actual es incompatible o faltan requisitos verificables, conserva el paquete. Ejecuta `gsc doctor` sin conexión para ver el gestor de instalación, la versión de Node o Bun y el comando que escribiría el asistente. Compara la ruta con la configurada en tu cliente. Una instalación de Bun puede arrancar con Node.
+
+**Si vienes de una versión anterior y te saltas la 1.4.0**, el actualizador antiguo carece de esta protección. Antes de actualizar, ejecuta `npm view @sonnivasquez/gsc-mcp@latest engines` y consulta la versión del ejecutable del cliente con `node --version` o `bun --version`. Para un destino concreto, sustituye `latest` por su versión exacta. Actualiza ese ejecutable o fija una 1.x compatible. Por ejemplo, en Node 22 puedes mantener `@sonnivasquez/gsc-mcp@1.3.2` en los argumentos de npx. Para un plugin o una ruta local, cambia la copia que usa el cliente. Reconecta y comprueba `gsc_capabilities`.
+
+Para actualizar una instalación global compatible, ejecuta
 
 ```bash
 gsc update
@@ -126,7 +136,7 @@ Con Bun, ejecuta `bun install -g @sonnivasquez/gsc-mcp`. Después de actualizar,
 Para quedarte en una versión concreta o volver atrás, indica la versión:
 
 ```bash
-npm install -g @sonnivasquez/gsc-mcp@1.0.0
+npm install -g @sonnivasquez/gsc-mcp@1.3.2
 ```
 
 Actualizar, fijar o revertir versión no toca tus tokens de Google, tus perfiles ni la configuración de tus clientes. Para quitar el CLI, usa `npm uninstall -g @sonnivasquez/gsc-mcp` o `bun remove -g @sonnivasquez/gsc-mcp`. Quitar el paquete tampoco elimina tus tokens locales de Google. Consulta la [guía de desinstalación](https://gscmcp.dev/docs/uninstall) si también quieres borrar los datos locales o revocar el acceso.

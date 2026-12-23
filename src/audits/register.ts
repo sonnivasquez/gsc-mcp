@@ -1,8 +1,8 @@
-import { registerClosedTool } from "../mcp-update-notice.js";
+import { registerClosedTool, seoOutcome } from "../mcp-update-notice.js";
 import type { AuditDeps } from "./context.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { gscPageAudit, gscIndexingAudit, gscInternalLinkAudit, gscChangeImpact, gscMigrationAudit } from "./tools.js";
+import { completedAudit, gscPageAudit, gscIndexingAudit, gscInternalLinkAudit, gscChangeImpact, gscMigrationAudit } from "./tools.js";
 import { toolDescription } from "../tool-descriptions.js";
 const common = {
   siteUrl: z.string().min(1).describe("Exact GSC property identifier; URLs must belong to this property"),
@@ -14,7 +14,9 @@ const common = {
 const range = z.strictObject({ startDate: z.string(), endDate: z.string() });
 const urls = (max: number) => z.array(z.string()).min(1).max(max);
 export function registerAudits(server: McpServer, deps: AuditDeps = {}): void {
-  const result = (value: unknown) => ({ content: [{ type: "text" as const, text: JSON.stringify(value, null, 2) }] });
+  const result = (value: Parameters<typeof completedAudit>[0]) => seoOutcome(
+    { content: [{ type: "text" as const, text: JSON.stringify(value, null, 2) }] }, completedAudit(value),
+  );
   registerClosedTool(server, "gsc_page_audit", toolDescription("gsc_page_audit"), { ...common, urls: urls(5).optional() }, async (input, extra) => result(await gscPageAudit(input, { ...deps, signal: extra.signal })));
   registerClosedTool(server, "gsc_indexing_audit", toolDescription("gsc_indexing_audit"), { ...common, urls: urls(10000).optional(), sitemapUrls: urls(100).optional(), selection: z.enum(["sitemap_order", "recent_lastmod"]).optional(), inspectLimit: z.number().int().min(1).max(10).optional() }, async (input, extra) => result(await gscIndexingAudit(input, { ...deps, signal: extra.signal })));
   registerClosedTool(server, "gsc_internal_link_audit", toolDescription("gsc_internal_link_audit"), { ...common, startUrls: urls(100).optional(), sitemapUrls: urls(100).optional(), maxPages: z.number().int().min(1).max(500).optional(), batchSize: z.number().int().min(1).max(50).optional() }, async (input, extra) => result(await gscInternalLinkAudit(input, { ...deps, signal: extra.signal })));

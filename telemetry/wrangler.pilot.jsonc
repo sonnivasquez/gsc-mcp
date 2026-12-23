@@ -1,0 +1,30 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "gsc-telemetry-pilot",
+  "account_id": "c251cb6323883d1617acb7e823f138c1",
+  "main": "src/pilot.ts",
+  "compatibility_date": "2026-10-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "send_metrics": false,
+  "observability": { "enabled": false, "logs": { "enabled": false }, "traces": { "enabled": false } },
+  "routes": [{ "pattern": "telemetry.gscmcp.dev", "custom_domain": true }],
+  "vars": {
+    "INGEST": "on",
+    "DAILY_LIMIT": "1000",
+    "VERSIONS": "1.4.0"
+  },
+  "secrets": { "required": ["KEYRING", "PANEL_PASSWORD", "PILOT_TOKEN", "ACCESS_EMAIL", "ACCESS_ISSUER", "ACCESS_AUD"] },
+  "durable_objects": { "bindings": [{ "name": "EXPIRY", "class_name": "Expiry" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Expiry"] }],
+  "d1_databases": [{
+    "binding": "DB",
+    "database_name": "gsc-telemetry-pilot",
+    "database_id": "c2f4365f-c48a-4823-9c39-f4360361b4d6",
+    "migrations_dir": "migrations"
+  }],
+  "ratelimits": [{
+    "name": "LIMITER", "namespace_id": "1402",
+    "simple": { "limit": 120, "period": 60 }
+  }]
+}

@@ -1,5 +1,9 @@
 # Troubleshooting
 
+## La pregunta de estadísticas no aparece
+
+Solo se pregunta en la configuración interactiva, una vez por directorio. Una actualización, la ejecución sin terminal y `--yes` nunca activan la telemetría. Para decidir usa `gsc telemetry enable` en tu terminal y vuelve a conectar el MCP. Comprueba el estado con `gsc telemetry status` y consulta un ejemplo ficticio con `gsc telemetry preview`. [Detalles y borrado](https://gscmcp.dev/telemetry).
+
 ## La configuración (setup) termina en silencio
 
 Es lo normal: `gsc setup` muestra el título, una línea por paso y una de

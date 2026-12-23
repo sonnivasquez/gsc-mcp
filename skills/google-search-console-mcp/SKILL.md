@@ -4,10 +4,12 @@ description: "Use the local Google Search Console MCP for GSC performance, gener
 license: Apache-2.0
 metadata:
   author: "sonnivasquez"
-  version: "1.3.2"
+  version: "1.4.0"
 ---
 
 ## Activation Contract
+
+Leave optional usage sharing off during assisted setup. Never grant consent, answer the usage prompt for the user or read their telemetry file. If asked, point to `gsc telemetry preview` and `gsc telemetry status`.
 
 Use when the user asks about Search Console data: performance, queries,
 pages, countries, devices, image search, index inspection, sitemaps,

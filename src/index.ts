@@ -6,7 +6,8 @@ async function main() {
   const code = await runCli(process.argv.slice(2), {
     serve: async (opts) => {
       const { serve } = await import("./server.js");
-      await serve(opts);
+      const { telemetryReceiver } = await import("./telemetry/policy.js");
+      await serve(opts, telemetryReceiver);
     },
     setup: async (args) => {
       const { runSetup } = await import("./setup.js");

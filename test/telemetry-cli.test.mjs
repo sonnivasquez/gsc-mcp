@@ -1,0 +1,237 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { CLI_TEST_TIMEOUT_MS, homeEnvironment } from "./helpers/subprocess.mjs";
+import { parseCountsV1 } from "../dist/telemetry/contract.js";
+import { NOTICE } from "../dist/telemetry/preferences.js";
+
+test("the website and shipped privacy notice match the consent version and D1 recovery window", () => {
+  for (const [path, label, window] of [
+    ["web/src/routes/telemetry.tsx", "NOTICE", "30 more days"],
+    ["PRIVACY.md", "Aviso", "30 días más"],
+  ]) {
+    const text = readFileSync(new URL("../" + path, import.meta.url), "utf8");
+    assert.ok(text.includes(label + " " + NOTICE), path);
+    assert.ok(text.includes(window), path);
+    assert.ok(text.includes("gsc telemetry access"), path);
+    assert.match(text, /30 days after closing each case|30 días del cierre de cada caso/);
+    assert.ok(text.includes("privacy@gscmcp.dev"), path);
+    assert.ok(text.includes("https://developers.cloudflare.com/d1/reference/time-travel/"), path);
+  }
+});
+
+// Run the compiled CLI with a fake terminal and synthetic Search Console data.
+// Fail even when application code catches a network exception.
+const driver = `
+  const opts = JSON.parse(process.env.INPUT);
+  const offline = () => { console.error("NETWORK_ATTEMPT"); throw Error("offline"); };
+  global.fetch = async (url, options) => {
+    if (opts.access && url === "https://telemetry.gscmcp.dev/v1/access") {
+      const payload = JSON.parse(options.body);
+      if (Object.keys(payload).join() !== "access_secret" || !/^[a-f0-9]{64}$/.test(payload.access_secret) ||
+          options.method !== "POST" || options.redirect !== "error" || options.credentials !== "omit") return offline();
+      if (opts.access === "injected") return Response.json({records:[], key:"PRIVATE_CANARY"});
+      if (opts.access === "big") return Response.json({records:["PRIVATE_CANARY".repeat(17000)]});
+      if (opts.access === "error") return new Response("PRIVATE_CANARY",{status:503});
+      return Response.json({records:[{day:"2026-12-22",metric:"active_day",period:"2026-12-22",dimension:"",eligible:0}]});
+    }
+    if (!opts.erase || url !== "https://telemetry.gscmcp.dev/v1/delete" || options.method !== "POST") return offline();
+    const data = JSON.parse(options.body);
+    if (Object.keys(data).join() !== "deletion_secret,id_version" || data.id_version !== 2 || options.redirect !== "error") return offline();
+    return new Response(null, {status: opts.erase});
+  };
+  require("node:net").Socket.prototype.connect = offline;
+  require("node:dns").lookup = offline;
+  if (opts.tty) {
+    Object.defineProperty(process.stdin, "isTTY", { value: true });
+    Object.defineProperty(process.stdout, "isTTY", { value: !opts.redirected });
+    require("./dist/setup/flow.js").terminalPromptAdapter = (silent) => ({
+      interactive: !silent, close() {},
+      choose: async (_, __, fallback) => fallback,
+      text: async (question, fallback) => {
+        if (/^1\\)|reset|Type access|Escribe access/.test(question)) {
+          console.log(question);
+          return opts.answers.shift() || fallback;
+        }
+        return fallback;
+      },
+    });
+  }
+  const cli = require("./dist/cli.js");
+  cli.runCli(opts.args, {
+    setup: args => require("./dist/setup.js").runSetup(args, {
+      listSitesRaw: async () => ({ siteEntry: [{ siteUrl: "sc-domain:a.example" }] }),
+    }),
+  }).then(code => { process.exitCode = code; });
+`;
+
+function cliTest(name, fn) {
+  test(name, { timeout: CLI_TEST_TIMEOUT_MS }, () => {
+    const home = mkdtempSync(join(tmpdir(), "gsc-telemetry-cli-"));
+    const dir = join(home, "data");
+    const file = join(dir, ".gsc-telemetry.json");
+    const key = join(home, "example.json");
+    writeFileSync(key, JSON.stringify({
+      type: "service_account", client_email: "test@example.iam.gserviceaccount.com",
+      private_key: "-----BEGIN PRIVATE KEY-----\\nfake\\n-----END PRIVATE KEY-----\\n",
+    }));
+    const setup = ["setup", "--auth", "service-account", "--key-file", key, "--client", "print",
+      "--site", "sc-domain:a.example", "--language", "es"];
+    const env = { ...process.env };
+    for (const k of Object.keys(env)) {
+      if (/^(GSC_|OTEL_|CI$|DO_NOT_TRACK$|GOOGLE_)/.test(k)) delete env[k];
+    }
+    const run = (cmd, { tty = false, erase, access, answers = [], redirected = false, code = 0, extra = {} } = {}) => {
+      const args = typeof cmd === "string" ? ["telemetry", ...cmd.split(" ")] : cmd;
+      const result = spawnSync("node", ["-e", driver], {
+        env: { ...env, ...homeEnvironment(home), LC_ALL: "en_US", GSC_DATA_DIR: dir, GSC_UPDATE_CHECK: "0",
+          INPUT: JSON.stringify({ args, tty, erase, access, answers, redirected }), ...extra },
+        input: "1\n", encoding: "utf8", timeout: 15000,
+      });
+      const output = result.stdout + result.stderr;
+      assert.doesNotMatch(output, /NETWORK_ATTEMPT/);
+      assert.equal(result.status, code, result.error?.message ?? output);
+      return output;
+    };
+    try { fn({ run, setup, file, state: () => JSON.parse(readFileSync(file, "utf8")) }); }
+    finally { rmSync(home, { recursive: true, force: true }); }
+  });
+}
+
+cliTest("the environment never consents, only an explicit interactive choice creates an ID", ({run,setup,state}) => {
+  const opts = { tty:true, extra:{ GSC_TELEMETRY:"1" } };
+  assert.match(run(setup, opts), /Compartir estadísticas/);
+  assert.equal(state().active, null);
+  assert.match(run("enable", {...opts, answers:["1"]}), /consent saved/);
+  assert.match(state().active.installation_id, /^[0-9a-f]{64}$/);
+  assert.doesNotMatch(run(setup, opts), /Compartir estadísticas/);
+});
+
+cliTest("silent, dry run, --yes, redirected and CI setup never consent, even with piped input", ({ run, setup, file }) => {
+  for (const opts of [{}, { tty: true, redirected: true }, { tty: true, extra: { CI: "true" } }]) {
+    assert.doesNotMatch(run(setup, opts), /Compartir estadísticas/);
+  }
+  for (const flag of ["--yes", "--dry-run"]) {
+    assert.doesNotMatch(run([...setup, flag], { tty: true, answers: ["1"] }), /Compartir estadísticas/);
+  }
+  assert.match(run("enable", { code: 1 }), /interactive terminal/);
+  assert.match(run("enable", { tty: true, code: 1, extra: { DO_NOT_TRACK: "1" } }), /blocked/);
+  run("enable --yes", { tty: true, code: 2 });
+  run("reset --yes", { tty: true, code: 2 });
+  assert.equal(existsSync(file), false);
+});
+
+cliTest("setup offers one localized choice, details and Enter leave a persistent refusal", ({ run, setup, state }) => {
+  const output = run(setup, { tty: true, answers: ["3", ""] });
+  assert.match(output, /Compartir estadísticas/);
+  assert.match(output, /Ejemplo ficticio/);
+  const firstChoice = output.split("1) Sí, compartir")[0];
+  assert.match(firstChoice, /Aviso 4/);
+  assert.match(firstChoice, /Sonni Vasquez en Perú/);
+  assert.match(firstChoice, /90 días.*30 días/);
+  assert.match(firstChoice, /privacy@gscmcp\.dev/);
+  assert.match(output, /No, gracias.*\[2\]/);
+  assert.equal(state().active, null);
+  assert.doesNotMatch(run(setup, { tty: true, answers: ["1"], extra: { GSC_TELEMETRY: "1" } }), /Compartir estadísticas/);
+  run(["--version"]);
+  assert.equal(state().active, null);
+  run("enable", { tty: true, answers: ["yes"] });
+  assert.equal(state().active, null);
+  run("enable", { tty: true, answers: ["1"] });
+  assert.equal(state().active.locale, "en");
+  assert.match(run("disable"), /sharing is off/);
+  assert.equal(state().active, null);
+  assert.doesNotMatch(run(setup, { tty: true }), /Compartir estadísticas/);
+});
+
+cliTest("preview is synthetic and status, diagnostics and repeat setup never reveal the ID or secret", ({ run, setup, file, state }) => {
+  const preview = run("preview");
+  assert.match(preview, /Notice 4/);
+  assert.match(preview, /Sonni Vasquez in Peru/);
+  assert.match(preview, /90 days.*30 days/);
+  const example = JSON.parse(preview.slice(preview.indexOf("{")));
+  assert.equal(example.installation_id, "0".repeat(64));
+  assert.ok(parseCountsV1(JSON.stringify(example), Date.parse("2026-12-18"), new Set(["1.4.0"])));
+  assert.match(run("status"), /sharing is off/);
+  assert.equal(existsSync(file), false);
+  run(setup, { tty: true, answers: ["1"] });
+  const { secret, installation_id, locale } = state().active;
+  assert.equal(locale, "es");
+  assert.equal(run("preview"), preview);
+  const status = run("status", { extra: { GSC_TELEMETRY: "0", LC_ALL: "es_PE" } });
+  assert.match(status, /Consentimiento/);
+  assert.ok(status.includes("Aviso 4 (es) aceptado el " + new Date(state().active.acceptedAt).toISOString()));
+  assert.match(run("status"), /Notice 4 \(es\) accepted on/);
+  assert.match(status, /bloquea/);
+  const output = status + run(setup, { tty: true }) + run(["doctor"]) + run(["--help"]);
+  assert.doesNotMatch(output, /Compartir estadísticas/);
+  assert.ok(!output.includes(secret) && !output.includes(installation_id));
+  assert.equal(state().active.installation_id, installation_id);
+  assert.match(run("delete"), /No remote request/);
+  assert.equal(state().active, null);
+});
+
+cliTest("pending delete is explicit, reset requires confirmation, malformed preferences do not break setup", ({ run, state, file, setup }) => {
+  run("enable", { tty: true, answers: ["1"] });
+  const fixture = state();
+  fixture.active.lastAttempt = fixture.active.acceptedAt;
+  writeFileSync(file, JSON.stringify(fixture));
+  assert.match(run("delete", { code: 1, erase: 503 }), /pending/);
+  assert.equal(state().active, null);
+  assert.match(run("status"), /pending/);
+  assert.match(run("reset", { code: 1 }), /interactive/);
+  assert.match(run("reset", { tty: true }), /Cancelled/);
+  assert.equal(state().retired.length, 1);
+  assert.match(run("reset", { tty: true, answers: ["reset"] }), /lose the ability/);
+  assert.deepEqual(state().retired, []);
+  writeFileSync(file, "DO_NOT_PRINT");
+  assert.doesNotMatch(run("status", { code: 1 }), /DO_NOT_PRINT/);
+  const output = run(setup, { tty: true });
+  assert.match(output, /No se pudieron verificar/);
+  assert.doesNotMatch(output, /DO_NOT_PRINT|Compartir estadísticas/);
+});
+
+cliTest("only an explicit delete submits a pending deletion key", ({run,state,file}) => {
+  run("enable", { tty:true, answers:["1"] });
+  const fixture = state();
+  fixture.active.lastAttempt = fixture.active.acceptedAt;
+  writeFileSync(file,JSON.stringify(fixture));
+  run("disable");
+  assert.equal(state().retired.length,1);
+  assert.match(run("delete",{erase:204}), /confirmed.*suppression.*90 days.*30 more days/);
+  assert.deepEqual(state().retired,[]);
+});
+
+cliTest("private access requires a live local key, an interactive request and an exact confirmation", ({run,state,file}) => {
+  const yes = {tty:true, answers:["access"]};
+  assert.match(run("access",yes),/No eligible local read keys/);
+  assert.equal(existsSync(file),false);
+  run("enable",{tty:true,answers:["1"]});
+  assert.match(run("access",yes),/No eligible local read keys/);
+  const saved = state();
+  saved.active.lastAttempt = saved.active.acceptedAt;
+  writeFileSync(file,JSON.stringify(saved));
+  assert.match(run("access",{code:1}),/interactive/);
+  assert.match(run("access",{...yes,redirected:true,code:1}),/interactive/);
+  assert.match(run("access",{...yes,extra:{GSC_TELEMETRY:"0"},code:1}),/blocked/);
+  assert.match(run("access",{tty:true,answers:[""]}),/Cancelled/);
+  assert.match(run("access",{tty:true,answers:["1"]}),/Cancelled/);
+  run("access --yes",{...yes,code:2});
+  for (const access of ["injected","big","error"]) {
+    const output = run("access",{...yes,access,code:1});
+    assert.doesNotMatch(output,/PRIVATE_CANARY/);
+    assert.match(output,/Could not retrieve/);
+  }
+  const output = run("access",{...yes,access:"ok"});
+  assert.match(output,/active_day/);
+  assert.doesNotMatch(output,/[0-9a-f]{64}|installation_id|deletion_secret|access_secret/);
+  assert.deepEqual(state(),saved);
+  run("disable");
+  assert.match(run("access",{...yes,access:"ok",extra:{LC_ALL:"es_PE"}}),/clave de lectura/);
+  assert.equal(state().active,null);
+  run("delete",{erase:204});
+  assert.match(run("access",yes),/No eligible local read keys/);
+});

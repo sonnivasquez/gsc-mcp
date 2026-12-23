@@ -27,3 +27,4 @@ client_secret*.json
 credentials.json
 oauth-token*.json
 service-account*.json
+.gsc-telemetry.json*

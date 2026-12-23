@@ -64,8 +64,10 @@ export function DataFlowDiagram({ compact = false }: { compact?: boolean }) {
         <span>
           Tokens stay on this machine in <code className="font-mono text-xs text-ink">~/.gsc-mcp/</code> (dir{" "}
           <span className="tnum font-mono text-xs">0700</span>, file{" "}
-          <span className="tnum font-mono text-xs">0600</span>). Tool responses travel the whole chain —{" "}
-          <em>local</em> means no backend of ours, not invisible answers.
+          <span className="tnum font-mono text-xs">0600</span>). Tool responses travel the whole chain.
+          <br />
+          <a href="/telemetry" className="underline">Optional usage counts</a> (off by default) ·
+          Local MCP → Cloudflare only after consent. No Search Console results are included.
         </span>
       </figcaption>
     </figure>

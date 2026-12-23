@@ -1,0 +1,116 @@
+# GSC MCP telemetry · opt-in client and synthetic pilot
+
+The Worker has its own package, D1 migration and [Wrangler configuration](wrangler.jsonc). It shares the [v1 validator](../src/telemetry/contract.ts) with the MCP. The site and the npm package receive no D1 credentials. Only explicit local consent permits counts from a new MCP session. The production client uses fixed HTTPS endpoints and has no pilot credential. The default Worker has no route, preview or usable database ID, and both the ingestion switch and daily allowance are off.
+
+## Reproduce locally
+
+Use Node 24. In the repository root install the locked dependencies and run `npm run build:node`. Then run the following inside `telemetry/`.
+
+```sh
+export WRANGLER_SEND_METRICS=false
+npm ci --ignore-scripts --no-audit --no-fund
+npm run check
+npm test
+npm run capacity
+npm run demo
+```
+
+Open `.local/demo.html` for an offline preview with fictitious data. The preview contains no client identifiers or credentials. Tests run the Worker in Miniflare with ephemeral databases, generated keys, a fixed clock and a test-only row counter. `npm run check` generates local binding types, checks TypeScript and runs [Wrangler in dry-run mode](https://developers.cloudflare.com/workers/wrangler/commands/workers/). The compatibility date matches the latest date supported by the pinned local workerd. To separately verify the migration on a fresh disposable local database, use `npx --no-install wrangler d1 migrations apply DB --local --persist-to .local/validation`.
+
+## Closed volunteer rehearsal
+
+Run `npm run rehearse:volunteers` in this directory after building the parent project. CI runs it through `npm test`. The rehearsal creates temporary private builds and exercises consent, client eligibility, real OpenTelemetry counters and the separate volunteer Worker with ephemeral D1. It checks simultaneous claims, withdrawal, access, deletion and the exact seven-day boundary with simulated clocks. A separate race test runs the unmodified database trigger with the system clock.
+
+The [volunteer configuration](wrangler.volunteers.jsonc) starts without a route, usable database or intake. Its separate database requires the base migration and [trial admission schema](volunteers.sql). Keep the trial schema out of the original pilot and production databases. The private build and receiver enforce the same window. The public package remains independent. The [closed trial checklist](../docs/volunteer-trial.md) is retained for reference. Version 1.4.0 uses only synthetic fixtures.
+
+## Isolated Cloudflare rehearsal
+
+The [rehearsal Worker](wrangler.rehearsal.jsonc) at `trial.gscmcp.dev` has an independent EU database, keyring, rate limiter and Access application. Its only operator uses the owner policy for `/dashboard`. The dashboard labels all observations as synthetic. The Worker never reads a country for this rehearsal. Ordinary clients and previously issued pilot keys cannot access any data route.
+
+1. Check the account, dedicated database and Access application. Apply the base and trial schemas once to an empty database. Set all required secrets via protected input. Keep the manifest, test keys and owner information out of Git, frontend assets, URLs and logs.
+2. Deploy closed first. Expect an Access redirect for the dashboard and 403 for unauthenticated POSTs. Only the test harness adds `X-GSC-Rehearsal` on data routes. Counts also require `X-GSC-Invitation`. Use distinct generated keys and a time-limited synthetic manifest. An earlier simulated start allows testing a live cutoff without reducing the 168-hour window.
+3. During the approved window override ingestion and quota for that deployment only. Exercise two consenting disposable directories, including a decline, duplicate, attempted third identity, withdrawal, access isolation, deletion and replay. Check aggregated D1 counts without reading identifiers. Rejected requests must not consume the daily allowance.
+4. At the deadline, confirm rejection with intake still enabled. Verify access and erasure independently. The authenticated, empty `POST /_purge` runs the scheduled retention routine against this rehearsal database only. Check that an expired fixture disappears and current suppressions remain.
+5. Redeploy the checked-in settings with ingestion off and zero allowance. Verify the effective bindings, scheduled trigger, paused response, anonymous denial and zero linked activity. Retire temporary credentials and do not copy any rehearsal records into production.
+
+## Capacity rehearsal
+
+`npm run capacity` runs locally against an ephemeral D1 database. It calls the compiled MCP marker logic, simulates one UTC day and checks that deletion remains available after the daily allowance is exhausted. Linux CI runs this check. No Cloudflare credentials are required.
+
+The 1,000-unit pilot allowance counts submitted metric increments, including duplicates. One HTTP request can carry several increments. For a successful directory with one connection and a separate successful operation, the following examples assume a stable version and no replays.
+
+| Activity in the data directory | Increments per day | Complete directories per 1,000 increments |
+| --- | ---: | ---: |
+| First observation, one client | 7 | 142 |
+| First observation, two clients | 8 | 125 |
+| Returning within the same week and month | 2 | 500 |
+| Returning in a new week within the month | 5 | 200 |
+| Returning in a new week and month | 6 | 166 |
+
+The rehearsal repeats a mix of one first observation, four same-week returns and five new-week returns per ten directories. That consumes 40 increments, so 250 complete directories fit and 1,000 would need 4,000 increments. The mix is an assumption. Different ordering can split a directory's connection and activity across accepted and rejected batches. Treat periods with dropped batches as incomplete.
+
+The fixture seeds 90,000 connection marks, checks both hidden and fully covered panel queries, purges one expired day and submits 2,000 batches. Timing on a laptop cannot establish Worker CPU or a maximum request rate. To isolate daily accounting, the local test raises only its own burst limit. The deployed [rate limiter](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/) is approximate and scoped by location and route.
+
+Before increasing traffic, review peak usage across the account and compare [Worker CPU and requests](https://developers.cloudflare.com/workers/platform/limits/), [D1 reads, writes and storage](https://developers.cloudflare.com/d1/platform/pricing/) and [alarm usage](https://developers.cloudflare.com/durable-objects/platform/pricing/). Include rejected requests, deletions, full panel refreshes and daily expiry in the estimate. A full 28-day card can scan up to 28,000 connection marks at the pilot allowance. Avoid automatic polling. Confirm edge deployment propagation after rotating test credentials before interpreting rejection codes as availability failures.
+
+## Individual activity and erasure
+
+Notice 4 uses a new installation identity. The client derives a read key from a random deletion key, then derives the public ID from the read key. Only the ID travels with counts. Treat both keys as credentials. Never log request bodies or send keys to support.
+
+- `POST /v1/access` accepts only the read key after explicit terminal confirmation. The receiver recomputes the ID and looks up unexpired activity across the active and previous server keys. Responses are private and uncached. The client validates the schema and limits each report to 1,024 marks and 192 KiB. An oversized report fails without truncation. Requests consume no daily increments, cannot delete and never compute a country.
+- `POST /v1/delete` requires the deletion key and `id_version: 2` for these identities. Earlier trial identities retain deletion with the legacy format and have no read key. The server must support both formats before updating clients. Never retry a v2 erasure as legacy.
+- Both routes remain available with ingestion paused. Keep the directory for manual retry if the receiver is unavailable. A successful read covers current usage marks only. Direct other rights requests to the private contact in the [notice](../PRIVACY.md).
+
+## Remote synthetic pilot
+
+The separate `wrangler.pilot.jsonc` binds the pilot database in the EU. Cloudflare Access covers only `/dashboard`. The Worker verifies the signed Access token against the configured issuer, application audience, expiration and exact owner email. The counts, access and deletion routes also require a separate pilot key. The test harness supplies it through stdin. The public MCP never receives that secret. Only synthetic packets are accepted for tests, with the country forced to unknown. Normal MCP requests cannot populate this database. The daily limit of 1,000 increments counts repeats and does not cap platform charges.
+
+### Verify a private deployment
+
+1. Confirm the active version, the pilot binding and the remaining UTC allowance. Check that anonymous dashboard requests redirect to Access and that `node checks/expiry.mjs status` reports a healthy daily alarm. Pass the private pilot key on stdin to both scripts. Never put it in command arguments.
+2. After building the parent project, run `node checks/pilot.mjs` from this directory away from UTC midnight. It checks all three anonymous POSTs and an authenticated read with an unrelated key before submitting counts. A 403 with the correct credential can occur during propagation. Check the active deployment and repeat a read first. Never retry a write to diagnose a credential change.
+3. The fixture submits **12 increments** including repeats. Two simulated clients share one directory. Expect exactly eight linked records and two unknown country contributions. The read with an unrelated key stays empty. Withdrawal leaves the report unchanged. Erasure and replay must each leave an empty report.
+4. Compare D1 aggregates before and after, with no other test traffic. Expect zero additional live marks, one additional suppression entry per active server key, unchanged verified coverage and zero known countries. Review any difference before writing again. Preserve the disposable directory if erasure is pending. When changing identity formats, also test a legacy synthetic connection, erasure and replay separately. Its two submitted increments should produce one grouped connection and no remaining activity.
+
+The pilot uses one [Durable Object alarm](https://developers.cloudflare.com/durable-objects/api/alarms/) for its database. It stores only timestamps, wakes daily at 00:05 UTC and retries failed purges after 15 minutes. After deployment, supply the pilot key on stdin to `node checks/expiry.mjs start` to arm and verify the initial run. Repeat with `node checks/expiry.mjs status` to check the last run and next wake-up without changing the schedule. A deployment can take time to propagate. Check the result before repeating a maintenance command. Neither the CLI nor regular ingestion can start a timer.
+
+Store `ACCESS_EMAIL`, `ACCESS_ISSUER` (the exact HTTPS team origin) and `ACCESS_AUD` in Worker secrets. Configure an Access Allow rule for the same single email, then check that anonymous dashboard requests redirect and unauthenticated POSTs return 403 without redirects. Verify the owner session independently. Basic authentication is for the isolated local Worker. The pilot rejects Basic credentials. The normal Worker has a separate daily maintenance handler. Verify scheduling for each environment. Before accepting real data provision a separate database and keys, protect the private dashboard, test retention and alerts, review the privacy controls and obtain approval. Never point production at the pilot database or count test traffic in adoption metrics.
+
+## Pilot diagnostics
+
+The pilot panel explicitly labels synthetic data and shows daily increments consumed and how many of the last 28 closed UTC days are verified. A dash indicates insufficient coverage or a small group. Never certify test days to make those charts populate.
+
+The private harness reports a bounded `X-GSC-Pilot-Reason` for selected failures. Public submissions and the normal client receive no diagnostic details.
+
+| Reason | Check |
+| --- | --- |
+| `paused`, `settings` | Check the active deployment, ingestion switch, daily limit and secret bindings. Never print the values of secrets. |
+| `burst`, `quota` | Allow the burst window to clear or wait for the UTC daily reset. |
+| `storage`, `limiter`, `receiver` | Inspect aggregate D1 and Worker metrics by time, version and status. Preserve the deletion key on failure. |
+| `expiry`, `expiry-busy` | Check the alarm status after propagation. The Worker reacquires the timer once for explicitly retryable errors. It skips retries on overload. |
+
+Compare the Worker execution outcome with the HTTP status. A handled 503 can have a successful execution outcome. Avoid attributing an outage to CPU, D1, or deployment propagation from the HTTP status alone. Keep raw exceptions, request bodies and JWTs out of logs. During a stability check, space synthetic runs apart, check deletion and suppressed replays in each run, then compare aggregate D1 totals with the starting values.
+
+## Boundaries
+
+- `POST /v1/counts` accepts at most 2,048 bytes and eight unit increments. Daily, monthly and ISO week keys are UTC. The client controls opt-in. The public ID proves neither consent nor identity. The server accepts only versions in `VERSIONS`. Requests can be fabricated, so results describe participating installations only.
+- Country comes exclusively from [request.cf.country](https://developers.cloudflare.com/workers/runtime-apis/request/). Only a newly inserted first observation or active week contributes a country. A missing or unsupported country becomes `unknown`. The SQL view passes the label to the aggregate trigger without storing it in `seen`. The first transaction wins. [D1 batch transactions](https://developers.cloudflare.com/d1/worker-api/d1-database/) roll back the entire batch on a failure.
+- `POST /v1/delete` checks the deletion secret using the identity format described above. The Worker derives the ID and computes each keyed pseudonym, removes matching marks and marks affected days incomplete. It responds identically for valid proofs regardless of prior presence. Separate suppression keys block replay for 90 days. Withdrawal, reset and deletion are different operations. Disabling ingestion leaves read and erasure requests available.
+- The local `GET /dashboard` uses HTTPS and HTTP Basic credentials with user `panel`. The remote pilot instead verifies Cloudflare Access. Use an independent, randomly generated 32-byte lowercase hex `PANEL_PASSWORD`. The page executes fixed aggregate queries, disallows filters, prevents caching and displays no per-installation rows. Keep the dashboard behind an identity-aware access policy with named operators before any remote pilot. Protect the original route too. Never share a credential in chat, source or URLs.
+- Use a different `KEYRING` secret in each environment. Format it as comma-separated `v2:<64 lowercase hex>,v1:<64 lowercase hex>`, most recent first, at most four versions. Generate independent random keys. To rotate, first make the complete ring available to all instances, then promote the new key. Keep old versions for at least 90 days after the last old writer stopped. New traffic migrates matching keys transactionally. Dropping keys early can duplicate observations and prevent deletion. Keep all secrets out of version control and command-line arguments.
+
+## Reading the panel
+
+`coverage` starts empty. A missing or unverified day hides its affected intervals. After a closed UTC day has been reviewed for outages, dropped batches, abuse and deletion, an operator can insert that day with `verified=1`. Use `INSERT OR IGNORE` to preserve any earlier deletion flag. Record anomalies with `verified=0`. Do not certify a day from traffic volume alone.
+
+The 28-day card counts distinct connected installation keys, even if they never made a successful query. Activity requires a successful eligible SEO operation. One installation may appear under several clients or versions. The panel suppresses breakdowns with small groups and small complements. Activation requires a verified new cohort and seven days of follow-up for the last member of the cohort. The MCP currently has no reliable new-install signal, so expect no real activation rate.
+
+npm is independent. An operator can load reviewed seven-day npm snapshots into `npm_windows(cutoff,version,downloads)` using a UTC cutoff date, a public version and an integer count. The three latest closed cutoffs appear separately. Never add overlapping windows. No automatic requests to npm or other third parties are made by this Worker.
+
+## Operations and recovery
+
+`INGEST=on` and a positive `DAILY_LIMIT` are both required for counts. The allowance measures submitted increments, including repeats, and is enforced transactionally. The panel changes warning colors at 50% and 80%. Treat those as local indicators. For a separate Cloudflare monitor, filter Workers Invocations to the exact pilot script name and HTTP response status >= 500, then alert on a count >= 1 over one minute. Invocations can be sampled. Check delivery to the approved recipient and monitor quota separately. The per-route burst limiter runs before D1. This is not a billing cap. Monitor [D1 rows read and written](https://developers.cloudflare.com/d1/platform/pricing/), storage, Worker CPU, request volume, rejected traffic, errors, and the rest of the account separately. Stop counts with `INGEST=off` and keep deletion operational. During rollout an older version may still accept requests. Confirm the cutover with an authenticated synthetic count (503) and deletion (204), then verify D1 before reporting ingestion stopped. Validate alert delivery and test the approved budget before a pilot.
+
+Daily cleanup must remove expired marks, suppressions and operational data. Keep product aggregates for at most 90 UTC days in this pilot pending an irreversibility review. Public npm snapshots expire after 13 months. Restore only to a quarantined copy with access and ingestion disabled. Reapply subsequent deletion requests from the authoritative ledger and run the purge before serving. If that ledger is incomplete, discard the restored analytics using [the recovery script](recovery/discard.sql) **only on that isolated copy**. Never resume with recovered marks of uncertain deletion status.
+
+Before provisioning production, decide jurisdiction, separate production and staging, review privacy notices, key custody, access controls and budget. Automatic Worker logs and traces are intentionally disabled for these routes. Inspect the actual zone, edge and WAF logs, Access authentication logs, D1 diagnostics, Logpush, backups and recovery windows separately. [D1 Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/) has a separate recovery window of up to 30 days on Workers Paid and seven days on Free. Include this residual window after erasure and expiry in the notice. The [EU jurisdiction](https://developers.cloudflare.com/d1/configuration/data-location/) applies to D1 storage and execution. Assess edge processing, administration, support and onward transfers separately. Review the [Cloudflare DPA](https://www.cloudflare.com/cloudflare-customer-dpa/) and applicable transfers before processing real data. Local execution cannot establish provider retention or production cost.

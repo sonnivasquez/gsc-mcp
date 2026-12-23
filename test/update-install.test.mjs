@@ -128,16 +128,30 @@ for (const [manager, bunPrefix] of [["npm"], ["bun", "configured"], ["bun", "def
       const [moduleFile, entry, manager, url, tarball] = process.argv.slice(1);
       const { findGlobalInstallation, installVersion } = require(moduleFile);
       (async () => {
+        const prefs = require(path.join(path.dirname(moduleFile), "telemetry/preferences.js"));
+        process.env.GSC_DATA_DIR = path.join(process.cwd(), "isolated-data");
+        await prefs.disableTelemetry();
+        const preference = path.join(process.env.GSC_DATA_DIR, ".gsc-telemetry.json");
+        const beforeUpdate = fs.readFileSync(preference, "utf8");
         const found = await findGlobalInstallation(entry);
+        const release = { version: "1.0.1", engines: { node: ">=22.0.0" } };
+        const blocked = [{}, { node: ">=999.0.0", bun: ">=1.0.0" }];
+        if (Number(process.versions.node.split(".")[0]) < 24) blocked.push({ node: ">=24.0.0", bun: ">=1.0.0" });
+        for (const engines of blocked) {
+          let ran = false;
+          assert.equal(installVersion(found, { version: "2.0.0", engines }, () => { ran = true; }), "incompatible");
+          assert.equal(ran, false);
+          assert.equal(spawnSync(process.execPath, [entry, "--version"], { encoding: "utf8" }).stdout.trim(), "1.0.0");
+        }
         assert.equal(found?.manager, manager);
         assert.equal(await findGlobalInstallation(__filename), undefined);
         const lock = path.resolve(entry, "../../../.gsc-mcp-update.lock");
         fs.writeFileSync(lock, "");
-        assert.equal(installVersion(found, "1.0.1"), "busy");
+        assert.equal(installVersion(found, release), "busy");
         fs.unlinkSync(lock);
 
         let verification;
-        const failure = installVersion(found, "1.0.1", (command, args, opts) => {
+        const failure = installVersion(found, release, (command, args, opts) => {
           if (!args.includes("--version")) {
             const spec = manager === "bun" ? "@sonnivasquez/gsc-mcp@" : "";
             assert(args.includes(spec + url), "Install must use the explicitly selected public artifact");
@@ -152,7 +166,9 @@ for (const [manager, bunPrefix] of [["npm"], ["bun", "configured"], ["bun", "def
         });
         assert.equal(failure, undefined, JSON.stringify(verification));
         assert.equal(fs.existsSync(lock), false);
-        assert.equal(installVersion(found, "1.0.0"), "changed");
+        assert.equal(fs.readFileSync(preference, "utf8"), beforeUpdate);
+        assert.equal((await prefs.telemetryStatus()).consent, false);
+        assert.equal(installVersion(found, { ...release, version: "1.0.0" }), "changed");
       })().catch(error => { console.error(error); process.exitCode = 1; });
     `;
     await runWithRegistry(node, ["-e", harness, moduleFile, entry, manager, tarballUrl, artifact], base, updateEnv);
@@ -187,10 +203,83 @@ test("automatic updates remember that an npx cache entry is not a global install
       assert.equal(await findGlobalInstallation(entry), "not-global");
       assert.equal(await findAvailableUpdate(), undefined);
       assert.equal(await findAvailableUpdate(), undefined);
-      require(path.join(dist, "registry-version.js")).cachedRegistryLatest = () => ({ ok: true, latest: "9.9.9" });
-      assert.deepEqual(await findAvailableUpdate("mcp"), { version: "9.9.9", installation: "not-global" });
+      require(path.join(dist, "registry-version.js")).cachedRegistryLatest = () => ({ ok: true, version: "9.9.9", engines: {} });
+      assert.deepEqual(await findAvailableUpdate("mcp"), { version: "9.9.9", engines: {}, installation: "not-global" });
       assert.equal(probes, 1);
     })().catch(error => { console.error(error); process.exitCode = 1; });
   `;
   run(npm.command, ["-e", harness, moduleFile, entry], base, env);
+});
+
+test("terminal offers skip unknown or incompatible engines and recheck a cached acceptance", () => {
+  const npm = npmCommand();
+  const harness = `
+    const assert = require("node:assert/strict");
+    const path = require("node:path");
+    const dist = path.dirname(process.argv[1]);
+    const install = require(path.join(dist, "update-install.js"));
+    const registry = require(path.join(dist, "registry-version.js"));
+    const flow = require(path.join(dist, "setup/flow.js"));
+    const { offerTerminalUpdate } = require(path.join(dist, "update-notice.js"));
+    Object.defineProperty(process.stdin, "isTTY", { value: true });
+    Object.defineProperty(process.stdout, "isTTY", { value: true });
+    let probes = 0, prompts = 0, writes = 0, fresh = 0;
+    let engines = {};
+    install.findGlobalInstallation = async () => { probes++; return { manager: "bun" }; };
+    install.installVersion = () => { writes++; return "install_error"; };
+    registry.cachedRegistryLatest = async () => ({ ok: true, version: "9.9.9", engines });
+    flow.terminalPromptAdapter = () => ({ close() {}, async choose() { prompts++; return 0; } });
+    globalThis.fetch = async () => {
+      fresh++;
+      return Response.json({ "dist-tags": { latest: "10.0.0" }, versions: {
+        "9.9.9": { version: "9.9.9", engines: { node: ">=999" } },
+        "10.0.0": { version: "10.0.0", engines: { node: ">=22" } },
+      } });
+    };
+    (async () => {
+      process.env.GSC_UPDATE_CHECK = "0";
+      process.env.GSC_TELEMETRY = "1";
+      assert.equal(await offerTerminalUpdate(["setup"], "es"), undefined);
+      assert.equal(probes, 0);
+      delete process.env.GSC_UPDATE_CHECK;
+      process.env.GSC_TELEMETRY = "0";
+      assert.equal(await offerTerminalUpdate(["setup"], "es"), undefined);
+      engines = { node: ">=999.0.0" };
+      assert.equal(await offerTerminalUpdate(["auth", "login"], "en"), undefined);
+      assert.equal(prompts, 0);
+      engines = { node: ">=22.0.0" };
+      assert.equal(await offerTerminalUpdate(["setup"], "en"), undefined);
+      assert.equal(prompts, 1);
+      assert.equal(fresh, 1);
+      assert.equal(writes, 0);
+    })().catch(error => { console.error(error); process.exitCode = 1; });
+  `;
+  run(npm.command, ["-e", harness, moduleFile], process.cwd(), process.env);
+});
+
+test("plugin packages and local paths never match global installations", { timeout: 30_000 }, t => {
+  const npm = npmCommand();
+  const base = fs.mkdtempSync(path.join(tmpdir(), "gsc local copies "));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  const env = installationEnvironment(base);
+  const entries = [
+    path.join(base, "plugin", "node_modules", name, "dist", "index.js"),
+    path.join(base, "local", "dist", "index.js"),
+  ];
+  for (const entry of entries) {
+    fs.mkdirSync(path.dirname(entry), { recursive: true });
+    fs.writeFileSync(entry, "");
+  }
+  const harness = `
+    const assert = require("node:assert/strict");
+    const [moduleFile, ...entries] = process.argv.slice(1);
+    const { findGlobalInstallation } = require(moduleFile);
+    (async () => {
+      for (const entry of entries) {
+        const result = await findGlobalInstallation(entry);
+        assert.ok(result === "not-global" || result === undefined);
+      }
+    })().catch(error => { console.error(error); process.exitCode = 1; });
+  `;
+  run(npm.command, ["-e", harness, moduleFile, ...entries], base, env);
 });

@@ -7,13 +7,108 @@
 | Sesión OAuth por cliente y modo de acceso | `~/.gsc-mcp/` o `GSC_DATA_DIR`; se intentan aplicar permisos `0700` al directorio y `0600` al archivo | Tu proceso local; los tokens se envían a Google para autenticar |
 | Credenciales aportadas por el usuario | Archivo en la ruta que configures; tú administras sus permisos | Tu proceso local, que las usa para autenticarse con Google |
 | Perfiles (allowlists) | Mismo directorio, sin secretos | Solo tu máquina |
+| Preferencia de estadísticas | `<GSC_DATA_DIR>/.gsc-telemetry.json` | Clientes locales del mismo directorio. El ID y la clave de borrado se generan solo tras aceptar. Mantén el archivo fuera de copias compartidas. |
 | Respuestas de tools | Proceso MCP → tu cliente MCP | **Tu cliente y su proveedor de IA** |
 | Historial opt-in | `<GSC_DATA_DIR>/history`, aislado por perfil/propiedad; GSC_HISTORY=1, 100 MiB, sin purga automática | Proceso local; las respuestas solicitadas llegan al cliente MCP |
 | Caché/datasets y sesiones de auditoría | Memoria del proceso (datasets: 15 min desde su creación; sesiones: 15 min de inactividad; pueden expulsarse por capacidad o al terminar el proceso) | El proceso local; los resultados solicitados llegan al cliente MCP |
 
+## Estadísticas opcionales · Aviso 4
+
+Sonni Vasquez, persona natural establecida en Perú, es el responsable de
+estas estadísticas. Puedes escribirle a [privacy@gscmcp.dev](mailto:privacy@gscmcp.dev).
+Con tu consentimiento mide la adopción, el uso recurrente y las actualizaciones
+de GSC MCP. No vende estos datos ni los usa para publicidad o para vincularlos
+a cuentas de Google.
+
+El asistente interactivo ofrece una sola elección por directorio en todos los
+países. Enter rechaza sin perder funciones. Antes de aceptar no se genera un ID,
+no se envían estadísticas ni se consulta el país. El acceso a Google y la
+comprobación de actualizaciones son independientes. Si otras personas usan el
+mismo directorio, deja las estadísticas apagadas o usa uno privado.
+
+### Solo para la copia privada de siete días
+
+Dos invitaciones permiten probar dos clientes distintos. El país no condiciona
+el acceso. La copia privada muestra el inicio y el cierre en UTC antes de
+pedir permiso. Guarda la elección y las claves en `.gsc-telemetry.json.trial`,
+separadas de las del paquete público. Conserva también en privado el archivo
+`.gsc-telemetry.json.trial-key`. Tenerlo no activa las estadísticas.
+
+Esta copia usa `trial.gscmcp.dev` para los recuentos, la consulta y el borrado.
+Solo los recuentos incluyen la clave de invitación en una cabecera HTTPS.
+El primer envío aceptado vincula el cupo a una clave derivada de la instalación.
+El borrado elimina ese vínculo y deja el cupo cerrado. La limpieza diaria
+retira los cupos al finalizar el piloto. Los envíos se detienen al cumplirse
+168 horas desde el inicio común, incluso con el MCP abierto. Conserva la copia
+privada y el directorio para consultar o borrar la actividad después del cierre.
+El permiso del piloto no activa la telemetría del paquete público.
+
+### Qué se guarda y qué se envía
+
+Al aceptar se guardan en tu directorio la versión e idioma del aviso, la fecha
+de aceptación, una clave privada y un ID aleatorio de instalación. Las marcas
+locales por periodo evitan envíos repetidos. El ID se comparte entre los
+clientes del directorio y permite reconocer actividad entre versiones, incluido
+el paso a 2.0. Las instalaciones observadas pueden corresponder a usuarios
+anteriores. Una persona puede tener varios directorios.
+
+En el paquete público, las siguientes conexiones MCP pueden enviar a `telemetry.gscmcp.dev` el ID,
+la primera observación, conexiones, actividad correcta, familia de cliente,
+versión y cambios de versión por periodo. El origen figura como desconocido o
+como reactivación si antes se aceptó y después se retiró el permiso.
+El [ejemplo del aviso](https://gscmcp.dev/telemetry#schema) usa datos ficticios.
+Se excluyen propiedades, URLs, consultas, instrucciones, credenciales y
+resultados de Search Console.
+
+Cloudflare procesa la IP y metadatos de conexión para entregar y proteger
+las solicitudes. Solo tras aceptar se usa la estimación de país por IP en la
+primera observación y en la actividad semanal. Una VPN puede cambiar el país.
+La base D1 de estadísticas de GSC MCP está en la Unión Europea. Cloudflare y
+sus [subencargados](https://www.cloudflare.com/gdpr/subprocessors/) pueden
+procesar solicitudes o prestar soporte en otros países. Puedes consultar las
+garantías aplicables al contacto de privacidad.
+
+### Plazos y supresión
+
+La aplicación conserva marcas de actividad con claves derivadas y totales
+agrupados, incluidos los de país, hasta 90 días en la base activa. Esas claves
+permiten relacionar la actividad del mismo directorio. La aplicación descarta
+la IP y el ID original. Tras el borrado o vencimiento, los estados anteriores
+pueden seguir siendo recuperables hasta 30 días más mediante
+[Time Travel de D1](https://developers.cloudflare.com/d1/reference/time-travel/).
+Los registros de seguridad e infraestructura tienen plazos independientes.
+
+- `gsc telemetry status` muestra la elección y, si está vigente, el aviso, idioma y fecha de aceptación. Esos datos de aceptación se quedan en tu equipo. `gsc telemetry preview` muestra un ejemplo ficticio.
+- Los permisos de avisos de prueba anteriores quedan desactivados. Para aceptar usa `gsc telemetry enable` en tu terminal y vuelve a conectar el MCP.
+- `gsc telemetry disable` retira el permiso sin conexión. Tras la retirada, la clave de borrado se puede usar hasta 90 días desde el último intento de envío. Las claves vencidas se limpian al volver a usar el programa.
+- Desde el aviso 4, `gsc telemetry access` permite ver las marcas de actividad vigentes de este directorio. En una terminal privada, escribe `access` para enviar una clave de lectura independiente por cada identidad disponible. Enter cancela. La consulta funciona también tras retirar el permiso, hasta 90 días desde el último intento de envío, sin reactivar las estadísticas. Las claves de pruebas anteriores solo permiten solicitar el borrado.
+- El informe muestra día UTC, métrica, periodo, familia de cliente o versión cuando corresponda y elegibilidad para el cálculo de activación. No incluye totales de país, copias de recuperación ni la marca de bloqueo. Una lista vacía solo indica que no se encontraron marcas de uso vigentes para esa clave.
+- Antes de desinstalar, usa `gsc telemetry delete` para desactivar los envíos y solicitar la supresión. Solo esta solicitud explícita envía la clave privada de borrado. El receptor elimina la actividad vinculada y conserva una marca para impedir reenvíos hasta 90 días. Los totales agrupados permanecen hasta su vencimiento.
+- Si el borrado queda pendiente, conserva el directorio y repite el comando cuando el servicio esté disponible. Confirmar `gsc telemetry reset` descarta las claves locales y deja las estadísticas apagadas. No borra los registros remotos.
+
+### Privacidad y derechos
+
+Para información, acceso, rectificación, oposición, supresión, limitación o
+portabilidad según corresponda, escribe a [privacy@gscmcp.dev](mailto:privacy@gscmcp.dev).
+Sonni Vasquez atiende personalmente las solicitudes y usa tu dirección y
+mensaje para ese fin, por separado de las estadísticas. Cloudflare reenvía el
+correo al buzón de Gmail del responsable. Ambos proveedores pueden procesarlo
+fuera de tu país. A los 30 días del cierre de cada caso, el responsable revisa
+y elimina manualmente la correspondencia. Si existe una obligación legal o una
+reclamación pendiente, documenta la excepción y conserva solo lo indispensable
+mientras dure. El plazo se aplica a la correspondencia bajo su control. Los
+[registros de Cloudflare](https://developers.cloudflare.com/email-service/observability/logs/)
+y las [copias de Google](https://policies.google.com/technologies/retention?hl=es) siguen sus
+propios ciclos. Este plazo es independiente de la recuperación de D1.
+
+Si perdiste el directorio, puede que no podamos localizar tus
+registros a partir del correo. No envíes IDs, claves, archivos de preferencias
+ni credenciales. También puedes acudir a la autoridad de protección de datos
+de tu jurisdicción.
+
 ## Lo que "local" NO significa
 
-"Local" significa: sin backend nuestro, sin telemetría, sin cuentas.
+El servidor se ejecuta en tu equipo sin una cuenta de GSC MCP.
 NO significa que las respuestas se queden en tu máquina: tu cliente MCP las
 envía a su proveedor de IA para redactar la respuesta. Lee la política de tu
 cliente antes de consultar propiedades sensibles.
@@ -44,8 +139,7 @@ configuración legacy conserva sus scopes y su control separado de escritura.
 ## Uso de APIs de Google
 
 GSC MCP llama a las APIs de Search Console e Indexing directamente desde tu
-máquina. Sin servidores del desarrollador, sin telemetría, sin cuentas, sin
-uso publicitario. Las lecturas analizan tus propias propiedades cuando lo
+máquina. El desarrollador no recibe los datos de Google ni los usa para publicidad. Las lecturas analizan tus propias propiedades cuando lo
 pides; las escrituras solo ocurren con acceso `full` y acción explícita tuya
 (sitemaps, notificaciones de URL). Las auditorías web descargan páginas, robots.txt y sitemaps de propiedades
 autorizadas. La auditoría de imagen también puede descargar imágenes de
@@ -69,7 +163,7 @@ comprobación automática.
 ## Contacto
 
 Mantenedor: Sonni Vasquez — https://sonnivasquez.com — https://github.com/sonnivasquez
-No se publica otro correo de soporte en esta página.
+Privacidad y derechos: [privacy@gscmcp.dev](mailto:privacy@gscmcp.dev). No envíes claves ni credenciales.
 
 ## Auditorías e historial bajo demanda
 

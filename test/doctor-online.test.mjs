@@ -3,7 +3,7 @@ import { CLI_TEST_TIMEOUT_MS, homeEnvironment } from "./helpers/subprocess.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -376,7 +376,7 @@ const registryFetch = (latest, onCall) => async () => {
   return {
     status: 200,
     ok: true,
-    json: async () => ({ "dist-tags": { latest } }),
+    json: async () => ({ "dist-tags": { latest }, versions: { [latest]: { version: latest, engines: { node: ">=22", bun: ">=1" } } } }),
   };
 };
 
@@ -404,7 +404,8 @@ test("online doctor reports an outdated install without failing", async () => {
   const version = report.checks.find((c) => c.id === "version");
   assert.equal(version.ok, true);
   assert.ok(version.detail.includes(`installed ${CLI_VERSION}, registry latest 9.9.9`));
-  assert.match(version.detail, /gsc update/);
+  assert.match(version.detail, /npx.*local package.*plugin/);
+  assert.doesNotMatch(version.detail, /gsc update/);
   assert.ok(report.checks.filter((c) => !c.ok).every((c) => c.id !== "version"));
 });
 
@@ -472,4 +473,41 @@ test("online doctor bypasses a stale, invalid or future registry cache", async (
     assert.ok(report.checks.find((c) => c.id === "version").detail.includes(`up to date (${CLI_VERSION})`));
   }
   assert.equal(registryCalls, 3);
+});
+
+test("doctor compares the launch runtime with cached requirements, including after a runtime change", async () => {
+  const cacheDir = mkdtempSync(join(tmpdir(), "gsc-compat-"));
+  const file = join(cacheDir, doctor.REGISTRY_VERSION_CACHE_FILE);
+  writeFileSync(file, JSON.stringify({ latest: "2.0.0", fetchedAt: new Date().toISOString() }));
+  let checks = 0;
+  const deps = { cacheDir, versionFetchImpl: async () => {
+    checks++;
+    return Response.json({ "dist-tags": { latest: "2.0.0" }, versions: {
+      "2.0.0": { version: "2.0.0", engines: { node: ">=24", bun: ">=1.4", extra: "SENTINEL" } },
+    } });
+  } };
+  for (const [name, version, compatible] of [["node", "22.20.0", false], ["node", "24.0.0", true], ["bun", "1.3.0", false]]) {
+    const report = await versionReport(sitesResponse([]), { ...deps, runtime: { name, version } });
+    const check = report.checks.find(item => item.id === "version");
+    assert.equal(check.ok, true);
+    assert.equal(check.detail.includes("Compatible with this runtime"), compatible);
+    assert.equal(check.detail.includes("Keeping the installed version"), !compatible);
+    assert.equal(checks, 1);
+  }
+  assert.ok(!readFileSync(file, "utf8").includes("SENTINEL"));
+});
+
+test("local doctor separates runtime, manager and setup executable without a network request", async () => {
+  const saved = globalThis.fetch;
+  let requests = 0;
+  globalThis.fetch = async () => { requests++; throw Error("Unexpected fetch"); };
+  try {
+    const { checks } = await doctor.runDoctorLocal();
+    assert.match(checks.find(c => c.id === "runtime").detail, /^(node|bun) \d/);
+    assert.match(checks.find(c => c.id === "installation").detail, /not global.*npx.*plugin.*local/);
+    assert.ok(checks.find(c => c.id === "launcher").detail.includes(JSON.stringify(process.execPath)));
+    assert.equal(requests, 0);
+  } finally {
+    globalThis.fetch = saved;
+  }
 });

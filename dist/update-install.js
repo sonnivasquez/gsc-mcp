@@ -42,8 +42,9 @@ const node_os_1 = require("node:os");
 const path = __importStar(require("node:path"));
 const node_util_1 = require("node:util");
 const client_config_js_1 = require("./client-config.js");
+const update_compatibility_js_1 = require("./update-compatibility.js");
 const registry_version_js_1 = require("./registry-version.js");
-exports.UPDATE_PACKAGE_SPEC = "@sonnivasquez/gsc-mcp";
+Object.defineProperty(exports, "UPDATE_PACKAGE_SPEC", { enumerable: true, get: function () { return registry_version_js_1.UPDATE_PACKAGE_SPEC; } });
 const execFileAsync = (0, node_util_1.promisify)(node_child_process_1.execFile);
 function canonical(file) {
     try {
@@ -95,7 +96,7 @@ async function probe(command, args) {
     try {
         const { stdout } = await execFileAsync(command.program, [...command.args, ...args], {
             timeout: 2_000, maxBuffer: 256 * 1024, windowsHide: true,
-            env: { ...process.env, NO_COLOR: "1", FORCE_COLOR: "0" },
+            env: { ...process.env, NO_COLOR: "1", FORCE_COLOR: "0", npm_config_offline: "true", npm_config_update_notifier: "false" },
         });
         return stdout.trim();
     }
@@ -106,7 +107,7 @@ async function probe(command, args) {
 function matchesEntrypoint(root, entrypoint) {
     if (!path.isAbsolute(root))
         return false;
-    const packageDir = path.join(root, exports.UPDATE_PACKAGE_SPEC);
+    const packageDir = path.join(root, registry_version_js_1.UPDATE_PACKAGE_SPEC);
     try {
         return !fs.lstatSync(packageDir).isSymbolicLink()
             && canonical(path.join(packageDir, "dist", "index.js")) === entrypoint;
@@ -149,9 +150,12 @@ async function findGlobalInstallation(file) {
         return undefined;
     return "not-global";
 }
-function installVersion(installation, latest, run = node_child_process_1.spawnSync) {
+function installVersion(installation, release, run = node_child_process_1.spawnSync) {
+    const latest = release.version;
     if (!(0, registry_version_js_1.isStableVersion)(latest))
         return "install_error";
+    if ((0, update_compatibility_js_1.updateBlock)(release))
+        return "incompatible";
     const { command, entrypoint } = installation;
     const packageDir = path.resolve(entrypoint, "../..");
     // Lock beside the package so all profiles using this installation share it.
@@ -168,12 +172,12 @@ function installVersion(installation, latest, run = node_child_process_1.spawnSy
         if (order === null || order > 0)
             return "changed";
         if (order < 0 || current !== latest) {
-            const artifact = `https://registry.npmjs.org/${exports.UPDATE_PACKAGE_SPEC}/-/gsc-mcp-${latest}.tgz`;
+            const artifact = `https://registry.npmjs.org/${registry_version_js_1.UPDATE_PACKAGE_SPEC}/-/gsc-mcp-${latest}.tgz`;
             const args = [
                 ...command.args, "install", "--global", "--ignore-scripts",
                 "--registry=https://registry.npmjs.org/",
                 // A named tarball replaces Bun's existing registry dependency under the same key.
-                installation.manager === "bun" ? `${exports.UPDATE_PACKAGE_SPEC}@${artifact}` : artifact,
+                installation.manager === "bun" ? `${registry_version_js_1.UPDATE_PACKAGE_SPEC}@${artifact}` : artifact,
             ];
             if (installation.manager === "npm") {
                 args.push("--prefix", installation.prefix, "--no-audit", "--no-fund");

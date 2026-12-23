@@ -33,6 +33,16 @@ npm run design:check:node
 npm run build:node
 ```
 
+## 1.4.0 rehearsal
+
+- From the 1.4.0 checkout, download the published baseline with `npm pack --ignore-scripts @sonnivasquez/gsc-mcp@1.3.2` outside the checkout. Run `node scripts/rehearse-1.4.mjs /path/to/sonnivasquez-gsc-mcp-1.3.2.tgz` from the root. It checks integrity, builds disposable packages using installed dependencies, exercises upgrades, rollback and local consent choices, and prints offline timings. These packages are for testing only.
+- Confirm the installed CLI is off by default, shows a fictional preview without generating an ID and requires an interactive opt-in. Before publication verify the private dashboard, scheduled retention, incident alerts, removal of synthetic-only restrictions on a separate production database, the privacy notice and the controller’s approval for real intake. Never publish the pilot key or include synthetic records in production metrics.
+- Use synthetic data only for 1.4.0 validation. Run `npm run rehearse:volunteers` in `telemetry/` for the offline fixture, then verify the [isolated rehearsal receiver](../telemetry/README.md#isolated-cloudflare-rehearsal) with disposable directories. Check the exact cutoff, rejection of a third identity and suppression of small groups. No participant recruitment or seven-day wait is required.
+- Before enabling real intake, record the responsible operator, applicable markets, transfer safeguards, recipient and processor terms, contact handling, residual recovery window and decision for each distribution channel. Confirm that the published notice matches the CLI in each language, the rights channel works and a restore cannot revive erased records. Keep unresolved markets outside intake. A country estimate received after consent cannot screen a transfer in advance.
+- Before using notice 4, verify the deployed receiver supports read keys and both deletion formats. Check access before and after withdrawal, erasure and replay with synthetic data. Verify no access by ID alone, no records from other directories and no activity after deletion. Keep the pilot private. Review closed privacy correspondence manually at 30 days, documenting any necessary legal hold separately.
+- Review the [pilot diagnostics](../telemetry/README.md#pilot-diagnostics) after deployment propagation. Verify the recipient and signature checks in an authenticated session. Check the next expiry time, rejection of anonymous writes and successful erasure while counts are paused. Keep exact deployment IDs, aggregate test results and privacy decisions in the private release record.
+- The initial draft came from `fixtures/release-1.4.0.json`. Review the UTC date and final text in `CHANGELOG.md`, then run `npm run notes:sync` and `npm run notes:check`. Verify the website and npm README against the chosen build.
+
 ## Candidate and publication
 
 - Check the sitemap against the final Git history on `main`. A squash merge on a later date can change page timestamps. Run `npm run sitemap:node` from `web/` with full history and review any changes to `web/public/sitemap.xml`.
@@ -43,6 +53,7 @@ npm run build:node
 - Configure npm publishing for your own repository and package. Never publish under the original maintainer's namespace.
 - Authorize both publications explicitly with `check_auth=false` and `stage=true`. This single dispatch publishes to npm and starts automatic GitHub finalization.
 - Monitor both workflows. Let the [automatic retries](release-automation.md#ci-and-retries) finish before intervening. Confirm the npm version, UTC publication date, integrity, installation and GitHub release notes and assets for the same candidate. Use manual finalization only for recovery.
+- After npm verification, complete the [official MCP Registry update](release-automation.md#official-mcp-registry). Confirm that both the exact release and latest are active with the matching npm package. Record the result independently of the GitHub release.
 - Deploy the website separately with your own Cloudflare account and domain, then verify the actual deployed pages.
 
 If a publication request fails, check whether the exact version already reached npm before retrying. Do not rebuild different bytes under the same release identity.

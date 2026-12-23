@@ -447,7 +447,7 @@
   },
   {
     "name": "gsc_submit_url",
-    "description": "Send an Indexing API notification for an updated or deleted URL. Google supports this API for JobPosting and livestream BroadcastEvent pages; a notification does not guarantee crawling or indexing. Requires write access and appropriate credentials. IMPORTANT: Base your analysis ONLY on the data returned. Report exact numbers from the results. Do not speculate about causes (e.g. algorithm updates, competitor actions) unless the data explicitly supports it. If the data does not contain enough information to answer a question, say so clearly rather than guessing.",
+    "description": "Notify Google via the Indexing API of a new, updated or deleted URL. Requires write access. Report the notification status. IMPORTANT: Base your analysis ONLY on the data returned. Report exact numbers from the results. Do not speculate about causes (e.g. algorithm updates, competitor actions) unless the data explicitly supports it. If the data does not contain enough information to answer a question, say so clearly rather than guessing.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -477,7 +477,7 @@
   },
   {
     "name": "gsc_submit_batch",
-    "description": "Send up to 200 Indexing API notifications. Google supports this API for JobPosting and livestream BroadcastEvent pages; notifications do not guarantee crawling or indexing. Requires write access and appropriate credentials; quota applies. IMPORTANT: Base your analysis ONLY on the data returned. Report exact numbers from the results. Do not speculate about causes (e.g. algorithm updates, competitor actions) unless the data explicitly supports it. If the data does not contain enough information to answer a question, say so clearly rather than guessing.",
+    "description": "Send up to 200 URL notifications via the Google Indexing API. Requires write access. Summarize successes and failures. IMPORTANT: Base your analysis ONLY on the data returned. Report exact numbers from the results. Do not speculate about causes (e.g. algorithm updates, competitor actions) unless the data explicitly supports it. If the data does not contain enough information to answer a question, say so clearly rather than guessing.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -760,6 +760,10 @@
         "maxFetchRows": {
           "type": "number",
           "description": "Rows retrieved, 1-50000 (default 5000)"
+        },
+        "compact": {
+          "description": "Minify JSON without changing fields or rows.",
+          "type": "boolean"
         }
       },
       "required": [
@@ -900,6 +904,10 @@
         "baseline": {
           "type": "string",
           "description": "previous_period, previous_year, or omitted"
+        },
+        "compact": {
+          "description": "Minify JSON without changing fields or rows.",
+          "type": "boolean"
         }
       },
       "required": [

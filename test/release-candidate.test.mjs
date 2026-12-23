@@ -95,6 +95,7 @@ test('unsafe, private, unexpected and platform-ambiguous archive paths fail clos
     'package/.atl/a', 'package/screenshots/a.png', 'package/.impeccable/a',
     'package/docs/verification/results.md', 'package/dist/secrets/a.json',
     'package/dist/credentials.json', 'package/dist/.env.local', 'package/dist/.npmrc',
+    'package/dist/.gsc-telemetry.json', 'package/dist/.gsc-telemetry.json.lock/next',
     'package/dist/key.pem', 'package/dist/tokens.json', 'package/src/index.ts', 'package/dist/']) {
     assert.throws(() => auditPath(name), undefined, name);
     assert.throws(() => readArchive(archive([{ name }])));
