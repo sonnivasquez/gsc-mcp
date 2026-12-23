@@ -1,0 +1,123 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import { runtime, url, secret } from "./runtime.mjs";
+
+const config = name => JSON.parse(readFileSync(new URL("../wrangler"+name+".jsonc", import.meta.url)));
+const production = config(".production");
+async function fixture(t) {
+  const f=await runtime({TEST_CLOSED:true, ...production.vars});
+  t.after(()=>f.mf.dispose());
+  return f;
+}
+
+test("the closed production receiver has independent databases and no route or public preview", () => {
+  assert.equal(production.main,"src/closed.ts");
+  assert.equal(production.name,"gsc-telemetry-production");
+  assert.deepEqual(production.routes,[]);
+  for (const option of ["workers_dev","preview_urls","send_metrics","logpush"]) assert.equal(production[option],false);
+  assert.equal(production.observability.enabled,false);
+  assert.equal(production.observability.logs.enabled,false);
+  assert.equal(production.observability.traces.enabled,false);
+  assert.deepEqual(production.vars,{INGEST:"off",DAILY_LIMIT:"0",VERSIONS:"1.4.0"});
+  assert.deepEqual(production.secrets.required,["KEYRING"]);
+  assert.deepEqual(production.triggers.crons,["5 0 * * *"]);
+  const dbs=production.d1_databases;
+  assert.deepEqual(dbs.map(db=>[db.binding,db.migrations_dir,db.remote]),
+    [["DB","migrations",false],["PANEL_AUDIT","panel-migrations",false]]);
+  assert.notEqual(dbs[0].database_id,dbs[1].database_id);
+  for(const suffix of ["",".pilot",".volunteers",".rehearsal"]) {
+    const other=config(suffix);
+    for(const db of dbs) {
+      assert.ok(!other.d1_databases.some(x=>x.database_id===db.database_id || x.database_name===db.database_name));
+    }
+    assert.notEqual(production.ratelimits[0].namespace_id,other.ratelimits[0].namespace_id);
+  }
+});
+
+test("no operator, client or synthetic credential can submit data to the closed entrypoint",async t=>{
+  const {mf,db,send,panel,change,audit}=await fixture(t);
+  for(const settings of [production.vars,{INGEST:"on",DAILY_LIMIT:"1000"}]) {
+    await change(settings);
+    for (const [path,payload] of [
+      ["/v1/counts",{schema:1,installation_id:secret(),counts:[{metric:"connected_day",period:"2026-12-20"}]}],
+      ["/v1/delete",{deletion_secret:secret()}], ["/v1/access",{access_secret:secret()}], ["/_purge",{}],
+    ]) {
+      const res=await send(path,payload,"PE",{"X-GSC-Pilot":secret(),"X-GSC-Rehearsal":secret()});
+      assert.equal(res.status,403);
+      assert.equal(await res.text(),"");
+      assert.match(res.headers.get("cache-control"),/no-store/);
+      assert.equal((await send(path,payload)).status,403);
+    }
+    assert.equal((await mf.dispatchFetch(url+"/dashboard")).status,403);
+    assert.equal((await panel()).status,403);
+  }
+  for(const table of ["seen","budget","totals","suppressed","coverage","npm_windows"]) {
+    assert.equal(await db.prepare("SELECT count(*) n FROM "+table).first("n"),0);
+  }
+  assert.equal(await audit.prepare("SELECT count(*) n FROM panel_events").first("n"),0);
+});
+
+test("closed maintenance purges expired data, keeps current data and records only its latest status",async t=>{
+  const {mf,db,audit}=await fixture(t);
+  const worker=await mf.getWorker();
+  await db.prepare("INSERT INTO coverage VALUES('2026-09-21',0),('2026-09-22',0)").run();
+  await worker.scheduled();
+  await worker.scheduled();
+  assert.deepEqual((await db.prepare("SELECT day FROM coverage").all()).results,[{day:"2026-09-22"}]);
+  const rows=(await audit.prepare("SELECT * FROM retention_status").all()).results;
+  assert.equal(rows.length,1);
+  assert.equal(rows[0].last_failure,null);
+  assert.ok(Date.parse(rows[0].last_success)>0);
+  assert.equal(await db.prepare("SELECT count(*) n FROM sqlite_master WHERE name='retention_status'").first("n"),0);
+});
+
+test("a broken purge fails the job, preserves the prior success and never writes to the panel log",async t=>{
+  const {mf,db,audit}=await fixture(t);
+  const worker=await mf.getWorker();
+  await worker.scheduled();
+  const last=await audit.prepare("SELECT last_success FROM retention_status").first("last_success");
+  await db.prepare("DROP TABLE coverage").run();
+  assert.equal((await worker.scheduled()).outcome,"exception");
+  const row=await audit.prepare("SELECT * FROM retention_status").first();
+  assert.equal(row.last_success,last);
+  assert.ok(Date.parse(row.last_failure)>=Date.parse(last));
+  assert.equal(await audit.prepare("SELECT count(*) n FROM panel_events").first("n"),0);
+});
+
+test("misconfiguration and an unavailable status table fail the job without blocking expiry",async t=>{
+  const {mf,db,audit,change}=await fixture(t);
+  const key="v1:"+secret();
+  for(const settings of [{INGEST:"on"},{DAILY_LIMIT:"1000"},{KEYRING:""}]) {
+    await change({...production.vars,KEYRING:key,...settings});
+    await db.prepare("INSERT INTO budget VALUES('2026-09-21',1)").run();
+    const worker=await mf.getWorker();
+    assert.equal((await worker.scheduled()).outcome,"exception");
+    assert.equal(await db.prepare("SELECT count(*) n FROM budget").first("n"),0);
+    const row=await audit.prepare("SELECT * FROM retention_status").first();
+    assert.equal(row.last_success,null);
+    assert.ok(Date.parse(row.last_failure)>0);
+  }
+  await change({...production.vars,KEYRING:key});
+  await audit.prepare("DROP TABLE retention_status").run();
+  await db.prepare("INSERT INTO budget VALUES('2026-09-21',1)").run();
+  const worker=await mf.getWorker();
+  assert.equal((await worker.scheduled()).outcome,"exception");
+  assert.equal(await db.prepare("SELECT count(*) n FROM budget").first("n"),0);
+  assert.equal(await audit.prepare("SELECT count(*) n FROM panel_events").first("n"),0);
+});
+
+test("the closed monitor detects missing jobs, failed or stale maintenance and unexpected data",async () => {
+  const {checkMaintenance}=await import("./check-maintenance.mjs");
+  const now=Date.parse("2026-12-20T10:00:00Z");
+  const ok={last_success:"2026-12-20T00:05:00Z",last_failure:null,views:0};
+  const empty={marks:0,suppressed:0,totals:0,coverage:0,budget:0,snapshots:0};
+  assert.deepEqual(checkMaintenance(ok,empty,now),[]);
+  assert.deepEqual(checkMaintenance({...ok,last_success:null},empty,now),["no-success"]);
+  assert.deepEqual(checkMaintenance({...ok,last_failure:"2026-12-19T00:05:00Z"},empty,now),[]);
+  assert.deepEqual(checkMaintenance({...ok,last_failure:ok.last_success},empty,now),["purge-failed"]);
+  assert.deepEqual(checkMaintenance(ok,empty,now+86400000),["stale-or-future"]);
+  assert.deepEqual(checkMaintenance(ok,empty,now-86400000),["stale-or-future"]);
+  assert.deepEqual(checkMaintenance({...ok,views:1},{...empty,marks:1},now),["unexpected-panel-activity","unexpected-data"]);
+  assert.ok(checkMaintenance(null,null,now).length>0);
+});

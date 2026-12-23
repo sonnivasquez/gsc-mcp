@@ -15,6 +15,7 @@ export const url = "https://local.invalid";
 const bundle = await build({
   stdin: { resolveDir: process.cwd(), contents: `
     import app from "./src/worker.ts";
+    import closed from "./src/closed.ts";
     import pilot, { Expiry } from "./src/pilot.ts";
     import volunteers from "./src/volunteers.ts";
     import rehearsal from "./src/rehearsal.ts";
@@ -45,6 +46,9 @@ const bundle = await build({
           }
         };
         let response;
+        if (env.TEST_CLOSED) {
+          return closed.fetch(req,testEnv,ctx);
+        }
         if (env.TEST_CAPACITY && new URL(req.url).pathname === "/_test/purge") {
           await app.scheduled({}, testEnv, ctx);
           response = new Response(null, {status:204});
@@ -56,7 +60,7 @@ const bundle = await build({
         return response;
       },
       scheduled(controller, env, ctx) {
-        return (env.TEST_TRIAL ? volunteers : app).scheduled(controller, env, ctx);
+        return (env.TEST_CLOSED ? closed : env.TEST_TRIAL ? volunteers : app).scheduled(controller, env, ctx);
       }
     };
   ` },
@@ -113,6 +117,7 @@ export async function runtime(overrides = {}, throttle = 1000, outboundService) 
     }
     let audit = await mf.getD1Database("PANEL_AUDIT");
     await audit.prepare(readFileSync(new URL("../panel-migrations/0001_panel.sql",import.meta.url),"utf8")).run();
+    await audit.prepare(readFileSync(new URL("../panel-migrations/0002_retention.sql",import.meta.url),"utf8")).run();
     async function panel() {
       const isolated = bindings.TEST_TRIAL || bindings.TEST_REHEARSAL || bindings.TEST_PILOT;
       const token = await new SignJWT({sub:"fixture", email:owner, iss:issuer, aud:[audience]})

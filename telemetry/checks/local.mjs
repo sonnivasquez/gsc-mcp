@@ -436,6 +436,47 @@ test("a failed analytics read records the failure and never returns dashboard da
     [{result:"authorized"},{result:"failed"}]);
 });
 
+test("quarantined recovery reapplies erasure after rotation and preserves an unrelated directory", async t=>{
+  const old="v1:"+secret(), ring="v2:"+secret()+","+old;
+  const source=await setup(t,{KEYRING:old});
+  const copy=await setup(t,{KEYRING:ring,INGEST:"off"});
+  const removed=secret(), kept=secret();
+  for(const proof of [removed,kept]) {
+    const res=await source.send("/v1/counts",packet(publicId(proof),[connected]));
+    assert.equal(res.status,204);
+  }
+  // A point-in-time copy of marks predating both rotation and deletion.
+  for(const row of await query(source.db,"SELECT * FROM seen")) {
+    await copy.db.prepare("INSERT INTO seen VALUES(?,?,?,?,?,?)")
+      .bind(row.k,row.metric,row.period,row.dimension,row.day,row.eligible).run();
+  }
+  await copy.db.prepare("INSERT INTO coverage VALUES(?,1),('2026-09-21',1)").bind(day).run();
+  await source.change({KEYRING:ring});
+  const deletion=await source.send("/v1/delete",{deletion_secret:removed,id_version:2});
+  assert.equal(deletion.status,204);
+  const ledger=await query(source.db,"SELECT k,expires FROM suppressed");
+  assert.equal(ledger.length,2);
+  assert.equal(await sum(copy.db,"seen"),2);
+  const {readFileSync}=await import("node:fs");
+  const sql=readFileSync(new URL("../recovery/reconcile.sql",import.meta.url),"utf8");
+  for(let run=0;run<2;run++) {
+    await copy.db.batch([
+      ...ledger.map(({k,expires})=>copy.db.prepare(
+        "INSERT INTO suppressed VALUES(?,?) ON CONFLICT(k) DO UPDATE SET expires=max(expires,excluded.expires)"
+      ).bind(k,expires)),
+      ...sql.split(";").filter(s=>s.trim()).map(s=>copy.db.prepare(s)),
+    ]);
+  }
+  assert.equal((await (await copy.mf.getWorker()).scheduled()).outcome,"ok");
+  assert.deepEqual(await query(copy.db,"SELECT * FROM coverage"),[{day,verified:0}]);
+  assert.deepEqual(await query(copy.db,"SELECT * FROM seen"),await query(source.db,"SELECT * FROM seen"));
+  assert.equal(await sum(copy.db,"suppressed"),2);
+  assert.equal((await copy.send("/v1/counts",packet(publicId(removed),[connected]))).status,503);
+  const read=async key=>(await copy.send("/v1/access",{access_secret:accessKey(key)})).json();
+  assert.deepEqual(await read(removed),{records:[]});
+  assert.equal((await read(kept)).records.length,1);
+});
+
 test("emergency recovery discards a restored private snapshot if subsequent deletions cannot be verified",async t=>{
   const {db,send}=await setup(t);
   const key=secret();
