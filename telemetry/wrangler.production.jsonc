@@ -39,6 +39,13 @@
       "database_id": "b1106324-89b0-434e-aeb8-0b288a7eeda6",
       "remote": false,
       "migrations_dir": "panel-migrations"
+    },
+    {
+      "binding": "ERASURE_LEDGER",
+      "database_name": "gsc-erasure-production",
+      "database_id": "1b2175e8-e6f0-4849-af90-ca11c876a716",
+      "remote": false,
+      "migrations_dir": "ledger-migrations"
     }
   ],
   "ratelimits": [

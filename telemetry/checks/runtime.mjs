@@ -104,7 +104,7 @@ export async function runtime(overrides = {}, throttle = 1000, outboundService) 
   const general = !bindings.TEST_CLOSED && !bindings.TEST_TRIAL && !bindings.TEST_REHEARSAL && !bindings.TEST_PILOT;
   const options = () => ({
     modules:true, script:bundle.outputFiles[0].text.replace(day+"T12:00:00Z",instant()), compatibilityDate:"2026-10-01",
-    d1Databases:general ? ["DB","PANEL_AUDIT","ERASURE_LEDGER"] : ["DB","PANEL_AUDIT"],
+    d1Databases:general || bindings.TEST_CLOSED ? ["DB","PANEL_AUDIT","ERASURE_LEDGER"] : ["DB","PANEL_AUDIT"],
     cf:false, bindings, outboundService:outboundService ?? localIssuer,
     durableObjects:{EXPIRY:{className:"Expiry",useSQLite:true}},
     ratelimits:{ LIMITER:{ namespace_id:"1401", simple:{ limit:throttle, period:60 } } },
@@ -119,6 +119,8 @@ export async function runtime(overrides = {}, throttle = 1000, outboundService) 
       const [schema,...triggers]=readFileSync(new URL("../migrations/0003_delivery.sql",import.meta.url),"utf8")
         .split("-- statement");
       await db.batch([...schema.split(";").filter(s=>s.trim()),...triggers].map(s=>db.prepare(s)));
+    }
+    if ((general && !bindings.TEST_OLD_SCHEMA) || bindings.TEST_CLOSED) {
       ledger=await mf.getD1Database("ERASURE_LEDGER");
       const sql=readFileSync(new URL("../ledger-migrations/0001_erasure.sql",import.meta.url),"utf8");
       await ledger.batch(sql.split(";").filter(s=>s.trim()).map(s=>ledger.prepare(s)));

@@ -2,14 +2,14 @@
 import { execFileSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { checkMaintenance, inventoryQuery, statusQuery } from "../src/health.ts";
+import { checkMaintenance, inventoryQuery, ledgerQuery, statusQuery } from "../src/health.ts";
 
 const root = fileURLToPath(new URL("../",import.meta.url));
 function read(binding, sql) {
   const text = execFileSync(process.execPath, [
     "node_modules/wrangler/bin/wrangler.js", "d1", "execute", binding,
     "--config", "wrangler.production.jsonc", "--remote", "--json", "--command", sql,
-  ], {cwd:root, env:{...process.env, WRANGLER_SEND_METRICS:"false"}, timeout:45_000,
+  ], {cwd:root, env:{...process.env, WRANGLER_WRITE_LOGS:"false", WRANGLER_SEND_METRICS:"false"}, timeout:45_000,
     stdio:["ignore","pipe","pipe"], encoding:"utf8"});
   const result = JSON.parse(text);
   if (result.length !== 1 || !result[0].success || result[0].results?.length !== 1) throw Error("Missing result");
@@ -20,13 +20,14 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   try {
     const status=read("PANEL_AUDIT",statusQuery);
     const inventory=read("DB",inventoryQuery);
-    const alerts=checkMaintenance(status,inventory);
+    const ledger=read("ERASURE_LEDGER",ledgerQuery);
+    const alerts=checkMaintenance(status,{...inventory,...ledger});
     if (alerts.length) {
       console.error("Closed receiver alert:", alerts.join(", "));
       process.exitCode=1;
-    } else console.log("Statistics empty. Audit guards and country migration present. Latest purge succeeded at", new Date(status.last_success).toISOString());
+    } else console.log("Statistics, panel and erasure ledger empty. Audit guards, country migration and expiry index present. Latest purge succeeded at", new Date(status.last_success).toISOString());
   } catch {
-    console.error("Closed receiver status unavailable. Check Cloudflare access and both D1 bindings.");
+    console.error("Closed receiver status unavailable. Check Cloudflare access and all three D1 bindings.");
     process.exitCode=2;
   }
 }

@@ -24,10 +24,14 @@ test("the closed production receiver has independent databases and no route or p
   assert.deepEqual(production.triggers.crons,["5 0 * * *","*/15 * * * *"]);
   const dbs=production.d1_databases;
   assert.deepEqual(dbs.map(db=>[db.binding,db.migrations_dir,db.remote]),
-    [["DB","migrations",false],["PANEL_AUDIT","panel-migrations",false]]);
-  assert.notEqual(dbs[0].database_id,dbs[1].database_id);
+    [["DB","migrations",false],["PANEL_AUDIT","panel-migrations",false],
+      ["ERASURE_LEDGER","ledger-migrations",false]]);
+  assert.equal(new Set(dbs.map(db=>db.database_id)).size,3);
+  assert.equal(new Set(dbs.map(db=>db.database_name)).size,3);
+  assert.equal(production.r2_buckets,undefined);
   for(const suffix of ["",".pilot",".volunteers",".rehearsal"]) {
     const other=config(suffix);
+    assert.equal(other.r2_buckets,undefined);
     for(const db of dbs) {
       assert.ok(!other.d1_databases.some(x=>x.database_id===db.database_id || x.database_name===db.database_name));
     }
@@ -36,7 +40,7 @@ test("the closed production receiver has independent databases and no route or p
 });
 
 test("no operator, client or synthetic credential can submit data to the closed entrypoint",async t=>{
-  const {mf,db,send,panel,change,audit}=await fixture(t);
+  const {mf,db,send,panel,change,audit,ledger}=await fixture(t);
   for(const settings of [production.vars,{INGEST:"on",DAILY_LIMIT:"1000"}]) {
     await change(settings);
     for (const [path,payload] of [
@@ -56,6 +60,7 @@ test("no operator, client or synthetic credential can submit data to the closed 
     assert.equal(await db.prepare("SELECT count(*) n FROM "+table).first("n"),0);
   }
   assert.equal(await audit.prepare("SELECT count(*) n FROM panel_events").first("n"),0);
+  assert.equal(await ledger.prepare("SELECT count(*) n FROM erasures").first("n"),0);
 });
 
 test("closed maintenance purges expired data, keeps current data and records only its latest status",async t=>{
@@ -112,7 +117,8 @@ test("the closed monitor detects missing jobs, failed or stale maintenance and u
   const now=Date.parse("2026-12-20T10:00:00Z");
   const ok={last_success:"2026-12-20T00:05:00Z",last_failure:null,views:0,
     guards:3,unattributed:0,failures:0,incomplete:0};
-  const empty={marks:0,suppressed:0,totals:0,coverage:0,budget:0,snapshots:0,first_country:1};
+  const empty={marks:0,suppressed:0,totals:0,coverage:0,budget:0,snapshots:0,first_country:1,
+    erasures:0,expiry_index:1};
   assert.deepEqual(checkMaintenance(ok,empty,now),[]);
   assert.deepEqual(checkMaintenance({...ok,last_success:null},empty,now),["no-success"]);
   assert.deepEqual(checkMaintenance({...ok,last_failure:"2026-12-19T00:05:00Z"},empty,now),[]);
@@ -121,6 +127,8 @@ test("the closed monitor detects missing jobs, failed or stale maintenance and u
   assert.deepEqual(checkMaintenance(ok,empty,now-86400000),["stale-or-future"]);
   assert.deepEqual(checkMaintenance({...ok,views:1},{...empty,marks:1},now),["unexpected-panel-activity","unexpected-data"]);
   assert.deepEqual(checkMaintenance(ok,{...empty,first_country:0},now),["country-migration-missing"]);
+  assert.deepEqual(checkMaintenance(ok,{...empty,erasures:1},now),["unexpected-erasures"]);
+  assert.deepEqual(checkMaintenance(ok,{...empty,expiry_index:0},now),["ledger-index-missing"]);
   assert.ok(checkMaintenance(null,null,now).length>0);
 });
 
@@ -182,4 +190,45 @@ test("a failed read-only cron never overwrites the two retention timestamps",asy
   await audit.prepare("DROP VIEW panel_audit_health").run();
   assert.equal((await worker.scheduled({cron})).outcome,"exception");
   assert.deepEqual(await status(),before);
+});
+
+test("the probe reads the separate ledger without altering it or importing a restored marker",async t=>{
+  const {mf,db,ledger}=await fixture(t);
+  const worker=await mf.getWorker();
+  const [daily,probe]=production.triggers.crons;
+  const inspect=async cron=>(await worker.scheduled({cron})).outcome;
+  await db.prepare("CREATE TABLE d1_migrations(name TEXT)").run();
+  await db.prepare("INSERT INTO d1_migrations VALUES('0002_first_country.sql')").run();
+  assert.equal(await inspect(daily),"ok");
+  assert.equal(await inspect(probe),"ok");
+  await ledger.prepare("INSERT INTO erasures VALUES(?,'2026-12-20'),(?,'2026-12-21')")
+    .bind("v1:"+secret(),"v2:"+secret()).run();
+  const records=async()=> (await ledger.prepare("SELECT expires FROM erasures ORDER BY expires").all()).results;
+  assert.equal(await inspect(probe),"exception");
+  assert.deepEqual(await records(),[{expires:"2026-12-20"},{expires:"2026-12-21"}]);
+  await db.prepare("INSERT INTO suppressed VALUES(?,'2026-12-30')").bind("v1:"+secret()).run();
+  assert.equal(await inspect(daily),"ok");
+  assert.deepEqual(await records(),[{expires:"2026-12-21"}]);
+  await ledger.prepare("DELETE FROM erasures").run();
+  await db.prepare("DELETE FROM suppressed").run();
+  assert.equal(await inspect(probe),"ok");
+  await ledger.prepare("DROP INDEX erasure_expiry").run();
+  assert.equal(await inspect(probe),"exception");
+});
+
+test("expiry in one store survives an outage of the other and signals a failed job",async t=>{
+  for (const failed of ["DB","ERASURE_LEDGER"]) {
+    const {mf,db,ledger,audit}=await fixture(t);
+    const worker=await mf.getWorker();
+    await db.prepare("INSERT INTO budget VALUES('2000-01-01',1)").run();
+    await ledger.prepare("INSERT INTO erasures VALUES(?,'2000-01-01')").bind("v1:"+secret()).run();
+    if (failed==="DB") await db.prepare("DROP TABLE coverage").run();
+    else await ledger.prepare("DROP TABLE erasures").run();
+    assert.equal((await worker.scheduled({cron:production.triggers.crons[0]})).outcome,"exception");
+    if (failed==="DB") assert.equal(await ledger.prepare("SELECT count(*) n FROM erasures").first("n"),0);
+    else assert.equal(await db.prepare("SELECT count(*) n FROM budget").first("n"),0);
+    const row=await audit.prepare("SELECT * FROM retention_status").first();
+    assert.equal(row.last_success,null);
+    assert.ok(Date.parse(row.last_failure)>0);
+  }
 });

@@ -25,6 +25,8 @@ export function checkMaintenance(status: Row, inventory: Row, now = Date.now()) 
       !Number.isFinite(success) || failure >= success)) alerts.push("purge-failed");
   if (status?.views !== 0) alerts.push("unexpected-panel-activity");
   if (inventory?.first_country !== 1) alerts.push("country-migration-missing");
+  if (inventory?.expiry_index !== 1) alerts.push("ledger-index-missing");
+  if (inventory?.erasures !== 0) alerts.push("unexpected-erasures");
   if (!["marks","suppressed","totals","coverage","budget","snapshots"].every(k=>inventory?.[k]===0)) {
     alerts.push("unexpected-data");
   }
@@ -41,3 +43,8 @@ export const inventoryQuery = `SELECT EXISTS(SELECT 1 FROM seen) AS marks,
       EXISTS(SELECT 1 FROM coverage) AS coverage, EXISTS(SELECT 1 FROM budget) AS budget,
       EXISTS(SELECT 1 FROM npm_windows) AS snapshots,
       (SELECT count(*) FROM d1_migrations WHERE name='0002_first_country.sql') AS first_country`;
+
+// No key material or expiry values are returned to the operator.
+export const ledgerQuery = `SELECT EXISTS(SELECT 1 FROM erasures) AS erasures,
+      (SELECT count(*) FROM sqlite_master WHERE type='index' AND tbl_name='erasures'
+        AND name='erasure_expiry') AS expiry_index`;

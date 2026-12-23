@@ -1,5 +1,5 @@
-import { date, purge } from "./retention";
-import { checkMaintenance, inventoryQuery, statusQuery } from "./health";
+import { date, purge, purgeLedger } from "./retention";
+import { checkMaintenance, inventoryQuery, ledgerQuery, statusQuery } from "./health";
 
 // Maintenance only. No request can reach a parser, country lookup, D1 or the
 // dashboard, even if a route or the intake variables change by mistake.
@@ -15,11 +15,12 @@ export default {
     if (controller.cron === "*/15 * * * *") {
       try {
         validate(env);
-        const [status, inventory] = await Promise.all([
+        const [status, inventory, ledger] = await Promise.all([
           env.PANEL_AUDIT.prepare(statusQuery).first(),
           env.DB.prepare(inventoryQuery).first(),
+          env.ERASURE_LEDGER.prepare(ledgerQuery).first(),
         ]);
-        if (checkMaintenance(status, inventory).length) throw Error();
+        if (checkMaintenance(status, { ...inventory, ...ledger }).length) throw Error();
       } catch {
         throw Error("Closed telemetry audit failed");
       }
@@ -27,8 +28,11 @@ export default {
     }
     if (controller.cron !== "5 0 * * *") throw Error("Unknown maintenance schedule");
     try {
-      // An incorrect intake setting must not prevent expiry.
-      await purge(env.DB, date(Date.now()));
+      // Each store must still expire its rows if the other is unavailable.
+      // Closed maintenance never copies restored keys into the independent ledger.
+      const day = date(Date.now());
+      const jobs = await Promise.allSettled([purge(env.DB, day), purgeLedger(env.ERASURE_LEDGER, day)]);
+      if (jobs.some(job => job.status === "rejected")) throw Error();
       validate(env);
       await heartbeat(env.PANEL_AUDIT, "last_success");
     } catch {
@@ -40,7 +44,8 @@ export default {
 } satisfies ExportedHandler<ProductionEnv>;
 
 function validate(env: ProductionEnv) {
-  if (env.INGEST !== "off" || env.DAILY_LIMIT !== "0" || env.DB === env.PANEL_AUDIT ||
+  if (env.INGEST !== "off" || env.DAILY_LIMIT !== "0" || !env.ERASURE_LEDGER ||
+      new Set([env.DB, env.PANEL_AUDIT, env.ERASURE_LEDGER]).size !== 3 ||
       !/^v1:[a-f0-9]{64}$/.test(env.KEYRING)) throw Error("Invalid closed configuration");
 }
 

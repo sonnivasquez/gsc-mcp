@@ -1,5 +1,10 @@
 export function date(ms: number) { return new Date(ms).toISOString().slice(0, 10); }
 
+export async function purgeLedger(db: D1Database, day: string) {
+  const result = await db.prepare("DELETE FROM erasures WHERE expires<=?").bind(day).run();
+  if (!result.success) throw Error("Ledger expiry failed");
+}
+
 export async function purge(db: D1Database, day: string) {
   // Conservative retention. Longer-lived product aggregates require
   // an irreversibility review. npm contains only public 7-day snapshots.
