@@ -49,14 +49,16 @@ const bundle = await build({
             }};
           }};
         }
-        testEnv.DB = {
-          prepare: sql => env.DB.prepare(sql),
+        const counted = db => ({
+          prepare: sql => db.prepare(sql),
           async batch(statements) {
-            const records = await env.DB.batch(statements);
+            const records = await db.batch(statements);
             for (const {meta} of records) { reads+=meta.rows_read; writes+=meta.rows_written; }
             return records;
           }
-        };
+        });
+        testEnv.DB = counted(env.DB);
+        if (env.ERASURE_LEDGER) testEnv.ERASURE_LEDGER = counted(env.ERASURE_LEDGER);
         let response;
         if (env.TEST_CLOSED) {
           return closed.fetch(req,testEnv,ctx);
@@ -99,9 +101,11 @@ export async function runtime(overrides = {}, throttle = 1000, outboundService) 
     ACCESS_ISSUER:issuer, ACCESS_EMAIL:owner, ACCESS_AUD:audience,
     VERSIONS:"1.3.2,1.4.0", ...overrides };
   const instant = () => bindings.INSTANT ?? (bindings.CLOCK??day)+"T12:00:00Z";
+  const general = !bindings.TEST_CLOSED && !bindings.TEST_TRIAL && !bindings.TEST_REHEARSAL && !bindings.TEST_PILOT;
   const options = () => ({
     modules:true, script:bundle.outputFiles[0].text.replace(day+"T12:00:00Z",instant()), compatibilityDate:"2026-10-01",
-    d1Databases:["DB","PANEL_AUDIT"], cf:false, bindings, outboundService:outboundService ?? localIssuer,
+    d1Databases:general ? ["DB","PANEL_AUDIT","ERASURE_LEDGER"] : ["DB","PANEL_AUDIT"],
+    cf:false, bindings, outboundService:outboundService ?? localIssuer,
     durableObjects:{EXPIRY:{className:"Expiry",useSQLite:true}},
     ratelimits:{ LIMITER:{ namespace_id:"1401", simple:{ limit:throttle, period:60 } } },
   });
@@ -110,6 +114,15 @@ export async function runtime(overrides = {}, throttle = 1000, outboundService) 
     let db = await mf.getD1Database("DB");
     await applyStatistics(db,"0001_local");
     if(!bindings.TEST_OLD_SCHEMA) await applyStatistics(db,"0002_first_country");
+    let ledger;
+    if (general && !bindings.TEST_OLD_SCHEMA) {
+      const [schema,...triggers]=readFileSync(new URL("../migrations/0003_delivery.sql",import.meta.url),"utf8")
+        .split("-- statement");
+      await db.batch([...schema.split(";").filter(s=>s.trim()),...triggers].map(s=>db.prepare(s)));
+      ledger=await mf.getD1Database("ERASURE_LEDGER");
+      const sql=readFileSync(new URL("../ledger-migrations/0001_erasure.sql",import.meta.url),"utf8");
+      await ledger.batch(sql.split(";").filter(s=>s.trim()).map(s=>ledger.prepare(s)));
+    }
     async function syncClock() {
       if (bindings.TEST_TRIAL && !bindings.REAL_DB_CLOCK) {
         await db.prepare("UPDATE fixture_clock SET t=?").bind(Math.floor(Date.parse(instant())/1000)).run();
@@ -145,11 +158,13 @@ export async function runtime(overrides = {}, throttle = 1000, outboundService) 
     });
     return { db: { prepare: sql => db.prepare(sql), batch: list => db.batch(list) }, mf, send, panel,
       audit: { prepare: sql => audit.prepare(sql) },
+      ledger: ledger && { prepare: sql => ledger.prepare(sql) },
       change: async patch => {
         Object.assign(bindings,patch);
         await mf.setOptions(convertV4MiniflareOptions(options()));
         db = await mf.getD1Database('DB');
         audit = await mf.getD1Database('PANEL_AUDIT');
+        if (ledger) ledger = await mf.getD1Database('ERASURE_LEDGER');
         await syncClock();
       },
     };

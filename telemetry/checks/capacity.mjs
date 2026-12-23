@@ -42,7 +42,7 @@ console.table(Object.entries(scenarios).map(([name,batches]) => ({
 const mix = ["first","sameWeek","newWeek","sameWeek","newWeek",
   "sameWeek","newWeek","sameWeek","newWeek","newWeek"].map(name => scenarios[name]);
 assert.equal(mix.reduce((n,batches) => n+cost(batches),0),40);
-const { db, mf, send, panel, audit } = await runtime({
+const { db, mf, send, panel, audit, ledger } = await runtime({
   DAILY_LIMIT:String(allowance), TEST_CAPACITY:true, VERSIONS:config.vars.VERSIONS,
 }, 5000);
 const usage = {};
@@ -106,6 +106,8 @@ try {
   }
   assert.equal(await scalar("SELECT count(*) n FROM seen"),89*allowance);
   assert.equal(await scalar("SELECT count(*) n FROM suppressed"),proofs.length);
+  assert.equal(await scalar("SELECT count(*) n FROM pending_erasure"),0);
+  assert.equal(await ledger.prepare("SELECT count(*) n FROM erasures").first("n"),proofs.length);
   console.table(usage);
 } finally {
   await mf.dispose();

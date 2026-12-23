@@ -270,7 +270,7 @@ test("scheduled maintenance respects 90 UTC days, including after restoration", 
   const {db,mf}=await setup(t);
   for(const age of [89,90]) {
     await db.prepare("INSERT INTO seen VALUES(?,'active_day','old','',date(?,'-'||?||' days'),0)").bind(secret(),day,age).run();
-    await db.prepare("INSERT INTO suppressed VALUES(?,date(?,'+'||?||' days'))").bind(secret(),day,90-age).run();
+    await db.prepare("INSERT INTO suppressed VALUES(?,date(?,'+'||?||' days'))").bind("v1:"+secret(),day,90-age).run();
   }
   const worker=await mf.getWorker();
   await worker.scheduled();
@@ -510,7 +510,9 @@ test("quarantined recovery reapplies erasure after rotation and preserves an unr
   await source.change({KEYRING:ring});
   const deletion=await source.send("/v1/delete",{deletion_secret:removed,id_version:2});
   assert.equal(deletion.status,204);
-  const ledger=await query(source.db,"SELECT k,expires FROM suppressed");
+  const ledger=await query(source.ledger,"SELECT k,expires FROM erasures ORDER BY k");
+  assert.deepEqual(ledger,await query(source.db,"SELECT k,expires FROM suppressed ORDER BY k"));
+  assert.equal(await sum(source.db,"pending_erasure"),0);
   assert.equal(ledger.length,2);
   assert.equal(await sum(copy.db,"seen"),2);
   const {readFileSync}=await import("node:fs");
@@ -649,4 +651,105 @@ test("pilot expiry wakes without traffic, removes expired records and rearms at 
   assert.equal(status.failed,null);
   assert.ok(status.completed && status.next > status.completed);
   assert.equal(status.next % 86400000,300000);
+});
+
+const probe = async mf => (await (await mf.getWorker()).scheduled({cron:"*/15 * * * *"})).outcome;
+
+test("ledger outage leaves local erasure effective, retries all key versions and preserves expiry",async t=>{
+  const {db,ledger,mf,send,change}=await setup(t,{KEYRING:"v2:"+secret()+",v1:"+secret()});
+  const proof=secret();
+  const payload=packet(publicId(proof),[connected]);
+  assert.equal((await send("/v1/counts",payload)).status,204);
+  await ledger.prepare(`CREATE TRIGGER unavailable BEFORE INSERT ON erasures
+    WHEN NEW.k LIKE 'v1:%' BEGIN SELECT RAISE(ABORT,'PRIVATE'); END`).run();
+  const remove=()=>send("/v1/delete",{deletion_secret:proof,id_version:2});
+  const res=await remove();
+  assert.equal(res.status,503);
+  assert.equal(await res.text(),"");
+  assert.equal(await sum(db,"seen"),0);
+  assert.equal(await sum(db,"pending_erasure"),2);
+  assert.equal(await sum(ledger,"erasures"),0);
+  assert.equal(await probe(mf),"exception");
+  assert.equal((await send("/v1/counts",payload)).status,204);
+  assert.equal(await sum(db,"seen"),0);
+  await change({CLOCK:"2026-12-21",INGEST:"off"});
+  await ledger.prepare("DROP TRIGGER unavailable").run();
+  assert.equal(await probe(mf),"ok");
+  assert.equal(await probe(mf),"ok");
+  assert.equal(await sum(db,"pending_erasure"),0);
+  const rows=await query(ledger,"SELECT * FROM erasures ORDER BY k");
+  assert.deepEqual(rows,await query(db,"SELECT * FROM suppressed ORDER BY k"));
+  assert.equal(rows.length,2);
+  assert.ok(rows.every(row=>row.expires==="2027-03-20"));
+  assert.ok(!JSON.stringify(rows).includes(proof));
+  await change({CLOCK:"2027-03-20"});
+  assert.equal((await (await mf.getWorker()).scheduled()).outcome,"ok");
+  assert.equal(await sum(ledger,"erasures"),0);
+  assert.equal(await sum(db,"suppressed"),0);
+});
+
+test("a late acknowledgment failure is safely repeatable and rotated keys are delivered",async t=>{
+  const old="v1:"+secret();
+  const {db,ledger,send,change,mf}=await setup(t,{KEYRING:old});
+  const proof=secret();
+  await db.prepare(`CREATE TRIGGER unavailable BEFORE DELETE ON pending_erasure
+    BEGIN SELECT RAISE(ABORT,'unavailable'); END`).run();
+  assert.equal((await send("/v1/delete",{deletion_secret:proof})).status,503);
+  assert.equal(await sum(ledger,"erasures"),1);
+  assert.equal(await sum(db,"pending_erasure"),1);
+  await db.prepare("DROP TRIGGER unavailable").run();
+  await change({KEYRING:"v2:"+secret()+","+old});
+  assert.equal((await send("/v1/counts",packet(derive(proof),[connected]))).status,204);
+  assert.equal(await sum(db,"seen"),0);
+  assert.equal(await sum(db,"pending_erasure"),2);
+  assert.equal(await probe(mf),"ok");
+  assert.equal(await sum(ledger,"erasures"),2);
+  assert.equal(await sum(db,"pending_erasure"),0);
+});
+
+test("a failed first audit append persists a signal outside the archive and never blocks erasure",async t=>{
+  const {db,audit,panel,send,mf}=await setup(t);
+  assert.equal(await probe(mf),"ok");
+  await audit.prepare("CREATE TRIGGER unavailable BEFORE INSERT ON panel_events BEGIN SELECT RAISE(ABORT,'failed'); END").run();
+  assert.equal((await panel()).status,503);
+  assert.equal(await sum(audit,"panel_events"),0);
+  await audit.prepare("DROP TRIGGER unavailable").run();
+  assert.equal((await panel()).status,200);
+  assert.equal(await probe(mf),"exception");
+  assert.equal(await sum(db,"audit_fault"),1);
+  assert.equal((await send("/v1/delete",{deletion_secret:secret()})).status,204);
+});
+
+test("manual retries after rotation do not renew either block or the independent copy",async t=>{
+  const old="v1:"+secret(), proof=secret();
+  const {db,ledger,send,change}=await setup(t,{KEYRING:old});
+  const remove=()=>send("/v1/delete",{deletion_secret:proof,id_version:2});
+  assert.equal((await remove()).status,204);
+  await change({CLOCK:"2026-12-23",KEYRING:"v2:"+secret()+","+old});
+  assert.equal((await remove()).status,204);
+  const original=[{expires:"2027-03-20"},{expires:"2027-03-20"}];
+  assert.deepEqual(await query(db,"SELECT expires FROM suppressed"),original);
+  assert.deepEqual(await query(ledger,"SELECT expires FROM erasures"),original);
+});
+
+test("a missing ledger row or disabled delivery trigger is detected even with an empty queue",async t=>{
+  const {db,ledger,mf,send}=await setup(t);
+  assert.equal((await send("/v1/delete",{deletion_secret:secret()})).status,204);
+  await ledger.prepare("DELETE FROM erasures").run();
+  assert.equal(await sum(db,"pending_erasure"),0);
+  assert.equal((await (await mf.getWorker()).scheduled()).outcome,"exception");
+  await db.prepare("DROP TRIGGER queue_erasure").run();
+  assert.equal(await probe(mf),"exception");
+});
+
+test("a bounded retry leaves the remaining rows visible and finishes on the next check",async t=>{
+  const {db,ledger,mf}=await setup(t);
+  await db.batch(Array.from({length:33},()=>db.prepare(
+    "INSERT INTO suppressed VALUES(?,'2027-03-20')").bind("v1:"+secret())));
+  assert.equal(await probe(mf),"exception");
+  assert.equal(await sum(ledger,"erasures"),32);
+  assert.equal(await sum(db,"pending_erasure"),1);
+  assert.equal(await probe(mf),"ok");
+  assert.equal(await sum(ledger,"erasures"),33);
+  assert.equal(await sum(db,"pending_erasure"),0);
 });

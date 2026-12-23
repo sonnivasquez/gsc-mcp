@@ -1,0 +1,31 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { test } from "node:test";
+import { panelQuery, snapshot, verify } from "./archive.mjs";
+import { runtime } from "./runtime.mjs";
+
+test("independent panel copies detect edits, truncation and replacement without accepting new fields",async t=>{
+  const {audit,mf,panel}=await runtime();
+  t.after(()=>mf.dispose());
+  const dir=mkdtempSync(join(tmpdir(),"gsc-audit-"));
+  t.after(async()=> (await import("node:fs/promises")).rm(dir,{recursive:true,force:true}));
+  const file=join(dir,"start.json"), next=join(dir,"end.json");
+  assert.equal((await panel()).status,200);
+  const rows=(await audit.prepare(panelQuery).all()).results;
+  const prior={file,...snapshot(rows.slice(0,1),file)};
+  assert.equal(prior.incomplete,1);
+  assert.equal(statSync(file).mode & 0o077,0);
+  assert.throws(()=>snapshot(rows,file));
+  assert.throws(()=>snapshot([],next,prior));
+  assert.throws(()=>snapshot([rows[1]],next));
+  assert.throws(()=>snapshot([...rows,rows[1]],next));
+  assert.throws(()=>snapshot([{...rows[0],email:"owner@example.invalid"}],next));
+  assert.throws(()=>snapshot([{...rows[0],session_ref:"invalid"}],next));
+  const completed=snapshot(rows,next,prior);
+  assert.equal(completed.incomplete,0);
+  assert.deepEqual(verify(next,completed.digest).status,{views:1,incomplete:0,failed:0});
+  writeFileSync(next,"{}");
+  assert.throws(()=>verify(next,completed.digest));
+});

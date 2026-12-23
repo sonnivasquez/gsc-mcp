@@ -2,10 +2,11 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { panelQuery, snapshot as exportPanel, verify } from "./archive.mjs";
 
 if (process.argv.length!==3 || process.argv[2]!=="--remote-synthetic") {
   console.error("This drill creates, restores and removes disposable EU D1 databases. Pass --remote-synthetic explicitly.");
@@ -16,6 +17,20 @@ const source=name=>readFileSync(join(root,name),"utf8");
 const {account_id,compatibility_date}=JSON.parse(source("wrangler.production.jsonc"));
 assert.match(account_id,/^[0-9a-f]{32}$/);
 if (process.env.CLOUDFLARE_ACCOUNT_ID) assert.equal(process.env.CLOUDFLARE_ACCOUNT_ID,account_id);
+
+// Generate tombstones through the actual general receiver, isolated in memory.
+// Only two synthetic derived keys leave this process. Never use an MCP profile.
+const {runtime, secret} = await import("./runtime.mjs");
+const local = await runtime({KEYRING:"v2:"+secret()+",v1:"+secret()});
+let keys;
+try {
+  const response = await local.send("/v1/delete",{deletion_secret:secret(),id_version:2});
+  assert.equal(response.status,204);
+  keys = (await local.ledger.prepare("SELECT k FROM erasures ORDER BY k").all()).results.map(r=>r.k);
+  assert.equal(keys.length,2);
+  assert.match(keys[0],/^v1:[a-f0-9]{64}$/);
+  assert.match(keys[1],/^v2:[a-f0-9]{64}$/);
+} finally { await local.mf.dispose(); }
 const dir=mkdtempSync(join(tmpdir(),"gsc-drill-"));
 const config=join(dir,"wrangler.json");
 const prefix="gsc-drill-"+randomUUID().slice(0,12);
@@ -61,10 +76,10 @@ try {
     assert.ok(fresh?.uuid && !baseline.some(x=>x.uuid===fresh.uuid));
     const db={binding,database_name:name,database_id:fresh.uuid};
     databases.push(db);
-    if(binding!=="LEDGER") db.migrations_dir=join(root,binding==="SNAPSHOT"?"migrations":"panel-migrations");
+    db.migrations_dir=join(root,{SNAPSHOT:"migrations",LEDGER:"ledger-migrations",ARCHIVE:"panel-migrations"}[binding]);
     save();
     assert.equal(fresh.jurisdiction,"eu");
-    if(db.migrations_dir) cli("migrations","apply",binding,"--remote");
+    cli("migrations","apply",binding,"--remote");
   }
 
   const archive=sql=>query("ARCHIVE",sql);
@@ -74,27 +89,40 @@ try {
   const append=event=>"INSERT INTO panel_events VALUES('"+view+"','2001-01-01T00:00:00.000Z','owner','dashboard.read','"+event+"','00000000000000000000000000000001');";
   const health="SELECT * FROM panel_audit_health";
   assert.equal(archive(append("authorized")+health)[0].incomplete,1);
+  mkdirSync(join(root,".local"),{recursive:true,mode:0o700});
+  const start=join(root,".local",prefix+"-start.json");
+  const prior={file:start,...exportPanel(archive(panelQuery),start)};
+  assert.equal(prior.incomplete,1);
   assert.deepEqual(archive(append("rendered")+health),[{events:2,unattributed:0,failures:0,incomplete:0}]);
+  const file=join(root,".local",prefix+"-complete.json");
+  const completed=exportPanel(archive(panelQuery),file,prior);
+  assert.equal(completed.incomplete,0);
+  trace("Verified off-provider synthetic copies "+prior.digest+" "+completed.digest);
   trace("Audit detected a missing close and verified its completion");
 
   const counts="SELECT k FROM seen ORDER BY k";
   const initial=snapshot(`
-    INSERT INTO intake VALUES('v1:remove','first_seen','2026-W51','',date('now'),'unknown','PE');
+    INSERT INTO intake VALUES('${keys[0]}','first_seen','2026-W51','',date('now'),'unknown','PE');
     INSERT INTO intake VALUES('v1:keep','active_week','2026-W51','',date('now'),'','ES');
     INSERT INTO coverage VALUES(date('now'),1);
     INSERT INTO seen VALUES('v1:expired','connected_day','2001-01-01','','2001-01-01',0);
     `+counts);
-  assert.deepEqual(initial,[{k:"v1:expired"},{k:"v1:keep"},{k:"v1:remove"}]);
+  assert.deepEqual(initial.map(row=>row.k).sort(),["v1:expired","v1:keep",keys[0]].sort());
   assert.deepEqual(snapshot("SELECT metric,label FROM totals WHERE series='country'"),[{metric:"first_seen",label:"PE"}]);
   const {bookmark}=cli("time-travel","info","SNAPSHOT","--json");
   assert.ok(typeof bookmark==="string" && bookmark.length>0);
-  const readLedger="SELECT k,expires FROM suppressed ORDER BY k";
-  const ledgerRows=ledger(`CREATE TABLE suppressed(k TEXT PRIMARY KEY,expires TEXT);
-    INSERT INTO suppressed VALUES('v1:remove',date('now','+90 days')),('v2:remove',date('now','+90 days'));
-    `+readLedger);
-  assert.deepEqual(ledgerRows.map(r=>r.k),["v1:remove","v2:remove"]);
-  for(const row of ledgerRows) assert.match(row.expires,/^\d{4}-\d{2}-\d{2}$/);
-  assert.deepEqual(snapshot("DELETE FROM seen WHERE k='v1:remove';"+counts),initial.slice(0,2));
+  const readLedger="SELECT k,expires FROM erasures ORDER BY k";
+  const readSource="SELECT k,expires FROM suppressed ORDER BY k";
+  const queued="SELECT k,expires FROM pending_erasure JOIN suppressed USING(k) ORDER BY k";
+  const staged=snapshot(`INSERT INTO suppressed VALUES('${keys[0]}',date('now','+90 days')),
+    ('${keys[1]}',date('now','+90 days')); DELETE FROM seen WHERE k='${keys[0]}';`+queued);
+  assert.deepEqual(staged.map(r=>r.k),keys);
+  for(const row of staged) assert.match(row.expires,/^\d{4}-\d{2}-\d{2}$/);
+  const ledgerRows=ledger(staged.map(({k,expires})=>
+    `INSERT INTO erasures VALUES('${k}','${expires}') ON CONFLICT(k) DO UPDATE SET expires=max(expires,excluded.expires);`
+  ).join("\n")+readLedger);
+  assert.deepEqual(ledgerRows,staged);
+  assert.deepEqual(snapshot("DELETE FROM pending_erasure;"+counts),initial.filter(r=>r.k!==keys[0]));
   checkIdentity(databases[0],list());
   trace("Restoring the quarantined database to the pre-deletion bookmark");
   const restored=cli("time-travel","restore","SNAPSHOT","--bookmark",bookmark,"--json");
@@ -109,12 +137,16 @@ try {
     assert.deepEqual(snapshot(apply+reconcile+"DELETE FROM seen WHERE day<=date('now','-90 days');"+counts),[{k:"v1:keep"}]);
   }
   assert.deepEqual(snapshot("SELECT verified FROM coverage"),[{verified:0}]);
-  assert.deepEqual(snapshot(readLedger),ledgerRows);
+  assert.deepEqual(snapshot(readSource),ledgerRows);
+  assert.deepEqual(snapshot(queued),ledgerRows);
+  assert.deepEqual(ledger(readLedger),ledgerRows);
+  assert.deepEqual(snapshot("DELETE FROM pending_erasure;"+queued),[]);
   assert.deepEqual(snapshot("PRAGMA quick_check"),[{quick_check:"ok"}]);
   assert.equal(archive(health)[0].events,2);
+  assert.deepEqual(verify(file,completed.digest).events,archive(panelQuery));
   trace("Integrity OK. Only the unrelated mark remains. Both key versions suppressed");
   assert.deepEqual(snapshot(source("recovery/discard.sql").replace(/^--.*$/gm,"")+counts),[]);
-  assert.deepEqual(snapshot(readLedger),ledgerRows);
+  assert.deepEqual(snapshot(readSource),ledgerRows);
   trace("Incomplete history fallback verified");
 } finally {
   const failures=[];

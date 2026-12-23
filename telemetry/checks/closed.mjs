@@ -21,7 +21,7 @@ test("the closed production receiver has independent databases and no route or p
   assert.equal(production.observability.traces.enabled,false);
   assert.deepEqual(production.vars,{INGEST:"off",DAILY_LIMIT:"0",VERSIONS:"1.4.0"});
   assert.deepEqual(production.secrets.required,["KEYRING"]);
-  assert.deepEqual(production.triggers.crons,["5 0 * * *"]);
+  assert.deepEqual(production.triggers.crons,["5 0 * * *","*/15 * * * *"]);
   const dbs=production.d1_databases;
   assert.deepEqual(dbs.map(db=>[db.binding,db.migrations_dir,db.remote]),
     [["DB","migrations",false],["PANEL_AUDIT","panel-migrations",false]]);
@@ -62,8 +62,8 @@ test("closed maintenance purges expired data, keeps current data and records onl
   const {mf,db,audit}=await fixture(t);
   const worker=await mf.getWorker();
   await db.prepare("INSERT INTO coverage VALUES('2026-09-21',0),('2026-09-22',0)").run();
-  await worker.scheduled();
-  await worker.scheduled();
+  await worker.scheduled({cron:production.triggers.crons[0]});
+  await worker.scheduled({cron:production.triggers.crons[0]});
   assert.deepEqual((await db.prepare("SELECT day FROM coverage").all()).results,[{day:"2026-09-22"}]);
   const rows=(await audit.prepare("SELECT * FROM retention_status").all()).results;
   assert.equal(rows.length,1);
@@ -75,10 +75,10 @@ test("closed maintenance purges expired data, keeps current data and records onl
 test("a broken purge fails the job, preserves the prior success and never writes to the panel log",async t=>{
   const {mf,db,audit}=await fixture(t);
   const worker=await mf.getWorker();
-  await worker.scheduled();
+  await worker.scheduled({cron:production.triggers.crons[0]});
   const last=await audit.prepare("SELECT last_success FROM retention_status").first("last_success");
   await db.prepare("DROP TABLE coverage").run();
-  assert.equal((await worker.scheduled()).outcome,"exception");
+  assert.equal((await worker.scheduled({cron:production.triggers.crons[0]})).outcome,"exception");
   const row=await audit.prepare("SELECT * FROM retention_status").first();
   assert.equal(row.last_success,last);
   assert.ok(Date.parse(row.last_failure)>=Date.parse(last));
@@ -92,7 +92,7 @@ test("misconfiguration and an unavailable status table fail the job without bloc
     await change({...production.vars,KEYRING:key,...settings});
     await db.prepare("INSERT INTO budget VALUES('2026-09-21',1)").run();
     const worker=await mf.getWorker();
-    assert.equal((await worker.scheduled()).outcome,"exception");
+    assert.equal((await worker.scheduled({cron:production.triggers.crons[0]})).outcome,"exception");
     assert.equal(await db.prepare("SELECT count(*) n FROM budget").first("n"),0);
     const row=await audit.prepare("SELECT * FROM retention_status").first();
     assert.equal(row.last_success,null);
@@ -102,13 +102,13 @@ test("misconfiguration and an unavailable status table fail the job without bloc
   await audit.prepare("DROP TABLE retention_status").run();
   await db.prepare("INSERT INTO budget VALUES('2026-09-21',1)").run();
   const worker=await mf.getWorker();
-  assert.equal((await worker.scheduled()).outcome,"exception");
+  assert.equal((await worker.scheduled({cron:production.triggers.crons[0]})).outcome,"exception");
   assert.equal(await db.prepare("SELECT count(*) n FROM budget").first("n"),0);
   assert.equal(await audit.prepare("SELECT count(*) n FROM panel_events").first("n"),0);
 });
 
 test("the closed monitor detects missing jobs, failed or stale maintenance and unexpected data",async () => {
-  const {checkMaintenance}=await import("./check-maintenance.mjs");
+  const {checkMaintenance}=await import("../src/health.ts");
   const now=Date.parse("2026-12-20T10:00:00Z");
   const ok={last_success:"2026-12-20T00:05:00Z",last_failure:null,views:0,
     guards:3,unattributed:0,failures:0,incomplete:0};
@@ -126,7 +126,7 @@ test("the closed monitor detects missing jobs, failed or stale maintenance and u
 
 test("the maintenance query detects failed and unpaired audit writes and missing controls",async t=>{
   const {audit}=await fixture(t);
-  const {auditQuery,auditWarnings}=await import("./check-maintenance.mjs");
+  const {auditQuery,auditWarnings}=await import("../src/health.ts");
   const warnings=async()=>auditWarnings(await audit.prepare(auditQuery).first());
   assert.deepEqual(await warnings(),[]);
   const append=result=>audit.prepare(`INSERT INTO panel_events VALUES(
@@ -138,4 +138,48 @@ test("the maintenance query detects failed and unpaired audit writes and missing
   assert.deepEqual(await warnings(),["audit-read-failed"]);
   await audit.prepare("DROP TRIGGER panel_no_delete").run();
   assert.deepEqual(await warnings(),["audit-guards-missing","audit-read-failed"]);
+});
+
+test("the independent cron flags missing retention, data, unpaired reads and broken guards without writing",async t=>{
+  const {mf,db,audit}=await fixture(t);
+  const worker=await mf.getWorker();
+  const [daily,probe]=production.triggers.crons;
+  const inspect=async(cron=probe)=>(await worker.scheduled({cron})).outcome;
+  const status=()=>audit.prepare("SELECT * FROM retention_status").first();
+  await db.prepare("CREATE TABLE d1_migrations(name TEXT)").run();
+  await db.prepare("INSERT INTO d1_migrations VALUES('0002_first_country.sql')").run();
+  assert.equal(await inspect(),"exception");
+  assert.equal(await inspect("other"),"exception");
+  assert.equal(await status(),null);
+  assert.equal(await inspect(daily),"ok");
+  const before=await status();
+  assert.equal(await inspect(),"ok");
+  await db.prepare("INSERT INTO coverage VALUES('2000-01-01',0)").run();
+  assert.equal(await inspect(),"exception");
+  assert.equal(await db.prepare("SELECT count(*) n FROM coverage").first("n"),1);
+  assert.deepEqual(await status(),before);
+  assert.equal(await inspect(daily),"ok");
+  assert.equal(await inspect(),"ok");
+  await audit.prepare(`INSERT INTO panel_events VALUES(
+    '00000000-0000-4000-8000-000000000001','2001-01-01T00:00:00.000Z',
+    'owner','dashboard.read','authorized','00000000000000000000000000000001')`).run();
+  assert.equal(await inspect(),"exception");
+  assert.deepEqual(await status(),before);
+  assert.equal(await audit.prepare("SELECT incomplete FROM panel_audit_health").first("incomplete"),1);
+});
+
+test("a failed read-only cron never overwrites the two retention timestamps",async t=>{
+  const {mf,db,audit}=await fixture(t);
+  const worker=await mf.getWorker();
+  const [daily,cron]=production.triggers.crons;
+  await db.prepare("CREATE TABLE d1_migrations(name TEXT)").run();
+  await db.prepare("INSERT INTO d1_migrations VALUES('0002_first_country.sql')").run();
+  await worker.scheduled({cron:daily});
+  const status=()=>audit.prepare("SELECT * FROM retention_status").first();
+  const before=await status();
+  await audit.prepare("DROP TRIGGER panel_no_delete").run();
+  assert.equal((await worker.scheduled({cron})).outcome,"exception");
+  await audit.prepare("DROP VIEW panel_audit_health").run();
+  assert.equal((await worker.scheduled({cron})).outcome,"exception");
+  assert.deepEqual(await status(),before);
 });

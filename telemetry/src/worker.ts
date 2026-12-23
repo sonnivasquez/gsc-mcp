@@ -4,6 +4,8 @@ import { accessId, date, deletionId, erase, ingest, linkedRecords, purge } from 
 import { dashboard } from "./dashboard";
 import { admit, type Admission } from "./admission";
 import { openAt, parseTrial } from "../../src/telemetry/trial";
+import { checkDelivery, deliver, maintainLedger } from "./ledger";
+import { auditQuery, auditWarnings } from "./health";
 
 // ISO 3166-1 alpha-2, from the pinned Workers runtime definitions.
 const countries = new Set("AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW".split(" "));
@@ -69,7 +71,7 @@ async function auditedDashboard(archive: D1Database, session: string, render: ()
   return html;
 }
 
-export type PilotEnv = Omit<Env, "PANEL_AUDIT">;
+export type PilotEnv = Omit<Env, "PANEL_AUDIT" | "ERASURE_LEDGER">;
 type Mode = { kind:"synthetic"; access:PanelAccess } | { kind:"volunteers" | "rehearsal"; access:VolunteerEnv };
 async function handle(req: Request, env: Env | PilotEnv | VolunteerEnv, mode?: Mode) {
   const pilot = mode?.kind === "synthetic" ? mode.access : undefined;
@@ -102,8 +104,16 @@ async function handle(req: Request, env: Env | PilotEnv | VolunteerEnv, mode?: M
     let html: string;
     if (mode) html = await render();
     else {
-      if (!("PANEL_AUDIT" in env) || !env.PANEL_AUDIT || env.PANEL_AUDIT === env.DB) return empty(503);
-      html = await auditedDashboard(env.PANEL_AUDIT, session, render);
+      try {
+        if (!("PANEL_AUDIT" in env) || !env.PANEL_AUDIT || env.PANEL_AUDIT === env.DB) throw Error();
+        html = await auditedDashboard(env.PANEL_AUDIT, session, render);
+      } catch {
+        // The archive itself may be down. Leave a sticky, non-identifying signal.
+        await env.DB.prepare(`INSERT INTO audit_fault VALUES(1,?)
+          ON CONFLICT(singleton) DO UPDATE SET last_failure=excluded.last_failure`)
+          .bind(new Date(now).toISOString()).run();
+        return empty(503);
+      }
     }
     return new Response(html, {
       headers: { ...headers, "Content-Type": "text/html; charset=utf-8" },
@@ -128,7 +138,11 @@ async function handle(req: Request, env: Env | PilotEnv | VolunteerEnv, mode?: M
   if (path === "/v1/delete") {
     const id = await deletionId(json).catch(() => undefined);
     if (!id) return empty(400);
-    await erase(env, id, date(now), volunteers);
+    const keys = await erase(env, id, date(now), volunteers);
+    if (!mode) {
+      if (!("ERASURE_LEDGER" in env)) return empty(503);
+      await deliver(env, keys);
+    }
   } else {
     if (seat && Date.now() >= seat.until) return empty(403);
     const batch = parseCountsV1(json, now, new Set(env.VERSIONS.split(",")));
@@ -166,7 +180,21 @@ export default {
     try { return await handle(req, env); }
     catch { return empty(503); }
   },
-  async scheduled(_controller, env) {
-    await purge(env.DB, date(Date.now()));
+  async scheduled(controller, env) {
+    try {
+      const day = date(Date.now());
+      if (controller.cron === "*/15 * * * *") {
+        await checkDelivery(env);
+        const health = await env.PANEL_AUDIT.prepare(auditQuery).first();
+        if (auditWarnings(health).length || await env.DB.prepare(
+          "SELECT 1 FROM audit_fault LIMIT 1"
+        ).first()) throw Error();
+      } else {
+        await purge(env.DB, day);
+        await maintainLedger(env, day);
+      }
+    } catch {
+      throw Error("Telemetry maintenance failed");
+    }
   },
 } satisfies ExportedHandler<Env>;

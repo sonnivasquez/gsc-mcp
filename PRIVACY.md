@@ -78,6 +78,12 @@ pueden seguir siendo recuperables hasta 30 días más mediante
 [Time Travel de D1](https://developers.cloudflare.com/d1/reference/time-travel/).
 Los registros de seguridad e infraestructura tienen plazos independientes.
 
+Para evitar que una restauración recupere actividad eliminada, el receptor
+guarda también en una base D1 separada la marca de bloqueo con su clave
+derivada y su fecha de vencimiento. Ambas copias vencen a la vez. El borrado
+queda pendiente de confirmación si falla la segunda copia. El servidor vuelve
+a intentar copiar la marca sin prolongar el plazo.
+
 - `gsc telemetry status` muestra la elección y, si está vigente, el aviso, idioma y fecha de aceptación. Esos datos de aceptación se quedan en tu equipo. `gsc telemetry preview` muestra un ejemplo ficticio.
 - Los permisos de avisos anteriores quedan desactivados. Para aceptar usa `gsc telemetry enable` en tu terminal y vuelve a conectar el MCP.
 - `gsc telemetry receipt` exporta el último comprobante local en JSON. Muestra el alcance, la versión del aviso, el idioma y las fechas de aceptación y fin. No incluye claves ni ID. Se conserva durante el permiso y hasta 90 días después, salvo nueva aceptación o reinicio. Es editable y no certifica el borrado remoto. Las claves y comprobantes vencidos se limpian al volver a usar el programa.
@@ -85,7 +91,7 @@ Los registros de seguridad e infraestructura tienen plazos independientes.
 - Desde el aviso 4, `gsc telemetry access` permite ver las marcas de actividad vigentes de este directorio. En una terminal privada, escribe `access` para enviar una clave de lectura independiente por cada identidad disponible. Enter cancela. La consulta funciona también durante la pausa o mientras el borrado esté pendiente, hasta 90 días desde el último intento de envío, sin reactivar las estadísticas. Las claves de pruebas anteriores solo permiten solicitar el borrado.
 - El informe muestra día UTC, métrica, periodo, familia de cliente o versión cuando corresponda y elegibilidad para el cálculo de activación. No incluye totales de país, copias de recuperación ni la marca de bloqueo. Una lista vacía solo indica que no se encontraron marcas de uso vigentes para esa clave.
 - `gsc telemetry withdraw` (también `delete`) retira el permiso y solicita el borrado en un paso. Detiene el envío de inmediato y después envía las claves privadas de supresión disponibles al receptor. Este elimina las marcas de actividad vinculadas y conserva un bloqueo de reenvío hasta 90 días. Los totales agrupados permanecen hasta su vencimiento. Se descarta cada clave confirmada.
-- Si el borrado queda pendiente, conserva el directorio y repite el comando antes de que venzan las claves. No se reintenta automáticamente. Los bloqueos del entorno como `GSC_TELEMETRY=0` impiden también la consulta y el borrado remotos. Antes de desinstalar, solicita la supresión. Confirmar `gsc telemetry reset` descarta las claves y el comprobante locales y deja los envíos apagados. No borra datos remotos.
+- Si el borrado queda pendiente, conserva el directorio y repite el comando antes de que venzan las claves. El cliente no reenvía las claves automáticamente. Los bloqueos del entorno como `GSC_TELEMETRY=0` impiden también la consulta y el borrado remotos. Antes de desinstalar, solicita la supresión. Confirmar `gsc telemetry reset` descarta las claves y el comprobante locales y deja los envíos apagados. No borra datos remotos.
 
 ### Privacidad y derechos
 

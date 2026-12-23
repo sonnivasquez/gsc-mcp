@@ -133,7 +133,10 @@ function TelemetryPage() {
         Only these commands send deletion keys to <code>telemetry.gscmcp.dev</code>.
         Confirmed keys are discarded. The receiver
         removes linked activity and keeps a marker for up to 90 days to prevent
-        replay. Grouped totals remain until expiry.
+        replay. To prevent a restore from bringing back deleted activity, a separate
+        D1 database keeps the same derived marker and expiry. Confirmation waits
+        for both copies. The server retries the copy without extending the deadline.
+        Grouped totals remain until expiry.
       </p>
       <p>
         If deletion is pending, keep the directory
@@ -252,7 +255,9 @@ function SpanishNotice() {
         Antes de desinstalar, ejecuta <code>gsc telemetry withdraw</code> o <code>gsc telemetry delete</code>.
         Solo estos comandos envían las claves de borrado al receptor. Tras la confirmación se descartan.
         Se elimina la actividad vinculada. Los totales permanecen hasta vencer y una marca impide reenvíos
-        hasta 90 días. Si queda pendiente, conserva el directorio y reintenta manualmente antes del vencimiento.
+        hasta 90 días. Para respetar el borrado al restaurar datos, una base D1 separada guarda la
+        misma marca derivada y su fecha de vencimiento. El servidor reintenta la copia sin ampliar el plazo.
+        Si falta confirmar alguna copia, conserva el directorio y reintenta manualmente antes del vencimiento.
         {" "}<code>gsc telemetry reset</code> elimina las claves y el comprobante locales tras confirmar y
         deja los envíos apagados. No borra registros remotos.
       </p>

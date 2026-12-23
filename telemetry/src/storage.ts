@@ -119,10 +119,14 @@ export async function erase(env: StorageEnv, id: string, day: string, trial = fa
   const db = env.DB;
   await db.batch([
     ...(trial ? [db.prepare(`UPDATE trial_seats SET k=NULL WHERE k IN (${list})`).bind(...keys)] : []),
-    ...keys.map(k => db.prepare(`INSERT INTO suppressed VALUES(?,date(?,'+90 days'))
-      ON CONFLICT(k) DO UPDATE SET expires=max(expires,excluded.expires)`).bind(k, day)),
+    // A repeated withdrawal (including after a lost reply or a key rotation)
+    // must not restart the retention window of an existing block.
+    ...keys.map(k => db.prepare(`INSERT INTO suppressed
+      SELECT ?,coalesce(max(expires),date(?,'+90 days')) FROM suppressed WHERE k IN (${list}) AND expires>?
+      ON CONFLICT(k) DO UPDATE SET expires=max(expires,excluded.expires)`).bind(k, day, ...keys, day)),
     db.prepare(`INSERT INTO coverage(day,verified) SELECT DISTINCT day,0 FROM seen WHERE k IN (${list})
       ON CONFLICT(day) DO UPDATE SET verified=0`).bind(...keys),
     db.prepare("DELETE FROM seen WHERE k IN (" + list + ")").bind(...keys),
   ]);
+  return keys;
 }

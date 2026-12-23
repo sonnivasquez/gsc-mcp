@@ -25,10 +25,16 @@
     "database_id": "00000000-0000-0000-0000-000000000001",
     "remote": false,
     "migrations_dir": "panel-migrations"
+  }, {
+    "binding": "ERASURE_LEDGER",
+    "database_name": "gsc-erasure-local",
+    "database_id": "00000000-0000-0000-0000-000000000002",
+    "remote": false,
+    "migrations_dir": "ledger-migrations"
   }],
   "ratelimits": [{
     "name": "LIMITER", "namespace_id": "1401",
     "simple": { "limit": 120, "period": 60 }
   }],
-  "triggers": { "crons": ["5 0 * * *"] }
+  "triggers": { "crons": ["5 0 * * *", "*/15 * * * *"] }
 }
