@@ -2,7 +2,7 @@ import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import { setTimeout as delay } from "node:timers/promises";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { runtime, day, url, secret, derive } from "./runtime.mjs";
+import { runtime, day, url, secret, derive, applyStatistics } from "./runtime.mjs";
 import { createHash } from "node:crypto";
 const digest = (prefix, value) => createHash("sha256").update("gsc-mcp/"+prefix+"\0")
   .update(Buffer.from(value,"hex")).digest("hex");
@@ -93,7 +93,7 @@ test("private access excludes expired rows before purge and never returns a part
   assert.equal(await tooMany.text(),"");
 });
 
-test("concurrent duplicates, two clients, one active installation, one country per metric", async t => {
+test("concurrent duplicates, two clients, one active installation, one country on first observation", async t => {
   const {db,send} = await setup(t);
   const a = secret(), b = secret();
   const batch = packet(a,[activation,first,connected,active,daily,monthly,client,version]);
@@ -107,8 +107,8 @@ test("concurrent duplicates, two clients, one active installation, one country p
   await send("/v1/counts",packet(b,[connected]));
   assert.equal(await sum(db,"seen"),10);
   const geo = await query(db,"SELECT * FROM totals WHERE series='country'");
-  assert.equal(geo.length,2);
-  assert.equal(geo[0].label,geo[1].label);
+  assert.equal(geo.length,1);
+  assert.equal(geo[0].metric,"first_seen");
   assert.ok(["PE","CL","US"].includes(geo[0].label));
   const totals = await query(db,"SELECT * FROM totals WHERE series='base'");
   assert.equal(totals.filter(r=>r.metric==="active_client_week").length,2);
@@ -119,7 +119,36 @@ test("concurrent duplicates, two clients, one active installation, one country p
   for (const value of [a,b,"PE","ES","CL","US","country","127.0.0.1"]) assert.ok(!marks.includes(value));
 });
 
-test("country is closed, ignores supplied headers and changes only at a new week", async t=>{
+test("the upgrade removes prior weekly countries without losing activity or first observations",async t=>{
+  const {db}=await setup(t,{TEST_OLD_SCHEMA:true});
+  const write=metric=>db.prepare("INSERT INTO intake VALUES('fixture',?,?,'',?,'unknown','PE')")
+    .bind(metric,week,day).run();
+  await write("first_seen");
+  await write("active_week");
+  const countries="SELECT metric,label,n FROM totals WHERE series='country'";
+  assert.equal((await query(db,countries)).length,2);
+  await applyStatistics(db,"0002_first_country");
+  assert.deepEqual(await query(db,countries),[{metric:"first_seen",label:"PE",n:1}]);
+  assert.deepEqual(await query(db,"SELECT n FROM totals WHERE metric='active_week'"),[{n:1}]);
+  assert.equal(await sum(db,"seen"),2);
+});
+
+test("only a first observation batch reads country, including when combined with activity",async t=>{
+  const {send,change}=await setup(t,{TEST_COUNTRY_READS:true});
+  const key=secret(), id=publicId(key);
+  const check=async (path,body,reads)=>{
+    const res=await send(path,body);
+    assert.ok(res.ok);
+    assert.equal(res.headers.get("x-test-country-reads"),String(reads));
+  };
+  await check("/v1/counts",packet(id,[first,connected,active]),1);
+  await change({CLOCK:"2026-12-21"});
+  await check("/v1/counts",packet(id,[{...active,period:"2026-W52"}]),0);
+  await check("/v1/access",{access_secret:accessKey(key)},0);
+  await check("/v1/delete",{deletion_secret:key,id_version:2},0);
+});
+
+test("country ignores supplied headers and cannot change with activity, replay or a new week", async t=>{
   const {db,send,change} = await setup(t);
   for(const country of ["XX","T1",null,"ZZ","NOT_REAL","xx"]) {
     const res=await send("/v1/counts",packet(secret(),[first,active]),country,{"CF-IPCountry":"US"});
@@ -129,12 +158,14 @@ test("country is closed, ignores supplied headers and changes only at a new week
   await send("/v1/counts",packet(id,[first,active]),"PE");
   await send("/v1/counts",packet(id,[first,active]),"ES");
   const rows=await query(db,"SELECT label,n FROM totals WHERE series='country' ORDER BY label");
-  assert.deepEqual(rows,[{label:"PE",n:1},{label:"PE",n:1},{label:"unknown",n:6},{label:"unknown",n:6}]);
+  assert.deepEqual(rows,[{label:"PE",n:1},{label:"unknown",n:6}]);
   await change({ CLOCK:"2026-12-21" });
   const later=await send("/v1/counts",packet(id,[{...first,period:"2026-W52"},{...active,period:"2026-W52"}]),"ES");
   assert.equal(later.status,204);
   assert.deepEqual(await query(db,"SELECT metric,label FROM totals WHERE series='country' AND period='2026-W52'"),
-    [{metric:"active_week",label:"ES"}]);
+    []);
+  assert.equal((await send("/v1/counts",packet(secret(),[{...active,period:"2026-W52"}]),"CL")).status,204);
+  assert.deepEqual(await query(db,"SELECT series,n FROM totals WHERE metric='active_week' AND period='2026-W52'"),[{series:"base",n:2}]);
 });
 
 test("reject an invalid batch before storage, including compressed, credentialed, extra and oversized inputs", async t=>{
@@ -159,13 +190,13 @@ test("reject an invalid batch before storage, including compressed, credentialed
 
 test("a D1 failure rolls back prior marks, totals and budget together", async t=>{
   const {db,send}=await setup(t);
-  await db.prepare("CREATE TRIGGER break_test BEFORE INSERT ON totals WHEN NEW.series='country' BEGIN SELECT RAISE(ABORT,'test'); END").run();
+  await db.prepare("CREATE TRIGGER break_test BEFORE INSERT ON totals WHEN NEW.metric='active_week' BEGIN SELECT RAISE(ABORT,'test'); END").run();
   const payload=packet(secret(),[connected,active]);
   assert.equal((await send("/v1/counts",payload)).status,503);
   for(const table of ["totals","seen","budget"]) assert.equal(await sum(db,table),0);
   await db.prepare("DROP TRIGGER break_test").run();
   assert.equal((await send("/v1/counts",payload)).status,204);
-  assert.equal(await sum(db,"totals"),3);
+  assert.equal(await sum(db,"totals"),2);
 });
 
 test("only an eligible new cohort can activate and only with first success", async t=>{
@@ -274,10 +305,10 @@ test("synthetic week reconciles repeated counts, shared directories and idle con
   for(const [name,n] of [["Observadas",25],["Activas diarias",20],["Activas semanales",20]]) {
     assert.ok(html.includes(`<small>${name}</small><strong>${n}</strong>`),name);
   }
-  for(const [name,n] of [["Codex",20],["Cursor",10],["v1.4.0",20],["Perú",10],["España",10]]) {
+  for(const [name,n] of [["Codex",20],["Cursor",10],["v1.4.0",20],["Perú",10],["España",15]]) {
     assert.ok(html.includes(`<span>${name}</span><b>${n}</b>`),name);
   }
-  assert.doesNotMatch(html,/installation_id|deletion_secret/);
+  assert.doesNotMatch(html,/installation_id|deletion_secret|País de actividad/);
 });
 
 test("dashboard needs credentials, verified periods and groups with at least ten installations", async t=>{
@@ -411,7 +442,9 @@ test("the general dashboard records authorized reads separately and closes on ar
     assert.equal(row.actor,"owner");
     assert.equal(row.action,"dashboard.read");
     assert.equal(new Date(row.at_utc).toISOString(),row.at_utc);
-    assert.deepEqual(Object.keys(row).sort(),["action","actor","at_utc","result","view_id"]);
+    assert.match(row.session_ref,/^[a-f0-9]{32}$/);
+    assert.equal(row.session_ref,rows[0].session_ref);
+    assert.deepEqual(Object.keys(row).sort(),["action","actor","at_utc","result","session_ref","view_id"]);
   }
   assert.equal(await db.prepare("SELECT count(*) n FROM sqlite_master WHERE name='panel_events'").first("n"),0);
   await audit.prepare("CREATE TRIGGER fail_result BEFORE INSERT ON panel_events WHEN NEW.result='rendered' BEGIN SELECT RAISE(ABORT,'offline'); END").run();
@@ -424,6 +457,29 @@ test("the general dashboard records authorized reads separately and closes on ar
   assert.equal(unavailable.status,503);
   assert.equal(unavailable.headers.get("x-test-rows"),"0,0");
   assert.equal((await send("/v1/delete",{deletion_secret:secret()})).status,204);
+});
+
+test("the audit rejects edits and duplicate or unrelated outcomes, and detects unfinished reads",async t=>{
+  const {audit,panel}=await setup(t);
+  for(const session of ["one","two"]) assert.equal((await panel(session)).status,200);
+  const views=await query(audit,"SELECT DISTINCT session_ref FROM panel_events");
+  assert.equal(views.length,2);
+  const health=()=>audit.prepare("SELECT * FROM panel_audit_health").first();
+  assert.deepEqual(await health(),{events:4,unattributed:0,failures:0,incomplete:0});
+  const id="00000000-0000-4000-8000-000000000001";
+  const append=(event,ref=views[0].session_ref)=>audit.prepare(
+    "INSERT OR REPLACE INTO panel_events VALUES(?,'2001-01-01T00:00:00.000Z','owner','dashboard.read',?,?)"
+  ).bind(id,event,ref).run();
+  await assert.rejects(append("rendered"));
+  await append("authorized");
+  assert.equal((await health()).incomplete,1);
+  await assert.rejects(append("authorized"));
+  await assert.rejects(append("rendered",views[1].session_ref));
+  await append("failed");
+  await assert.rejects(append("rendered"));
+  await assert.rejects(audit.prepare("DELETE FROM panel_events").run());
+  await assert.rejects(audit.prepare("UPDATE panel_events SET session_ref=NULL").run());
+  assert.deepEqual(await health(),{events:6,unattributed:0,failures:1,incomplete:0});
 });
 
 test("a failed analytics read records the failure and never returns dashboard data", async t => {
@@ -509,7 +565,7 @@ test("the pilot dashboard checks the signed Access assertion and exact owner", a
   });
   const now = Math.floor(Date.now()/1000);
   const issue = overrides => new SignJWT({
-    sub:"fixture", email, iss:issuer, aud:[audience], exp:now+300, iat:now, ...overrides,
+    type:"app", sub:"fixture", email, iss:issuer, aud:[audience], exp:now+300, iat:now, ...overrides,
   }).setProtectedHeader({alg:"RS256",kid:"fixture"}).sign(privateKey);
   const visit = token => mf.dispatchFetch(url+"/dashboard", {
     headers:{"Cf-Access-Jwt-Assertion":token,"Cf-Access-Authenticated-User-Email":email},
@@ -517,7 +573,7 @@ test("the pilot dashboard checks the signed Access assertion and exact owner", a
   const valid = await issue({});
   for (const bad of ["invalid", await issue({email:"other@example.invalid"}), await issue({aud:secret()}),
       await issue({iss:"https://other.cloudflareaccess.com"}), await issue({exp:now-30}),
-      await issue({exp:undefined})]) {
+      await issue({exp:undefined}), await issue({type:"org"}), await issue({sub:""})]) {
     assert.equal((await visit(bad)).status,403);
   }
   const result = await visit(valid);

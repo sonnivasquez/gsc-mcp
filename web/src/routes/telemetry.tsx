@@ -95,7 +95,7 @@ function TelemetryPage() {
         New MCP connections send these counts to <code>telemetry.gscmcp.dev</code>.
         Cloudflare handles your IP address and connection metadata to deliver and
         protect requests. The receiver uses an approximate country only on first
-        observation and weekly activity after consent. A VPN can change the estimate.
+        observation after consent. Weekly activity is counted without country. A VPN can change the estimate.
         The application stores country totals and discards the raw ID and IP address.
         Derived keys can still link activity from the same directory.
       </p>
@@ -226,7 +226,7 @@ function SpanishNotice() {
       <p>
         Las nuevas conexiones envían los recuentos a <code>telemetry.gscmcp.dev</code>.
         Cloudflare procesa IP y metadatos para entregar y proteger las solicitudes. Tras aceptar,
-        solo se usa el país aproximado en la primera observación y la actividad semanal.
+        solo se usa el país aproximado en la primera observación. La actividad semanal se cuenta sin país.
         Una VPN puede cambiarlo. La aplicación descarta IP e ID originales y guarda totales por
         país. Las claves derivadas permiten relacionar actividad.
       </p>

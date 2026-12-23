@@ -16,11 +16,13 @@ test("the website and shipped privacy notice match the consent version and D1 re
     const text = readFileSync(new URL("../" + path, import.meta.url), "utf8");
     assert.ok(text.includes(label + " " + NOTICE), path);
     assert.ok(text.includes(window), path);
+    assert.match(text,/La actividad semanal se cuenta sin país\./);
     for (const command of ["access","receipt","pause","withdraw","reset"]) {
       assert.ok(text.includes("gsc telemetry " + command), path + " " + command);
     }
     if (path.endsWith(".tsx")) {
       const [en,es] = text.split('id="es"');
+      assert.match(en,/Weekly activity is counted without country\./);
       assert.ok(en.includes('href="#es"'));
       assert.ok(es.includes("AVISO " + NOTICE));
       for (const section of [en,es]) {
@@ -162,6 +164,7 @@ cliTest("setup offers one localized choice, details and Enter leave a persistent
 cliTest("preview is synthetic and status, diagnostics and repeat setup never reveal the ID or secret", ({ run, setup, file, state }) => {
   const preview = run("preview");
   assert.match(preview, /Notice 5/);
+  assert.match(preview, /country estimate only on first observation\./);
   assert.match(preview, /Sonni Vasquez in Peru/);
   assert.match(preview, /90 days.*30 days/);
   const example = JSON.parse(preview.slice(preview.indexOf("{")));

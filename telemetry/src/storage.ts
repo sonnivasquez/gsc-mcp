@@ -95,7 +95,7 @@ export async function ingest(env: StorageEnv, batch: CountsV1, country: string, 
   const fields: string[] = [];
   for (const item of batch.counts) {
     const dimension = "version" in item ? item.version : "client" in item ? item.client : "";
-    const geographic = item.metric === "first_seen" || item.metric === "active_week";
+    const geographic = item.metric === "first_seen";
     fields.push(item.metric, item.period, dimension, "origin" in item ? item.origin : "",
       geographic ? country : "");
   }

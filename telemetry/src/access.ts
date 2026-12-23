@@ -6,7 +6,7 @@ let cached: { issuer: string; keys: ReturnType<typeof createRemoteJWKSet> } | un
 
 // The Access edge policy and the Worker must independently agree on the owner.
 // Never select a key server based on an unverified header or claim.
-export async function isOwner(request: Request, env: PanelAccess) {
+export async function ownerSession(request: Request, env: PanelAccess) {
   const token = request.headers.get("Cf-Access-Jwt-Assertion");
   const issuer = env.ACCESS_ISSUER;
   if (!token || token.length > 16384 || !env.ACCESS_EMAIL ||
@@ -19,10 +19,16 @@ export async function isOwner(request: Request, env: PanelAccess) {
     }
     const { payload } = await jwtVerify(token, cached.keys, {
       issuer, audience: env.ACCESS_AUD, algorithms: ["RS256"],
-      requiredClaims: ["exp", "iat", "email", "sub"],
+      requiredClaims: ["exp", "iat", "email", "sub", "type"],
     });
-    return typeof payload.email === "string" &&
-      payload.email.toLowerCase() === env.ACCESS_EMAIL.toLowerCase();
+    if (payload.type !== "app" || typeof payload.sub !== "string" || !payload.sub ||
+        typeof payload.email !== "string" || payload.email.toLowerCase() !== env.ACCESS_EMAIL.toLowerCase())
+      return false;
+    // Correlate only the lifetime of this verified assertion. Do not retain
+    // the JWT, a stable user ID, the identity nonce or the operator's email.
+    const input = new TextEncoder().encode("gsc-mcp/panel-session/v1\0" + token);
+    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", input));
+    return Array.from(digest.subarray(0, 16), x => x.toString(16).padStart(2, "0")).join("");
   } catch {
     return false;
   }

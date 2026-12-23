@@ -40,7 +40,8 @@ export async function dashboard(db: D1Database, now: number, limit: number, pilo
   const [daily, data, observed, npm, spend] = await db.batch<Result>([
     db.prepare("SELECT day FROM coverage WHERE verified=1 AND day>=date(?,'-63 days') AND day<?").bind(date(today), date(today)),
     db.prepare(`SELECT metric,period,series,label,n FROM totals
-      WHERE period IN (?,?,?) OR (metric='active_day' AND period BETWEEN ? AND ?) LIMIT 1024`)
+      WHERE (period IN (?,?,?) OR (metric='active_day' AND period BETWEEN ? AND ?))
+      AND (series<>'country' OR metric='first_seen') LIMIT 1024`)
       .bind(week, isoWeek(cohort), lastMonth, date(dates[0]), date(yesterday)),
     // Avoid scanning a month of installation keys for a card we must hide.
     // Evaluate coverage and the distinct count in the same D1 snapshot.
@@ -105,10 +106,9 @@ export async function dashboard(db: D1Database, now: number, limit: number, pilo
   </section>
   <article class="trend"><h2>Instalaciones activas por día</h2><p>Últimos 28 días · Máximo visible ${value(Math.max(...series.map(n=>n??0)))}</p>
   <div class="plot">${plot}</div><div class="axis">${[0,7,14,21,27].map(i=>"<span>"+short.format(dates[i])+"</span>").join("")}</div></article>
-  <h2>Uso semanal <small>${weekly}</small></h2><p>Una instalación puede usar varios clientes o versiones. El país se estima a partir de la conexión.</p>
+  <h2>Uso semanal <small>${weekly}</small></h2><p>Una instalación puede usar varios clientes o versiones. El país se estima solo en la primera observación de cada directorio.</p>
   <section>${bars("Plataformas",group("active_client_week"),weekOK,active)}
   ${bars("Versiones activas",group("active_version_week"),weekOK,active)}
-  ${bars("País de actividad",group("active_week","country"),weekOK,active)}
   ${bars("Actualizaciones observadas",group("updated_week"),weekOK,active)}
   ${bars("País de primera conexión",group("first_seen","country"),weekOK,first)}
   <article><h3>Activación en 7 días</h3><strong>${showRate ? fmt.format(Math.round(100*activated/enrolled))+"%" : "—"}</strong>

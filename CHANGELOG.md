@@ -15,7 +15,7 @@
 
 ### Documentation
 
-- Interactive setup offers optional usage statistics once per data directory. Enter declines. Only consent permits a random installation ID, activity counts and a country estimate. Notice 5 adds an offline receipt and a bilingual notice. Use gsc telemetry preview for details, gsc telemetry receipt to export the local choice and gsc telemetry access to review linked activity. Run gsc telemetry pause to stop offline or gsc telemetry withdraw to stop and request erasure in one step. The disable and delete commands remain available. The notice explains international processing, up to 30 days of recovery history and the separate 30-day review of closed privacy correspondence. Earlier permissions do not carry over.
+- Interactive setup offers optional usage statistics once per data directory. Enter declines. Only consent permits a random installation ID, activity counts and a country estimate at first observation only. Notice 5 adds an offline receipt and a bilingual notice. Use gsc telemetry preview for details, gsc telemetry receipt to export the local choice and gsc telemetry access to review linked activity. Run gsc telemetry pause to stop offline or gsc telemetry withdraw to stop and request erasure in one step. The disable and delete commands remain available. The notice explains international processing, up to 30 days of recovery history and the separate 30-day review of closed privacy correspondence. Earlier permissions do not carry over.
 
 ## 1.3.2
 

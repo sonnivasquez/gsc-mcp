@@ -1,4 +1,4 @@
-import { isOwner, type PanelAccess } from "./access";
+import { ownerSession, type PanelAccess } from "./access";
 import { MAX_COUNTS_BYTES, parseCountsV1 } from "../../src/telemetry/contract";
 import { accessId, date, deletionId, erase, ingest, linkedRecords, purge } from "./storage";
 import { dashboard } from "./dashboard";
@@ -52,14 +52,13 @@ async function read(req: Request) {
   return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes.subarray(0, length));
 }
 
-// A reference is unique to one authorized view, never derived from a token,
-// email, request header or installation. Only the designated owner has access.
-async function auditedDashboard(archive: D1Database, render: () => Promise<string>) {
+// Each view has an independent random ID, even within the same session.
+async function auditedDashboard(archive: D1Database, session: string, render: () => Promise<string>) {
   const view = crypto.randomUUID();
   const append = async (event: "authorized" | "failed" | "rendered") => {
     const result = await archive.prepare(
-      "INSERT INTO panel_events(view_id, at_utc, actor, action, result) VALUES(?,?,'owner','dashboard.read',?)"
-    ).bind(view, new Date().toISOString(), event).run();
+      "INSERT INTO panel_events(view_id, at_utc, actor, action, result, session_ref) VALUES(?,?,'owner','dashboard.read',?,?)"
+    ).bind(view, new Date().toISOString(), event, session).run();
     if (!result.success || result.meta.changes !== 1) throw Error("Panel audit unavailable");
   };
   await append("authorized");
@@ -93,7 +92,8 @@ async function handle(req: Request, env: Env | PilotEnv | VolunteerEnv, mode?: M
   }
   const now = Date.now();
   if (path === "/dashboard") {
-    if (!await isOwner(req, env)) return empty(403);
+    const session = await ownerSession(req, env);
+    if (!session) return empty(403);
     const trial = volunteers && parseTrial(mode.access.TRIAL_MANIFEST);
     const enabled = env.INGEST === "on" && (!volunteers || (trial && openAt(trial, now) && trial.seats.some(s => !s.revoked)));
     const render = () => dashboard(env.DB, now, enabled ? limit : 0, synthetic);
@@ -103,7 +103,7 @@ async function handle(req: Request, env: Env | PilotEnv | VolunteerEnv, mode?: M
     if (mode) html = await render();
     else {
       if (!("PANEL_AUDIT" in env) || !env.PANEL_AUDIT || env.PANEL_AUDIT === env.DB) return empty(503);
-      html = await auditedDashboard(env.PANEL_AUDIT, render);
+      html = await auditedDashboard(env.PANEL_AUDIT, session, render);
     }
     return new Response(html, {
       headers: { ...headers, "Content-Type": "text/html; charset=utf-8" },
@@ -134,7 +134,7 @@ async function handle(req: Request, env: Env | PilotEnv | VolunteerEnv, mode?: M
     const batch = parseCountsV1(json, now, new Set(env.VERSIONS.split(",")));
     if (!batch) return empty(400);
     if (seat && batch.counts.some(item => "client" in item && item.client !== seat.client)) return empty(403);
-    const geo = batch.counts.some(i => i.metric === "first_seen" || i.metric === "active_week");
+    const geo = batch.counts.some(i => i.metric === "first_seen");
     // Respect the one-second UTC rollover allowed by the shared validator.
     const signalDay = batch.counts.find(i => i.metric === "active_day" || i.metric === "connected_day")?.period;
     const used = await ingest(env, batch, geo && !synthetic ? country(req) : "unknown", signalDay ?? date(now), limit, seat);

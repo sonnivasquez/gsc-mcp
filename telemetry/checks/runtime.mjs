@@ -10,6 +10,13 @@ export const derive = key => createHash("sha256").update("gsc-mcp/installation/v
 export const day = "2026-12-20";
 export const url = "https://local.invalid";
 
+export async function applyStatistics(db,name) {
+  const ddl=readFileSync(new URL("../migrations/"+name+".sql",import.meta.url),"utf8");
+  const i=ddl.indexOf("CREATE TRIGGER");
+  const statements=ddl.slice(0,i).replace(/^--.*$/gm,"").split(";").filter(s=>s.trim());
+  await db.batch([...statements,ddl.slice(i)].map(sql=>db.prepare(sql)));
+}
+
 // Compile the actual Worker. The fixed clock and D1 row counters exist only
 // in this local harness and are never bundled by Wrangler.
 const bundle = await build({
@@ -24,6 +31,11 @@ const bundle = await build({
       async fetch(req, env, ctx) {
         const testEnv = { ...env };
         let reads=0, writes=0;
+        let countryReads=0;
+        if(env.TEST_COUNTRY_READS) {
+          const cf=req.cf;
+          Object.defineProperty(req,"cf",{value:{get country(){ countryReads++; return cf?.country; }}});
+        }
         if (env.TEST_EXPIRY_FAILURE) {
           let calls=0;
           testEnv.EXPIRY={ getByName() {
@@ -57,6 +69,7 @@ const bundle = await build({
           response = await handler.fetch(req,testEnv,ctx);
         }
         response.headers.set("x-test-rows",reads+","+writes);
+        if(env.TEST_COUNTRY_READS) response.headers.set("x-test-country-reads",String(countryReads));
         return response;
       },
       scheduled(controller, env, ctx) {
@@ -95,10 +108,8 @@ export async function runtime(overrides = {}, throttle = 1000, outboundService) 
   const mf = new Miniflare(convertV4MiniflareOptions(options()));
   try {
     let db = await mf.getD1Database("DB");
-    const ddl = readFileSync(new URL("../migrations/0001_local.sql",import.meta.url),"utf8");
-    const i = ddl.indexOf("CREATE TRIGGER");
-    const statements = ddl.slice(0,i).replace(/^--.*$/gm,"").split(";").filter(s=>s.trim());
-    await db.batch([...statements, ddl.slice(i)].map(sql => db.prepare(sql)));
+    await applyStatistics(db,"0001_local");
+    if(!bindings.TEST_OLD_SCHEMA) await applyStatistics(db,"0002_first_country");
     async function syncClock() {
       if (bindings.TEST_TRIAL && !bindings.REAL_DB_CLOCK) {
         await db.prepare("UPDATE fixture_clock SET t=?").bind(Math.floor(Date.parse(instant())/1000)).run();
@@ -118,9 +129,11 @@ export async function runtime(overrides = {}, throttle = 1000, outboundService) 
     let audit = await mf.getD1Database("PANEL_AUDIT");
     await audit.prepare(readFileSync(new URL("../panel-migrations/0001_panel.sql",import.meta.url),"utf8")).run();
     await audit.prepare(readFileSync(new URL("../panel-migrations/0002_retention.sql",import.meta.url),"utf8")).run();
-    async function panel() {
+    const integrity=readFileSync(new URL("../panel-migrations/0003_panel_integrity.sql",import.meta.url),"utf8");
+    await audit.batch(integrity.split("-- statement").map(sql=>audit.prepare(sql)));
+    async function panel(session="fixture") {
       const isolated = bindings.TEST_TRIAL || bindings.TEST_REHEARSAL || bindings.TEST_PILOT;
-      const token = await new SignJWT({sub:"fixture", email:owner, iss:issuer, aud:[audience]})
+      const token = await new SignJWT({type:"app", sub:"fixture", email:owner, iss:issuer, aud:[audience], jti:session})
         .setIssuedAt().setExpirationTime("5m").setProtectedHeader({alg:"RS256",kid:"local"}).sign(privateKey);
       return mf.dispatchFetch(url+"/dashboard",{
         headers:isolated ? {} : {"Cf-Access-Jwt-Assertion":token},

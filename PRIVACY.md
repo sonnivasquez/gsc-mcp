@@ -62,7 +62,7 @@ resultados de Search Console.
 
 Cloudflare procesa la IP y metadatos de conexión para entregar y proteger
 las solicitudes. Solo tras aceptar se usa la estimación de país por IP en la
-primera observación y en la actividad semanal. Una VPN puede cambiar el país.
+primera observación del directorio. La actividad semanal se cuenta sin país. Una VPN puede cambiar el país.
 La base D1 de estadísticas de GSC MCP está en la Unión Europea. Cloudflare y
 sus [subencargados](https://www.cloudflare.com/gdpr/subprocessors/) pueden
 procesar solicitudes o prestar soporte en otros países. Puedes consultar las

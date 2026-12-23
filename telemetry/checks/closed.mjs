@@ -110,8 +110,9 @@ test("misconfiguration and an unavailable status table fail the job without bloc
 test("the closed monitor detects missing jobs, failed or stale maintenance and unexpected data",async () => {
   const {checkMaintenance}=await import("./check-maintenance.mjs");
   const now=Date.parse("2026-12-20T10:00:00Z");
-  const ok={last_success:"2026-12-20T00:05:00Z",last_failure:null,views:0};
-  const empty={marks:0,suppressed:0,totals:0,coverage:0,budget:0,snapshots:0};
+  const ok={last_success:"2026-12-20T00:05:00Z",last_failure:null,views:0,
+    guards:3,unattributed:0,failures:0,incomplete:0};
+  const empty={marks:0,suppressed:0,totals:0,coverage:0,budget:0,snapshots:0,first_country:1};
   assert.deepEqual(checkMaintenance(ok,empty,now),[]);
   assert.deepEqual(checkMaintenance({...ok,last_success:null},empty,now),["no-success"]);
   assert.deepEqual(checkMaintenance({...ok,last_failure:"2026-12-19T00:05:00Z"},empty,now),[]);
@@ -119,5 +120,22 @@ test("the closed monitor detects missing jobs, failed or stale maintenance and u
   assert.deepEqual(checkMaintenance(ok,empty,now+86400000),["stale-or-future"]);
   assert.deepEqual(checkMaintenance(ok,empty,now-86400000),["stale-or-future"]);
   assert.deepEqual(checkMaintenance({...ok,views:1},{...empty,marks:1},now),["unexpected-panel-activity","unexpected-data"]);
+  assert.deepEqual(checkMaintenance(ok,{...empty,first_country:0},now),["country-migration-missing"]);
   assert.ok(checkMaintenance(null,null,now).length>0);
+});
+
+test("the maintenance query detects failed and unpaired audit writes and missing controls",async t=>{
+  const {audit}=await fixture(t);
+  const {auditQuery,auditWarnings}=await import("./check-maintenance.mjs");
+  const warnings=async()=>auditWarnings(await audit.prepare(auditQuery).first());
+  assert.deepEqual(await warnings(),[]);
+  const append=result=>audit.prepare(`INSERT INTO panel_events VALUES(
+    '00000000-0000-4000-8000-000000000001','2001-01-01T00:00:00.000Z',
+    'owner','dashboard.read',?,'00000000000000000000000000000001')`).bind(result).run();
+  await append("authorized");
+  assert.deepEqual(await warnings(),["audit-incomplete"]);
+  await append("failed");
+  assert.deepEqual(await warnings(),["audit-read-failed"]);
+  await audit.prepare("DROP TRIGGER panel_no_delete").run();
+  assert.deepEqual(await warnings(),["audit-guards-missing","audit-read-failed"]);
 });
