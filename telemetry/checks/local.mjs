@@ -2,7 +2,7 @@ import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import { setTimeout as delay } from "node:timers/promises";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { runtime, day, url, secret, derive } from "./runtime.mjs";
+import { runtime, day, url, secret, derive, applyStatistics } from "./runtime.mjs";
 import { createHash } from "node:crypto";
 const digest = (prefix, value) => createHash("sha256").update("gsc-mcp/"+prefix+"\0")
   .update(Buffer.from(value,"hex")).digest("hex");
@@ -93,7 +93,7 @@ test("private access excludes expired rows before purge and never returns a part
   assert.equal(await tooMany.text(),"");
 });
 
-test("concurrent duplicates, two clients, one active installation, one country per metric", async t => {
+test("concurrent duplicates, two clients, one active installation, one country on first observation", async t => {
   const {db,send} = await setup(t);
   const a = secret(), b = secret();
   const batch = packet(a,[activation,first,connected,active,daily,monthly,client,version]);
@@ -107,8 +107,8 @@ test("concurrent duplicates, two clients, one active installation, one country p
   await send("/v1/counts",packet(b,[connected]));
   assert.equal(await sum(db,"seen"),10);
   const geo = await query(db,"SELECT * FROM totals WHERE series='country'");
-  assert.equal(geo.length,2);
-  assert.equal(geo[0].label,geo[1].label);
+  assert.equal(geo.length,1);
+  assert.equal(geo[0].metric,"first_seen");
   assert.ok(["PE","CL","US"].includes(geo[0].label));
   const totals = await query(db,"SELECT * FROM totals WHERE series='base'");
   assert.equal(totals.filter(r=>r.metric==="active_client_week").length,2);
@@ -119,7 +119,36 @@ test("concurrent duplicates, two clients, one active installation, one country p
   for (const value of [a,b,"PE","ES","CL","US","country","127.0.0.1"]) assert.ok(!marks.includes(value));
 });
 
-test("country is closed, ignores supplied headers and changes only at a new week", async t=>{
+test("the upgrade removes prior weekly countries without losing activity or first observations",async t=>{
+  const {db}=await setup(t,{TEST_OLD_SCHEMA:true});
+  const write=metric=>db.prepare("INSERT INTO intake VALUES('fixture',?,?,'',?,'unknown','PE')")
+    .bind(metric,week,day).run();
+  await write("first_seen");
+  await write("active_week");
+  const countries="SELECT metric,label,n FROM totals WHERE series='country'";
+  assert.equal((await query(db,countries)).length,2);
+  await applyStatistics(db,"0002_first_country");
+  assert.deepEqual(await query(db,countries),[{metric:"first_seen",label:"PE",n:1}]);
+  assert.deepEqual(await query(db,"SELECT n FROM totals WHERE metric='active_week'"),[{n:1}]);
+  assert.equal(await sum(db,"seen"),2);
+});
+
+test("only a first observation batch reads country, including when combined with activity",async t=>{
+  const {send,change}=await setup(t,{TEST_COUNTRY_READS:true});
+  const key=secret(), id=publicId(key);
+  const check=async (path,body,reads)=>{
+    const res=await send(path,body);
+    assert.ok(res.ok);
+    assert.equal(res.headers.get("x-test-country-reads"),String(reads));
+  };
+  await check("/v1/counts",packet(id,[first,connected,active]),1);
+  await change({CLOCK:"2026-12-21"});
+  await check("/v1/counts",packet(id,[{...active,period:"2026-W52"}]),0);
+  await check("/v1/access",{access_secret:accessKey(key)},0);
+  await check("/v1/delete",{deletion_secret:key,id_version:2},0);
+});
+
+test("country ignores supplied headers and cannot change with activity, replay or a new week", async t=>{
   const {db,send,change} = await setup(t);
   for(const country of ["XX","T1",null,"ZZ","NOT_REAL","xx"]) {
     const res=await send("/v1/counts",packet(secret(),[first,active]),country,{"CF-IPCountry":"US"});
@@ -129,12 +158,14 @@ test("country is closed, ignores supplied headers and changes only at a new week
   await send("/v1/counts",packet(id,[first,active]),"PE");
   await send("/v1/counts",packet(id,[first,active]),"ES");
   const rows=await query(db,"SELECT label,n FROM totals WHERE series='country' ORDER BY label");
-  assert.deepEqual(rows,[{label:"PE",n:1},{label:"PE",n:1},{label:"unknown",n:6},{label:"unknown",n:6}]);
+  assert.deepEqual(rows,[{label:"PE",n:1},{label:"unknown",n:6}]);
   await change({ CLOCK:"2026-12-21" });
   const later=await send("/v1/counts",packet(id,[{...first,period:"2026-W52"},{...active,period:"2026-W52"}]),"ES");
   assert.equal(later.status,204);
   assert.deepEqual(await query(db,"SELECT metric,label FROM totals WHERE series='country' AND period='2026-W52'"),
-    [{metric:"active_week",label:"ES"}]);
+    []);
+  assert.equal((await send("/v1/counts",packet(secret(),[{...active,period:"2026-W52"}]),"CL")).status,204);
+  assert.deepEqual(await query(db,"SELECT series,n FROM totals WHERE metric='active_week' AND period='2026-W52'"),[{series:"base",n:2}]);
 });
 
 test("reject an invalid batch before storage, including compressed, credentialed, extra and oversized inputs", async t=>{
@@ -159,13 +190,13 @@ test("reject an invalid batch before storage, including compressed, credentialed
 
 test("a D1 failure rolls back prior marks, totals and budget together", async t=>{
   const {db,send}=await setup(t);
-  await db.prepare("CREATE TRIGGER break_test BEFORE INSERT ON totals WHEN NEW.series='country' BEGIN SELECT RAISE(ABORT,'test'); END").run();
+  await db.prepare("CREATE TRIGGER break_test BEFORE INSERT ON totals WHEN NEW.metric='active_week' BEGIN SELECT RAISE(ABORT,'test'); END").run();
   const payload=packet(secret(),[connected,active]);
   assert.equal((await send("/v1/counts",payload)).status,503);
   for(const table of ["totals","seen","budget"]) assert.equal(await sum(db,table),0);
   await db.prepare("DROP TRIGGER break_test").run();
   assert.equal((await send("/v1/counts",payload)).status,204);
-  assert.equal(await sum(db,"totals"),3);
+  assert.equal(await sum(db,"totals"),2);
 });
 
 test("only an eligible new cohort can activate and only with first success", async t=>{
@@ -239,7 +270,7 @@ test("scheduled maintenance respects 90 UTC days, including after restoration", 
   const {db,mf}=await setup(t);
   for(const age of [89,90]) {
     await db.prepare("INSERT INTO seen VALUES(?,'active_day','old','',date(?,'-'||?||' days'),0)").bind(secret(),day,age).run();
-    await db.prepare("INSERT INTO suppressed VALUES(?,date(?,'+'||?||' days'))").bind(secret(),day,90-age).run();
+    await db.prepare("INSERT INTO suppressed VALUES(?,date(?,'+'||?||' days'))").bind("v1:"+secret(),day,90-age).run();
   }
   const worker=await mf.getWorker();
   await worker.scheduled();
@@ -274,10 +305,10 @@ test("synthetic week reconciles repeated counts, shared directories and idle con
   for(const [name,n] of [["Observadas",25],["Activas diarias",20],["Activas semanales",20]]) {
     assert.ok(html.includes(`<small>${name}</small><strong>${n}</strong>`),name);
   }
-  for(const [name,n] of [["Codex",20],["Cursor",10],["v1.4.0",20],["Perú",10],["España",10]]) {
+  for(const [name,n] of [["Codex",20],["Cursor",10],["v1.4.0",20],["Perú",10],["España",15]]) {
     assert.ok(html.includes(`<span>${name}</span><b>${n}</b>`),name);
   }
-  assert.doesNotMatch(html,/installation_id|deletion_secret/);
+  assert.doesNotMatch(html,/installation_id|deletion_secret|País de actividad/);
 });
 
 test("dashboard needs credentials, verified periods and groups with at least ten installations", async t=>{
@@ -285,7 +316,7 @@ test("dashboard needs credentials, verified periods and groups with at least ten
   const {mf,db,panel}=await setup(t);
   for (const headers of [{},{authorization:"Basic abc"},{authorization:"Bearer bad"}]) {
     const res=await mf.dispatchFetch(url+"/dashboard",{headers});
-    assert.equal(res.status,401);
+    assert.equal(res.status,403);
     assert.equal(await res.text(),"");
     assert.equal(res.headers.get("x-test-rows"),"0,0");
   }
@@ -327,14 +358,18 @@ test("two connections on Monday, one repeats Tuesday, distinct interval still re
   assert.deepEqual(await query(db,"SELECT n FROM totals WHERE metric='active_week' AND series='base'"),[{n:1}]);
 });
 
-test("compiled MCP and explicit deletion CLI work with the real local Worker, including a retry",async t=>{
+test("compiled MCP respects consent, initial country, offline withdrawal and 90-day expiry",async t=>{
   const {mkdtempSync,rmSync}=await import("node:fs");
   const {tmpdir}=await import("node:os");
   const {join}=await import("node:path");
-  const {requestConsent,sessionIdentity,telemetryStatus,accessKeys}=await import("../../dist/telemetry/preferences.js");
+  const {requestConsent,sessionIdentity,telemetryStatus,accessKeys,localReceipt}=await import("../../dist/telemetry/preferences.js");
   const {startSession}=await import("../../dist/telemetry/session.js");
   const {runTelemetry}=await import("../../dist/telemetry/cli.js");
-  const {db,mf,send}=await setup(t,{CLOCK:new Date().toISOString().slice(0,10)});
+  const now=Date.now();
+  const at=days=>new Date(now+days*86400000).toISOString();
+  const {db,ledger,mf,send,change}=await setup(t,{INSTANT:at(0)},1000,async()=>{
+    throw Error("Unexpected outbound request");
+  });
   const home=mkdtempSync(join(tmpdir(),"gsc-d1-client-"));
   const saved={...process.env};
   const vars={GSC_DATA_DIR:home,CI:"0",DO_NOT_TRACK:"0",GSC_TELEMETRY:"1",GSC_TELEMETRY_DISABLED:"0",OTEL_SDK_DISABLED:"false"};
@@ -343,27 +378,64 @@ test("compiled MCP and explicit deletion CLI work with the real local Worker, in
     for(const k of Object.keys(vars)) if(saved[k]===undefined) delete process.env[k]; else process.env[k]=saved[k];
     rmSync(home,{recursive:true,force:true});
   });
-  await requestConsent(true,"es",async()=>true);
-  const id=sessionIdentity();
   const requests=[];
   const receive=async (endpoint,options)=>{
     requests.push({endpoint,body:JSON.parse(options.body)});
     const {signal,...init}=options;
     return mf.dispatchFetch(endpoint,{...init,cf:{country:"PE"}});
   };
-  const session=startSession(receive,"codex");
+  process.env.GSC_TELEMETRY="0";
+  assert.equal(await requestConsent(false,"es",async()=>true),false);
+  assert.equal(startSession(receive),undefined);
+  process.env.GSC_TELEMETRY="1";
+  assert.equal(await requestConsent(false,"es",async()=>false),false);
+  assert.equal(startSession(receive),undefined);
+  assert.ok(!sessionIdentity());
+  assert.ok(!await localReceipt());
+  assert.equal(requests.length,0);
+  assert.equal(await sum(db,"seen"),0);
+  assert.ok(await requestConsent(true,"es",async()=>true));
+  const id=sessionIdentity();
+  const session=startSession(receive,"client.example.invalid");
   t.after(()=>session.close());
   session.success();
   for(let i=0;i<200 && !await sum(db,"seen");i++) await new Promise(r=>setTimeout(r,10));
   assert.equal(await sum(db,"seen"),7);
+  assert.equal(requests.length,1);
+  assert.equal(requests[0].endpoint,"https://telemetry.gscmcp.dev/v1/counts");
+  assert.deepEqual(Object.keys(requests[0].body).sort(),["counts","installation_id","schema"]);
+  assert.doesNotMatch(JSON.stringify(requests[0].body),/acceptedAt|locale|notice|secret|example\.invalid/);
   assert.equal(requests[0].body.installation_id,id);
+  assert.deepEqual(await query(db,"SELECT metric,label FROM totals WHERE series='country'"),
+    [{metric:"first_seen",label:"PE"}]);
+  const groups=await sum(db,"totals");
   const [access_secret]=accessKeys().keys;
   assert.notEqual(access_secret,id);
   const access=async()=>await (await send("/v1/access",{access_secret})).json();
-  assert.equal((await access()).records.length,7);
-  assert.equal(await runTelemetry(["delete"],async()=>new Response(null,{status:503})),1);
+  const {records}=await access();
+  assert.equal(records.length,7);
+  assert.ok(records.some(row=>row.dimension==="other"));
+  process.env.GSC_TELEMETRY="0";
+  assert.equal(await runTelemetry(["withdraw"],receive),1);
+  process.env.GSC_TELEMETRY="1";
+  assert.equal(requests.length,1);
+  assert.equal(startSession(receive),undefined);
   assert.deepEqual(await telemetryStatus(),{consent:false,pending:true,blocked:false});
-  assert.equal(await runTelemetry(["delete"],receive),0);
+  const receipt=await localReceipt();
+  assert.ok(receipt?.endedAt && receipt.locale==="es" && receipt.notice===5);
+  assert.doesNotMatch(JSON.stringify(receipt),/secret|installation_id|[0-9a-f]{64}/);
+  assert.equal((await access()).records.length,7);
+  let stoppedBeforeRequest=false;
+  assert.equal(await runTelemetry(["withdraw"],async()=>{
+    stoppedBeforeRequest = !sessionIdentity();
+    return new Response(null,{status:503});
+  }),1);
+  assert.ok(stoppedBeforeRequest);
+  await change({INGEST:"off", DAILY_LIMIT:"0"});
+  assert.deepEqual(await telemetryStatus(),{consent:false,pending:true,blocked:false});
+  assert.equal(await runTelemetry(["withdraw"],receive),0);
+  assert.deepEqual(await localReceipt(),receipt);
+  assert.equal(await runTelemetry(["withdraw"],receive),0);
   assert.deepEqual(await telemetryStatus(),{consent:false,pending:false,blocked:false});
   assert.equal(requests.length,2);
   assert.equal(requests[1].endpoint,"https://telemetry.gscmcp.dev/v1/delete");
@@ -372,15 +444,26 @@ test("compiled MCP and explicit deletion CLI work with the real local Worker, in
   assert.notEqual(access_secret,requests[1].body.deletion_secret);
   assert.ok(publicId(requests[1].body.deletion_secret)===id);
   assert.deepEqual(await access(),{records:[]});
-  assert.equal(await sum(db,"seen"),0);
-  assert.equal(await sum(db,"suppressed"),1);
-  assert.equal(await sum(db,"budget"),1);
+  const checkStores=async retained=>{
+    assert.equal(await sum(db,"seen"),0);
+    assert.equal(await sum(db,"pending_erasure"),0);
+    assert.equal(await sum(db,"totals"),retained ? groups : 0);
+    assert.equal(await sum(db,"suppressed"),retained);
+    assert.equal(await sum(ledger,"erasures"),retained);
+    assert.equal(await sum(db,"budget"),retained);
+  };
+  await checkStores(1);
+  for(const days of [89,90]){
+    await change({INSTANT:at(days)});
+    assert.equal((await (await mf.getWorker()).scheduled({cron:"5 0 * * *"})).outcome,"ok");
+    await checkStores(days===89 ? 1 : 0);
+  }
 });
 
 test("configuration failures stay closed and a disabled receiver leaves the private dashboard available",async t=>{
-  const {db,send,panel}=await setup(t,{KEYRING:"",PANEL_PASSWORD:""});
+  const {db,send,panel}=await setup(t,{KEYRING:"",ACCESS_AUD:""});
   assert.equal((await send("/v1/counts",packet(secret(),[first]))).status,503);
-  assert.equal((await panel()).status,401);
+  assert.equal((await panel()).status,403);
   assert.equal(await sum(db,"budget"),0);
   const stopped=await setup(t,{DAILY_LIMIT:"0"});
   assert.equal((await stopped.send("/v1/counts",packet(secret(),[first]))).status,503);
@@ -389,14 +472,126 @@ test("configuration failures stay closed and a disabled receiver leaves the priv
   assert.match(await response.text(),/Ingesta desactivada/);
 });
 
+test("the general dashboard records authorized reads separately and closes on archive failure", async t => {
+  const {audit,db,panel,mf,send}=await setup(t);
+  const events = () => query(audit,"SELECT * FROM panel_events ORDER BY result");
+  assert.equal((await mf.dispatchFetch(url+"/dashboard",{headers:{
+    "Cf-Access-Authenticated-User-Email":"owner@example.invalid", authorization:"Basic abc",
+  }})).status,403);
+  assert.deepEqual(await events(),[]);
+  assert.equal((await panel()).status,200);
+  const rows = await events();
+  assert.deepEqual(rows.map(row=>row.result),["authorized","rendered"]);
+  assert.equal(rows[0].view_id,rows[1].view_id);
+  assert.match(rows[0].view_id,/^[0-9a-f-]{36}$/);
+  for (const row of rows) {
+    assert.equal(row.actor,"owner");
+    assert.equal(row.action,"dashboard.read");
+    assert.equal(new Date(row.at_utc).toISOString(),row.at_utc);
+    assert.match(row.session_ref,/^[a-f0-9]{32}$/);
+    assert.equal(row.session_ref,rows[0].session_ref);
+    assert.deepEqual(Object.keys(row).sort(),["action","actor","at_utc","result","session_ref","view_id"]);
+  }
+  assert.equal(await db.prepare("SELECT count(*) n FROM sqlite_master WHERE name='panel_events'").first("n"),0);
+  await audit.prepare("CREATE TRIGGER fail_result BEFORE INSERT ON panel_events WHEN NEW.result='rendered' BEGIN SELECT RAISE(ABORT,'offline'); END").run();
+  const failed=await panel();
+  assert.equal(failed.status,503);
+  assert.equal(await failed.text(),"");
+  assert.equal((await events()).length,3);
+  await audit.prepare("DROP TABLE panel_events").run();
+  const unavailable=await panel();
+  assert.equal(unavailable.status,503);
+  assert.equal(unavailable.headers.get("x-test-rows"),"0,0");
+  assert.equal((await send("/v1/delete",{deletion_secret:secret()})).status,204);
+});
+
+test("the audit rejects edits and duplicate or unrelated outcomes, and detects unfinished reads",async t=>{
+  const {audit,panel}=await setup(t);
+  for(const session of ["one","two"]) assert.equal((await panel(session)).status,200);
+  const views=await query(audit,"SELECT DISTINCT session_ref FROM panel_events");
+  assert.equal(views.length,2);
+  const health=()=>audit.prepare("SELECT * FROM panel_audit_health").first();
+  assert.deepEqual(await health(),{events:4,unattributed:0,failures:0,incomplete:0});
+  const id="00000000-0000-4000-8000-000000000001";
+  const append=(event,ref=views[0].session_ref)=>audit.prepare(
+    "INSERT OR REPLACE INTO panel_events VALUES(?,'2001-01-01T00:00:00.000Z','owner','dashboard.read',?,?)"
+  ).bind(id,event,ref).run();
+  await assert.rejects(append("rendered"));
+  await append("authorized");
+  assert.equal((await health()).incomplete,1);
+  await assert.rejects(append("authorized"));
+  await assert.rejects(append("rendered",views[1].session_ref));
+  await append("failed");
+  await assert.rejects(append("rendered"));
+  await assert.rejects(audit.prepare("DELETE FROM panel_events").run());
+  await assert.rejects(audit.prepare("UPDATE panel_events SET session_ref=NULL").run());
+  assert.deepEqual(await health(),{events:6,unattributed:0,failures:1,incomplete:0});
+});
+
+test("a failed analytics read records the failure and never returns dashboard data", async t => {
+  const {audit,db,panel}=await setup(t);
+  await db.prepare("DROP TABLE coverage").run();
+  const response=await panel();
+  assert.equal(response.status,503);
+  assert.equal(await response.text(),"");
+  assert.deepEqual(await query(audit,"SELECT result FROM panel_events ORDER BY result"),
+    [{result:"authorized"},{result:"failed"}]);
+});
+
+test("quarantined recovery reapplies erasure after rotation and preserves an unrelated directory", async t=>{
+  const old="v1:"+secret(), ring="v2:"+secret()+","+old;
+  const source=await setup(t,{KEYRING:old});
+  const copy=await setup(t,{KEYRING:ring,INGEST:"off"});
+  const removed=secret(), kept=secret();
+  for(const proof of [removed,kept]) {
+    const res=await source.send("/v1/counts",packet(publicId(proof),[connected]));
+    assert.equal(res.status,204);
+  }
+  // A point-in-time copy of marks predating both rotation and deletion.
+  for(const row of await query(source.db,"SELECT * FROM seen")) {
+    await copy.db.prepare("INSERT INTO seen VALUES(?,?,?,?,?,?)")
+      .bind(row.k,row.metric,row.period,row.dimension,row.day,row.eligible).run();
+  }
+  await copy.db.prepare("INSERT INTO coverage VALUES(?,1),('2026-09-21',1)").bind(day).run();
+  await source.change({KEYRING:ring});
+  const deletion=await source.send("/v1/delete",{deletion_secret:removed,id_version:2});
+  assert.equal(deletion.status,204);
+  const ledger=await query(source.ledger,"SELECT k,expires FROM erasures ORDER BY k");
+  assert.deepEqual(ledger,await query(source.db,"SELECT k,expires FROM suppressed ORDER BY k"));
+  assert.equal(await sum(source.db,"pending_erasure"),0);
+  assert.equal(ledger.length,2);
+  assert.equal(await sum(copy.db,"seen"),2);
+  const {readFileSync}=await import("node:fs");
+  const sql=readFileSync(new URL("../recovery/reconcile.sql",import.meta.url),"utf8");
+  for(let run=0;run<2;run++) {
+    await copy.db.batch([
+      ...ledger.map(({k,expires})=>copy.db.prepare(
+        "INSERT INTO suppressed VALUES(?,?) ON CONFLICT(k) DO UPDATE SET expires=max(expires,excluded.expires)"
+      ).bind(k,expires)),
+      ...sql.split(";").filter(s=>s.trim()).map(s=>copy.db.prepare(s)),
+    ]);
+  }
+  assert.equal((await (await copy.mf.getWorker()).scheduled()).outcome,"ok");
+  assert.deepEqual(await query(copy.db,"SELECT * FROM coverage"),[{day,verified:0}]);
+  assert.deepEqual(await query(copy.db,"SELECT * FROM seen"),await query(source.db,"SELECT * FROM seen"));
+  assert.equal(await sum(copy.db,"suppressed"),2);
+  assert.equal((await copy.send("/v1/counts",packet(publicId(removed),[connected]))).status,503);
+  const read=async key=>(await copy.send("/v1/access",{access_secret:accessKey(key)})).json();
+  assert.deepEqual(await read(removed),{records:[]});
+  assert.equal((await read(kept)).records.length,1);
+});
+
 test("emergency recovery discards a restored private snapshot if subsequent deletions cannot be verified",async t=>{
   const {db,send}=await setup(t);
   const key=secret();
-  await send("/v1/counts",packet(derive(key),[connected]));
+  await send("/v1/counts",packet(publicId(key),[connected]));
   const previous=await db.prepare("SELECT * FROM seen").first();
-  await send("/v1/delete",{deletion_secret:key});
+  assert.equal((await send("/v1/delete",{deletion_secret:key,id_version:2})).status,204);
   await db.prepare("INSERT INTO seen VALUES(?,?,?,?,?,?)")
     .bind(previous.k,previous.metric,previous.period,previous.dimension,previous.day,previous.eligible).run();
+  const restored = await send("/v1/access",{access_secret:accessKey(key)});
+  assert.equal(restored.status,200);
+  assert.deepEqual(await restored.json(),{records:[]});
   const {readFileSync}=await import("node:fs");
   const sql=readFileSync(new URL("../recovery/discard.sql",import.meta.url),"utf8");
   await db.batch(sql.split(";").filter(s=>s.trim()).map(s=>db.prepare(s)));
@@ -404,38 +599,50 @@ test("emergency recovery discards a restored private snapshot if subsequent dele
   assert.equal(await sum(db,"suppressed"),1);
 });
 
-test("the pilot dashboard checks the signed Access assertion and exact owner", async t => {
+test("the synthetic dashboards isolate Access sessions for the same owner and issuer", async t => {
   const issuer = "https://test.cloudflareaccess.com";
   const email = "owner@example.invalid";
-  const audience = secret();
+  const pilotAudience = secret(), trialAudience = secret();
   const { privateKey, publicKey } = await generateKeyPair("RS256");
   const jwk = await exportJWK(publicKey);
-  const { mf } = await setup(t, {
-    TEST_PILOT: true, ACCESS_EMAIL: email, ACCESS_AUD: audience, ACCESS_ISSUER: issuer,
-  }, 1000, async req => {
+  const certificates = async req => {
     assert.equal(req.url, issuer + "/cdn-cgi/access/certs");
     return Response.json({keys:[{ ...jwk, kid:"fixture" }]});
-  });
+  };
   const now = Math.floor(Date.now()/1000);
   const issue = overrides => new SignJWT({
-    sub:"fixture", email, iss:issuer, aud:[audience], exp:now+300, iat:now, ...overrides,
+    type:"app", sub:"fixture", email, iss:issuer, exp:now+300, iat:now, ...overrides,
   }).setProtectedHeader({alg:"RS256",kid:"fixture"}).sign(privateKey);
-  const visit = token => mf.dispatchFetch(url+"/dashboard", {
-    headers:{"Cf-Access-Jwt-Assertion":token,"Cf-Access-Authenticated-User-Email":email},
-  });
-  const valid = await issue({});
-  for (const bad of ["invalid", await issue({email:"other@example.invalid"}), await issue({aud:secret()}),
-      await issue({iss:"https://other.cloudflareaccess.com"}), await issue({exp:now-30}),
-      await issue({exp:undefined})]) {
-    assert.equal((await visit(bad)).status,403);
+  const pilot = await issue({aud:[pilotAudience]}), trial = await issue({aud:[trialAudience]});
+  for (const [name, flags, audience, valid, other] of [
+    ["pilot", {TEST_PILOT:true}, pilotAudience, pilot, trial],
+    ["trial", {TEST_REHEARSAL:true,TEST_TRIAL:true}, trialAudience, trial, pilot],
+  ]) {
+    await t.test(name,async child => {
+      const {mf} = await setup(child, {
+        ...flags, INGEST:"off", DAILY_LIMIT:"0", ACCESS_EMAIL:email, ACCESS_AUD:audience, ACCESS_ISSUER:issuer,
+      }, 1000, certificates);
+      const visit = token => mf.dispatchFetch(url+"/dashboard", {
+        headers:{"Cf-Access-Jwt-Assertion":token,"Cf-Access-Authenticated-User-Email":email},
+      });
+      const signed = overrides => issue({aud:[audience],...overrides});
+      for (const bad of ["invalid", other, await signed({email:"other@example.invalid"}),
+          await signed({iss:"https://other.cloudflareaccess.com"}), await signed({exp:now-30}),
+          await signed({exp:undefined}), await signed({type:"org"}), await signed({sub:""})]) {
+        const denied = await visit(bad);
+        assert.equal(denied.status,403);
+        assert.equal(await denied.text(),"");
+      }
+      const result = await visit(valid);
+      assert.equal(result.status,200);
+      assert.match(result.headers.get("cache-control"), /no-store/);
+      const html = await result.text();
+      assert.match(html,/Solo datos sintéticos/);
+      assert.match(html,/Ingesta desactivada/);
+      assert.match(html,/0 de 28 días verificados/);
+      assert.ok(!html.includes(email) && !html.includes(valid));
+    });
   }
-  const result = await visit(valid);
-  assert.equal(result.status,200);
-  assert.match(result.headers.get("cache-control"), /no-store/);
-  const html = await result.text();
-  assert.match(html,/Solo datos sintéticos/);
-  assert.match(html,/0 de 28 días verificados/);
-  assert.ok(!html.includes(email) && !html.includes(valid));
 });
 
 test("pilot diagnostics distinguish operational failures without copying raw errors", async t => {
@@ -502,4 +709,125 @@ test("pilot expiry wakes without traffic, removes expired records and rearms at 
   assert.equal(status.failed,null);
   assert.ok(status.completed && status.next > status.completed);
   assert.equal(status.next % 86400000,300000);
+});
+
+const probe = async mf => (await (await mf.getWorker()).scheduled({cron:"*/15 * * * *"})).outcome;
+
+test("ledger outage leaves local erasure effective, retries all key versions and preserves expiry",async t=>{
+  const {db,ledger,mf,send,change}=await setup(t,{KEYRING:"v2:"+secret()+",v1:"+secret()});
+  const proof=secret();
+  const payload=packet(publicId(proof),[connected]);
+  assert.equal((await send("/v1/counts",payload)).status,204);
+  await ledger.prepare(`CREATE TRIGGER unavailable BEFORE INSERT ON erasures
+    WHEN NEW.k LIKE 'v1:%' BEGIN SELECT RAISE(ABORT,'PRIVATE'); END`).run();
+  const remove=()=>send("/v1/delete",{deletion_secret:proof,id_version:2});
+  const res=await remove();
+  assert.equal(res.status,503);
+  assert.equal(await res.text(),"");
+  assert.equal(await sum(db,"seen"),0);
+  assert.equal(await sum(db,"pending_erasure"),2);
+  assert.equal(await sum(ledger,"erasures"),0);
+  assert.equal(await probe(mf),"exception");
+  assert.equal((await send("/v1/counts",payload)).status,204);
+  assert.equal(await sum(db,"seen"),0);
+  await change({CLOCK:"2026-12-21",INGEST:"off"});
+  await ledger.prepare("DROP TRIGGER unavailable").run();
+  assert.equal(await probe(mf),"ok");
+  assert.equal(await probe(mf),"ok");
+  assert.equal(await sum(db,"pending_erasure"),0);
+  const rows=await query(ledger,"SELECT * FROM erasures ORDER BY k");
+  assert.deepEqual(rows,await query(db,"SELECT * FROM suppressed ORDER BY k"));
+  assert.equal(rows.length,2);
+  assert.ok(rows.every(row=>row.expires==="2027-03-20"));
+  assert.ok(!JSON.stringify(rows).includes(proof));
+  await change({CLOCK:"2027-03-20"});
+  assert.equal((await (await mf.getWorker()).scheduled()).outcome,"ok");
+  assert.equal(await sum(ledger,"erasures"),0);
+  assert.equal(await sum(db,"suppressed"),0);
+});
+
+test("a late acknowledgment failure is safely repeatable and rotated keys are delivered",async t=>{
+  const old="v1:"+secret();
+  const {db,ledger,send,change,mf}=await setup(t,{KEYRING:old});
+  const proof=secret();
+  await db.prepare(`CREATE TRIGGER unavailable BEFORE DELETE ON pending_erasure
+    BEGIN SELECT RAISE(ABORT,'unavailable'); END`).run();
+  assert.equal((await send("/v1/delete",{deletion_secret:proof})).status,503);
+  assert.equal(await sum(ledger,"erasures"),1);
+  assert.equal(await sum(db,"pending_erasure"),1);
+  await db.prepare("DROP TRIGGER unavailable").run();
+  await change({KEYRING:"v2:"+secret()+","+old});
+  assert.equal((await send("/v1/counts",packet(derive(proof),[connected]))).status,204);
+  assert.equal(await sum(db,"seen"),0);
+  assert.equal(await sum(db,"pending_erasure"),2);
+  assert.equal(await probe(mf),"ok");
+  assert.equal(await sum(ledger,"erasures"),2);
+  assert.equal(await sum(db,"pending_erasure"),0);
+});
+
+test("a failed first audit append persists a signal outside the archive and never blocks erasure",async t=>{
+  const {db,audit,panel,send,mf}=await setup(t);
+  assert.equal(await probe(mf),"ok");
+  await audit.prepare("CREATE TRIGGER unavailable BEFORE INSERT ON panel_events BEGIN SELECT RAISE(ABORT,'failed'); END").run();
+  assert.equal((await panel()).status,503);
+  assert.equal(await sum(audit,"panel_events"),0);
+  await audit.prepare("DROP TRIGGER unavailable").run();
+  assert.equal((await panel()).status,200);
+  assert.equal(await probe(mf),"exception");
+  assert.equal(await sum(db,"audit_fault"),1);
+  assert.equal((await send("/v1/delete",{deletion_secret:secret()})).status,204);
+});
+
+test("manual retries after rotation do not renew either block or the independent copy",async t=>{
+  const old="v1:"+secret(), proof=secret();
+  const {db,ledger,send,change}=await setup(t,{KEYRING:old});
+  const remove=()=>send("/v1/delete",{deletion_secret:proof,id_version:2});
+  assert.equal((await remove()).status,204);
+  await change({CLOCK:"2026-12-23",KEYRING:"v2:"+secret()+","+old});
+  assert.equal((await remove()).status,204);
+  const original=[{expires:"2027-03-20"},{expires:"2027-03-20"}];
+  assert.deepEqual(await query(db,"SELECT expires FROM suppressed"),original);
+  assert.deepEqual(await query(ledger,"SELECT expires FROM erasures"),original);
+});
+
+test("general maintenance expires both stores independently and reports a partial outage",async t=>{
+  for (const failed of ["statistics","ledger"]) {
+    await t.test(failed, async child=>{
+      const {db,ledger,mf}=await setup(child,{INGEST:"off",DAILY_LIMIT:"0"});
+      await db.prepare("INSERT INTO budget VALUES('2000-01-01',1),(?,1)").bind(day).run();
+      await ledger.prepare("INSERT INTO erasures VALUES(?,?),(?,date(?,'+1 day'))")
+        .bind("v1:"+secret(),day,"v1:"+secret(),day).run();
+      if (failed==="statistics") await db.prepare("DROP TABLE coverage").run();
+      else await ledger.prepare("DROP TABLE erasures").run();
+      const result=await (await mf.getWorker()).scheduled({cron:"5 0 * * *"});
+      assert.equal(result.outcome,"exception");
+      if (failed==="statistics") {
+        assert.deepEqual(await query(ledger,"SELECT expires FROM erasures"),[{expires:"2026-12-21"}]);
+      } else {
+        assert.deepEqual(await query(db,"SELECT day FROM budget"),[{day}]);
+      }
+    });
+  }
+});
+
+test("a missing ledger row or disabled delivery trigger is detected even with an empty queue",async t=>{
+  const {db,ledger,mf,send}=await setup(t);
+  assert.equal((await send("/v1/delete",{deletion_secret:secret()})).status,204);
+  await ledger.prepare("DELETE FROM erasures").run();
+  assert.equal(await sum(db,"pending_erasure"),0);
+  assert.equal((await (await mf.getWorker()).scheduled()).outcome,"exception");
+  await db.prepare("DROP TRIGGER queue_erasure").run();
+  assert.equal(await probe(mf),"exception");
+});
+
+test("a bounded retry leaves the remaining rows visible and finishes on the next check",async t=>{
+  const {db,ledger,mf}=await setup(t);
+  await db.batch(Array.from({length:33},()=>db.prepare(
+    "INSERT INTO suppressed VALUES(?,'2027-03-20')").bind("v1:"+secret())));
+  assert.equal(await probe(mf),"exception");
+  assert.equal(await sum(ledger,"erasures"),32);
+  assert.equal(await sum(db,"pending_erasure"),1);
+  assert.equal(await probe(mf),"ok");
+  assert.equal(await sum(ledger,"erasures"),33);
+  assert.equal(await sum(db,"pending_erasure"),0);
 });

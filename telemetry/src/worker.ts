@@ -1,9 +1,12 @@
-import { isOwner, type PanelAccess } from "./access";
+import { ownerSession, type PanelAccess } from "./access";
 import { MAX_COUNTS_BYTES, parseCountsV1 } from "../../src/telemetry/contract";
-import { accessId, date, deletionId, erase, ingest, linkedRecords, purge } from "./storage";
+import { accessId, date, deletionId, erase, ingest, linkedRecords } from "./storage";
+import { purgeStores } from "./retention";
 import { dashboard } from "./dashboard";
 import { admit, type Admission } from "./admission";
 import { openAt, parseTrial } from "../../src/telemetry/trial";
+import { checkDelivery, deliver, verifyLedger } from "./ledger";
+import { auditQuery, auditWarnings } from "./health";
 
 // ISO 3166-1 alpha-2, from the pinned Workers runtime definitions.
 const countries = new Set("AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW".split(" "));
@@ -33,14 +36,6 @@ function failure(status: number, pilot: PanelAccess | undefined, reason: Reason)
   return res;
 }
 
-async function authorized(req: Request, password: string) {
-  const auth = req.headers.get("Authorization") ?? "";
-  if (!password || !/^[a-f0-9]{64}$/.test(password) || auth.length > 160) return false;
-  const digest = (value: string) => crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
-  const [a,b] = await Promise.all([digest(auth), digest("Basic " + btoa("panel:" + password))]);
-  return crypto.subtle.timingSafeEqual(a,b);
-}
-
 async function read(req: Request) {
   if (Number(req.headers.get("content-length")) > MAX_COUNTS_BYTES) return;
   const reader = req.body?.getReader();
@@ -60,8 +55,26 @@ async function read(req: Request) {
   return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes.subarray(0, length));
 }
 
+// Each view has an independent random ID, even within the same session.
+async function auditedDashboard(archive: D1Database, session: string, render: () => Promise<string>) {
+  const view = crypto.randomUUID();
+  const append = async (event: "authorized" | "failed" | "rendered") => {
+    const result = await archive.prepare(
+      "INSERT INTO panel_events(view_id, at_utc, actor, action, result, session_ref) VALUES(?,?,'owner','dashboard.read',?,?)"
+    ).bind(view, new Date().toISOString(), event, session).run();
+    if (!result.success || result.meta.changes !== 1) throw Error("Panel audit unavailable");
+  };
+  await append("authorized");
+  let html: string;
+  try { html = await render(); }
+  catch (error) { await append("failed"); throw error; }
+  await append("rendered");
+  return html;
+}
+
+export type PilotEnv = Omit<Env, "PANEL_AUDIT" | "ERASURE_LEDGER">;
 type Mode = { kind:"synthetic"; access:PanelAccess } | { kind:"volunteers" | "rehearsal"; access:VolunteerEnv };
-async function handle(req: Request, env: Env | VolunteerEnv, mode?: Mode) {
+async function handle(req: Request, env: Env | PilotEnv | VolunteerEnv, mode?: Mode) {
   const pilot = mode?.kind === "synthetic" ? mode.access : undefined;
   const volunteers = mode?.kind === "volunteers" || mode?.kind === "rehearsal";
   const synthetic = !!pilot || mode?.kind === "rehearsal";
@@ -82,13 +95,28 @@ async function handle(req: Request, env: Env | VolunteerEnv, mode?: Mode) {
   }
   const now = Date.now();
   if (path === "/dashboard") {
-    if (mode && !await isOwner(req, mode.access)) return empty(403);
-    if (!mode && (!("PANEL_PASSWORD" in env) || !await authorized(req, env.PANEL_PASSWORD))) return new Response(null, {
-      status: 401, headers: { ...headers, "WWW-Authenticate": 'Basic realm="GSC MCP"' },
-    });
+    const session = await ownerSession(req, env);
+    if (!session) return empty(403);
     const trial = volunteers && parseTrial(mode.access.TRIAL_MANIFEST);
     const enabled = env.INGEST === "on" && (!volunteers || (trial && openAt(trial, now) && trial.seats.some(s => !s.revoked)));
-    return new Response(await dashboard(env.DB, now, enabled ? limit : 0, synthetic), {
+    const render = () => dashboard(env.DB, now, enabled ? limit : 0, synthetic);
+    // The general receiver requires an independent record before reading
+    // analytics and before releasing the response. Synthetic profiles stay isolated.
+    let html: string;
+    if (mode) html = await render();
+    else {
+      try {
+        if (!("PANEL_AUDIT" in env) || !env.PANEL_AUDIT || env.PANEL_AUDIT === env.DB) throw Error();
+        html = await auditedDashboard(env.PANEL_AUDIT, session, render);
+      } catch {
+        // The archive itself may be down. Leave a sticky, non-identifying signal.
+        await env.DB.prepare(`INSERT INTO audit_fault VALUES(1,?)
+          ON CONFLICT(singleton) DO UPDATE SET last_failure=excluded.last_failure`)
+          .bind(new Date(now).toISOString()).run();
+        return empty(503);
+      }
+    }
+    return new Response(html, {
       headers: { ...headers, "Content-Type": "text/html; charset=utf-8" },
     });
   }
@@ -111,13 +139,17 @@ async function handle(req: Request, env: Env | VolunteerEnv, mode?: Mode) {
   if (path === "/v1/delete") {
     const id = await deletionId(json).catch(() => undefined);
     if (!id) return empty(400);
-    await erase(env, id, date(now), volunteers);
+    const keys = await erase(env, id, date(now), volunteers);
+    if (!mode) {
+      if (!("ERASURE_LEDGER" in env)) return empty(503);
+      await deliver(env, keys);
+    }
   } else {
     if (seat && Date.now() >= seat.until) return empty(403);
     const batch = parseCountsV1(json, now, new Set(env.VERSIONS.split(",")));
     if (!batch) return empty(400);
     if (seat && batch.counts.some(item => "client" in item && item.client !== seat.client)) return empty(403);
-    const geo = batch.counts.some(i => i.metric === "first_seen" || i.metric === "active_week");
+    const geo = batch.counts.some(i => i.metric === "first_seen");
     // Respect the one-second UTC rollover allowed by the shared validator.
     const signalDay = batch.counts.find(i => i.metric === "active_day" || i.metric === "connected_day")?.period;
     const used = await ingest(env, batch, geo && !synthetic ? country(req) : "unknown", signalDay ?? date(now), limit, seat);
@@ -126,7 +158,7 @@ async function handle(req: Request, env: Env | VolunteerEnv, mode?: Mode) {
   return empty(204);
 }
 
-export function handleSynthetic(req: Request, env: Env & PanelAccess) {
+export function handleSynthetic(req: Request, env: PilotEnv) {
   return handle(req, env, { kind:"synthetic", access:env }).catch(error => {
     const message = error instanceof Error ? error.message : "";
     const reason = message.startsWith("D1_") ? "storage" :
@@ -149,7 +181,21 @@ export default {
     try { return await handle(req, env); }
     catch { return empty(503); }
   },
-  async scheduled(_controller, env) {
-    await purge(env.DB, date(Date.now()));
+  async scheduled(controller, env) {
+    try {
+      const day = date(Date.now());
+      if (controller.cron === "*/15 * * * *") {
+        await checkDelivery(env);
+        const health = await env.PANEL_AUDIT.prepare(auditQuery).first();
+        if (auditWarnings(health).length || await env.DB.prepare(
+          "SELECT 1 FROM audit_fault LIMIT 1"
+        ).first()) throw Error();
+      } else {
+        await purgeStores(env.DB, env.ERASURE_LEDGER, day);
+        await verifyLedger(env);
+      }
+    } catch {
+      throw Error("Telemetry maintenance failed");
+    }
   },
 } satisfies ExportedHandler<Env>;

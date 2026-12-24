@@ -12,17 +12,22 @@ import { invitation, privateBuild, trial } from "./invitation.js";
 
 const FILE = privateBuild ? ".gsc-telemetry.json.trial" : ".gsc-telemetry.json";
 const RETENTION = 90 * 86_400_000;
-export const NOTICE = 4;
+export const NOTICE = 5;
 const hex = z.string().length(64).regex(/^[a-f0-9]+$/);
 const time = z.number().int().nonnegative();
+const choice = {
+  notice: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(NOTICE)]),
+  locale: z.enum(["en", "es"]),
+  acceptedAt: time,
+};
 const schema = z.strictObject({
   schema: z.literal(1),
   revision: z.number().int().positive(),
   previouslyEnabled: z.literal(true).optional(),
+  // Keep only the last local choice. Never copy identifiers, keys or counters.
+  lastReceipt: z.strictObject({ ...choice, notice: z.literal(NOTICE), endedAt: time }).optional(),
   active: z.strictObject({
-    notice: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(NOTICE)]),
-    locale: z.enum(["en", "es"]),
-    acceptedAt: time,
+    ...choice,
     secret: hex,
     installation_id: hex,
     trialScope: hex.optional(),
@@ -77,7 +82,9 @@ function read(file: string): State | undefined {
       (process.platform !== "win32" && (stat.uid !== process.getuid?.() || (stat.mode & 0o077)))) throw Error("Unsafe preference file");
   const parsed = schema.safeParse(JSON.parse(fs.readFileSync(file, "utf8")));
   if (!parsed.success) throw Error("Invalid preferences");
-  const { active } = parsed.data;
+  const { active, lastReceipt } = parsed.data;
+  if (lastReceipt && (active || lastReceipt.endedAt > Date.now() ||
+      lastReceipt.acceptedAt > lastReceipt.endedAt)) throw Error("Invalid local receipt");
   if (active && (deriveId(active.secret, active.notice) !== active.installation_id ||
       active.acceptedAt > Date.now() || (active.lastAttempt ?? 0) > Date.now() ||
       (active.lastAttempt !== undefined && active.lastAttempt < active.acceptedAt))) throw Error("Invalid identity");
@@ -92,6 +99,7 @@ function ended(active: Identity): boolean {
 
 function needsCleanup(state: State): boolean {
   return (!!state.active && ended(state.active)) ||
+    (!!state.lastReceipt && state.lastReceipt.endedAt + RETENTION <= Date.now()) ||
     state.retired.some(item => item.expiresAt <= Date.now());
 }
 
@@ -133,6 +141,7 @@ async function transaction<T>(fn: (state: State | undefined, save: (next: State)
         retire(state, old);
       }
       state.retired = state.retired.filter(item => item.expiresAt > Date.now());
+      if (state.lastReceipt && state.lastReceipt.endedAt + RETENTION <= Date.now()) delete state.lastReceipt;
       save(state);
     }
     return fn(state, save);
@@ -143,7 +152,12 @@ async function transaction<T>(fn: (state: State | undefined, save: (next: State)
 }
 
 function off(state?: State): State {
+  // Earlier notices did not disclose post-withdrawal receipt retention.
+  const lastReceipt: State["lastReceipt"] = state?.active?.notice === NOTICE ? {
+    notice: NOTICE, locale: state.active.locale, acceptedAt: state.active.acceptedAt, endedAt: Date.now(),
+  } : state?.lastReceipt;
   return { schema: 1, revision: (state?.revision ?? 0) + 1, active: null, retired: state?.retired ?? [],
+    ...(lastReceipt ? { lastReceipt } : {}),
     ...(state?.active || state?.previouslyEnabled ? { previouslyEnabled: true } : {}) };
 }
 
@@ -157,14 +171,32 @@ function snapshot(): State | undefined {
   return read(join(dir, FILE));
 }
 
+async function currentState() {
+  const state = snapshot();
+  return state && needsCleanup(state) ? transaction(current => current) : state;
+}
+
+function receiptFor({ notice, locale, acceptedAt }: Pick<Identity, "notice" | "locale" | "acceptedAt">) {
+  return { notice, locale, acceptedAt: new Date(acceptedAt).toISOString() };
+}
+
+// An export of the user's own record, not a server attestation or proof of erasure.
+export async function localReceipt() {
+  const state = await currentState();
+  const value = state?.active ?? state?.lastReceipt;
+  if (!value) return null;
+  return {
+    scope: privateBuild ? "trial-directory-usage" : "directory-usage",
+    ...receiptFor(value),
+    endedAt: state?.lastReceipt ? new Date(state.lastReceipt.endedAt).toISOString() : null,
+  };
+}
+
 export async function telemetryStatus() {
-  let state = snapshot();
-  if (state && needsCleanup(state)) state = await transaction(current => current);
+  const state = await currentState();
   const active = state?.active;
   const pending = state?.retired.some(item => item.pending && item.expiresAt > Date.now()) ?? false;
-  const receipt = active ? {
-    notice: active.notice, locale: active.locale, acceptedAt: new Date(active.acceptedAt).toISOString(),
-  } : undefined;
+  const receipt = active ? receiptFor(active) : undefined;
   return { consent: !!active, blocked: telemetryBlocked(), pending, ...(receipt ? { receipt } : {}) };
 }
 
@@ -186,6 +218,7 @@ export async function requestConsent(explicit: boolean, locale: SetupLocale, ask
     if (!state || state.revision !== ticket || state.active || telemetryBlocked()) return false;
     if (privateBuild && invitation()?.scope !== scope) return false;
     const secret = randomBytes(32).toString("hex");
+    delete state.lastReceipt;
     state.active = { notice: NOTICE, locale, acceptedAt: Date.now(), secret, installation_id: deriveId(secret) };
     if (scope) state.active.trialScope = scope;
     state.revision++;
@@ -289,10 +322,12 @@ export async function disableTelemetry(): Promise<void> {
 
 // Only after the CLI's explicit destructive-action warning.
 export async function resetTelemetry(): Promise<void> {
-  await transaction((state, save) => save({ ...off(state), previouslyEnabled: undefined, retired: [] }), true);
+  await transaction((state, save) => save({
+    schema: 1, revision: (state?.revision ?? 0) + 1, active: null, retired: [],
+  }), true);
 }
 
-export async function deleteTelemetry(erase?: DeleteRequest): Promise<"none" | "pending" | "deleted"> {
+export async function deleteTelemetry(erase?: DeleteRequest): Promise<"none" | "pending" | "deleted" | "unconfirmed"> {
   const secrets = await transaction((state, save) => {
     const next = off(state);
     if (state?.active) retire(next, state.active);
@@ -305,8 +340,16 @@ export async function deleteTelemetry(erase?: DeleteRequest): Promise<"none" | "
   if (!secrets.length) return "none";
   if (!erase || telemetryBlocked()) return "pending";
   let pending = false;
+  let unavailable = false;
   for (const proof of secrets) {
     try {
+      // Another CLI may have reset the directory or confirmed a later key
+      // while this invocation was waiting for a previous request.
+      const retained = snapshot()?.retired.find(item => item.secret === proof.deletion_secret);
+      if (!retained?.pending || retained.expiresAt <= Date.now()) {
+        unavailable = true;
+        continue;
+      }
       if (telemetryBlocked() || await erase(proof) !== true) {
         pending = true;
         continue;
@@ -318,5 +361,5 @@ export async function deleteTelemetry(erase?: DeleteRequest): Promise<"none" | "
       });
     } catch { pending = true; }
   }
-  return pending ? "pending" : "deleted";
+  return unavailable ? "unconfirmed" : pending ? "pending" : "deleted";
 }

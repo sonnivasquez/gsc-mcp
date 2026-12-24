@@ -73,6 +73,8 @@ export interface SetupCatalog {
     telemetryChoice: string;
     telemetryDetails: string;
     telemetryOn: string;
+    telemetryControls: string;
+    telemetryErasing: string;
     telemetryRead: string;
     telemetryNoAccess: string;
     telemetryLegacy: string;
@@ -85,6 +87,7 @@ export interface SetupCatalog {
     telemetryReset: string;
     telemetryCancelled: string;
     telemetryPending: string;
+    telemetryUnconfirmed: string;
     telemetryNone: string;
     telemetryDeleted: string;
     usage: string;

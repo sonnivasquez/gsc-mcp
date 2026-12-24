@@ -3,5 +3,5 @@
     "target": "ES2022", "module": "ESNext", "moduleResolution": "Bundler",
     "lib": ["ES2023"], "types": [], "strict": true, "noEmit": true, "skipLibCheck": true
   },
-  "include": ["worker-configuration.d.ts", "volunteers-configuration.d.ts", "rehearsal-configuration.d.ts", "src"]
+  "include": ["worker-configuration.d.ts", "volunteers-configuration.d.ts", "rehearsal-configuration.d.ts", "production-configuration.d.ts", "src"]
 }

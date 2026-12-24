@@ -4,6 +4,7 @@
 worker-configuration.d.ts
 volunteers-configuration.d.ts
 rehearsal-configuration.d.ts
+production-configuration.d.ts
 *.sqlite*
 *.log
 .local/

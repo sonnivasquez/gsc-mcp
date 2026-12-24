@@ -45,7 +45,7 @@ async function derive(ring: string, id: string) {
   }));
 }
 
-export function date(ms: number) { return new Date(ms).toISOString().slice(0, 10); }
+export { date, purge } from "./retention";
 
 export async function linkedRecords(env: StorageEnv, id: string, day: string) {
   const keys = await derive(env.KEYRING, id);
@@ -54,8 +54,9 @@ export async function linkedRecords(env: StorageEnv, id: string, day: string) {
   const [rows] = await env.DB.batch([env.DB.prepare(
     `SELECT day,metric,period,dimension,eligible FROM seen
      WHERE k IN (${list}) AND day>date(?,'-90 days') AND day<=?
+     AND NOT EXISTS (SELECT 1 FROM suppressed WHERE k IN (${list}) AND expires>?)
      ORDER BY day,metric,period,dimension LIMIT ?`
-  ).bind(...keys, day, day, maxRecords + 1)]);
+  ).bind(...keys, day, day, ...keys, day, maxRecords + 1)]);
   if (rows.results.length > maxRecords) return;
   return report.parse({ records: rows.results });
 }
@@ -94,7 +95,7 @@ export async function ingest(env: StorageEnv, batch: CountsV1, country: string, 
   const fields: string[] = [];
   for (const item of batch.counts) {
     const dimension = "version" in item ? item.version : "client" in item ? item.client : "";
-    const geographic = item.metric === "first_seen" || item.metric === "active_week";
+    const geographic = item.metric === "first_seen";
     fields.push(item.metric, item.period, dimension, "origin" in item ? item.origin : "",
       geographic ? country : "");
   }
@@ -118,23 +119,14 @@ export async function erase(env: StorageEnv, id: string, day: string, trial = fa
   const db = env.DB;
   await db.batch([
     ...(trial ? [db.prepare(`UPDATE trial_seats SET k=NULL WHERE k IN (${list})`).bind(...keys)] : []),
-    ...keys.map(k => db.prepare(`INSERT INTO suppressed VALUES(?,date(?,'+90 days'))
-      ON CONFLICT(k) DO UPDATE SET expires=max(expires,excluded.expires)`).bind(k, day)),
+    // A repeated withdrawal (including after a lost reply or a key rotation)
+    // must not restart the retention window of an existing block.
+    ...keys.map(k => db.prepare(`INSERT INTO suppressed
+      SELECT ?,coalesce(max(expires),date(?,'+90 days')) FROM suppressed WHERE k IN (${list}) AND expires>?
+      ON CONFLICT(k) DO UPDATE SET expires=max(expires,excluded.expires)`).bind(k, day, ...keys, day)),
     db.prepare(`INSERT INTO coverage(day,verified) SELECT DISTINCT day,0 FROM seen WHERE k IN (${list})
       ON CONFLICT(day) DO UPDATE SET verified=0`).bind(...keys),
     db.prepare("DELETE FROM seen WHERE k IN (" + list + ")").bind(...keys),
   ]);
-}
-
-export async function purge(db: D1Database, day: string) {
-  // Conservative pilot retention. Longer-lived product aggregates require
-  // an irreversibility review. npm contains only public 7-day snapshots.
-  await db.batch([
-    db.prepare("DELETE FROM seen WHERE day<=date(?,'-90 days')").bind(day),
-    db.prepare("DELETE FROM suppressed WHERE expires<=?").bind(day),
-    db.prepare("DELETE FROM totals WHERE day<=date(?,'-90 days')").bind(day),
-    db.prepare("DELETE FROM coverage WHERE day<=date(?,'-90 days')").bind(day),
-    db.prepare("DELETE FROM budget WHERE day<=date(?,'-90 days')").bind(day),
-    db.prepare("DELETE FROM npm_windows WHERE cutoff<=date(?,'-13 months')").bind(day),
-  ]);
+  return keys;
 }

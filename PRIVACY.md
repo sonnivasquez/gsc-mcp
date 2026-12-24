@@ -12,7 +12,7 @@
 | Historial opt-in | `<GSC_DATA_DIR>/history`, aislado por perfil/propiedad; GSC_HISTORY=1, 100 MiB, sin purga automática | Proceso local; las respuestas solicitadas llegan al cliente MCP |
 | Caché/datasets y sesiones de auditoría | Memoria del proceso (datasets: 15 min desde su creación; sesiones: 15 min de inactividad; pueden expulsarse por capacidad o al terminar el proceso) | El proceso local; los resultados solicitados llegan al cliente MCP |
 
-## Estadísticas opcionales · Aviso 4
+## Estadísticas opcionales · Aviso 5
 
 Sonni Vasquez, persona natural establecida en Perú, es el responsable de
 estas estadísticas. Puedes escribirle a [privacy@gscmcp.dev](mailto:privacy@gscmcp.dev).
@@ -62,7 +62,7 @@ resultados de Search Console.
 
 Cloudflare procesa la IP y metadatos de conexión para entregar y proteger
 las solicitudes. Solo tras aceptar se usa la estimación de país por IP en la
-primera observación y en la actividad semanal. Una VPN puede cambiar el país.
+primera observación del directorio. La actividad semanal se cuenta sin país. Una VPN puede cambiar el país.
 La base D1 de estadísticas de GSC MCP está en la Unión Europea. Cloudflare y
 sus [subencargados](https://www.cloudflare.com/gdpr/subprocessors/) pueden
 procesar solicitudes o prestar soporte en otros países. Puedes consultar las
@@ -78,13 +78,20 @@ pueden seguir siendo recuperables hasta 30 días más mediante
 [Time Travel de D1](https://developers.cloudflare.com/d1/reference/time-travel/).
 Los registros de seguridad e infraestructura tienen plazos independientes.
 
+Para evitar que una restauración recupere actividad eliminada, el receptor
+guarda también en una base D1 separada la marca de bloqueo con su clave
+derivada y su fecha de vencimiento. Ambas copias vencen a la vez. El borrado
+queda pendiente de confirmación si falla la segunda copia. El servidor vuelve
+a intentar copiar la marca sin prolongar el plazo.
+
 - `gsc telemetry status` muestra la elección y, si está vigente, el aviso, idioma y fecha de aceptación. Esos datos de aceptación se quedan en tu equipo. `gsc telemetry preview` muestra un ejemplo ficticio.
-- Los permisos de avisos de prueba anteriores quedan desactivados. Para aceptar usa `gsc telemetry enable` en tu terminal y vuelve a conectar el MCP.
-- `gsc telemetry disable` retira el permiso sin conexión. Tras la retirada, la clave de borrado se puede usar hasta 90 días desde el último intento de envío. Las claves vencidas se limpian al volver a usar el programa.
-- Desde el aviso 4, `gsc telemetry access` permite ver las marcas de actividad vigentes de este directorio. En una terminal privada, escribe `access` para enviar una clave de lectura independiente por cada identidad disponible. Enter cancela. La consulta funciona también tras retirar el permiso, hasta 90 días desde el último intento de envío, sin reactivar las estadísticas. Las claves de pruebas anteriores solo permiten solicitar el borrado.
+- Los permisos de avisos anteriores quedan desactivados. Para aceptar usa `gsc telemetry enable` en tu terminal y vuelve a conectar el MCP.
+- `gsc telemetry receipt` exporta el último comprobante local en JSON. Muestra el alcance, la versión del aviso, el idioma y las fechas de aceptación y fin. No incluye claves ni ID. Se conserva durante el permiso y hasta 90 días después, salvo nueva aceptación o reinicio. Es editable y no certifica el borrado remoto. Las claves y comprobantes vencidos se limpian al volver a usar el programa.
+- `gsc telemetry pause` (también `disable`) detiene los envíos sin conexión ni solicitud de borrado. Volver a compartir requiere aceptar de nuevo y genera otro ID.
+- Desde el aviso 4, `gsc telemetry access` permite ver las marcas de actividad vigentes de este directorio. En una terminal privada, escribe `access` para enviar una clave de lectura independiente por cada identidad disponible. Enter cancela. La consulta funciona también durante la pausa o mientras el borrado esté pendiente, hasta 90 días desde el último intento de envío, sin reactivar las estadísticas. Las claves de pruebas anteriores solo permiten solicitar el borrado.
 - El informe muestra día UTC, métrica, periodo, familia de cliente o versión cuando corresponda y elegibilidad para el cálculo de activación. No incluye totales de país, copias de recuperación ni la marca de bloqueo. Una lista vacía solo indica que no se encontraron marcas de uso vigentes para esa clave.
-- Antes de desinstalar, usa `gsc telemetry delete` para desactivar los envíos y solicitar la supresión. Solo esta solicitud explícita envía la clave privada de borrado. El receptor elimina la actividad vinculada y conserva una marca para impedir reenvíos hasta 90 días. Los totales agrupados permanecen hasta su vencimiento.
-- Si el borrado queda pendiente, conserva el directorio y repite el comando cuando el servicio esté disponible. Confirmar `gsc telemetry reset` descarta las claves locales y deja las estadísticas apagadas. No borra los registros remotos.
+- `gsc telemetry withdraw` (también `delete`) retira el permiso y solicita el borrado en un paso. Detiene el envío de inmediato y después envía las claves privadas de supresión disponibles al receptor. Este elimina las marcas de actividad vinculadas y conserva un bloqueo de reenvío hasta 90 días. Los totales agrupados permanecen hasta su vencimiento. Se descarta cada clave confirmada.
+- Si el borrado queda pendiente, conserva el directorio y repite el comando antes de que venzan las claves. El cliente no reenvía las claves automáticamente. Los bloqueos del entorno como `GSC_TELEMETRY=0` impiden también la consulta y el borrado remotos. Antes de desinstalar, solicita la supresión. Confirmar `gsc telemetry reset` descarta las claves y el comprobante locales y deja los envíos apagados. No borra datos remotos.
 
 ### Privacidad y derechos
 
@@ -92,7 +99,7 @@ Para información, acceso, rectificación, oposición, supresión, limitación o
 portabilidad según corresponda, escribe a [privacy@gscmcp.dev](mailto:privacy@gscmcp.dev).
 Sonni Vasquez atiende personalmente las solicitudes y usa tu dirección y
 mensaje para ese fin, por separado de las estadísticas. Cloudflare reenvía el
-correo al buzón de Gmail del responsable. Ambos proveedores pueden procesarlo
+correo al Gmail personal del responsable y gestiona la salida de las respuestas. Ambos proveedores pueden procesarlo
 fuera de tu país. A los 30 días del cierre de cada caso, el responsable revisa
 y elimina manualmente la correspondencia. Si existe una obligación legal o una
 reclamación pendiente, documenta la excepción y conserva solo lo indispensable

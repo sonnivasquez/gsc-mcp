@@ -12,7 +12,7 @@ function joinNames(names: readonly string[]): string {
   return `${names.slice(0, -1).join(", ")}, or ${names[names.length - 1]}`;
 }
 
-const usageAnswer = "No. Interactive setup asks once per data directory. Enter declines. Only after you agree can the MCP share an installation ID and counts with Cloudflare and estimate country. Use gsc telemetry disable to withdraw.";
+const usageAnswer = "No. Interactive setup asks once per data directory. Enter declines. Only after you agree can the MCP share an installation ID and counts with Cloudflare and estimate country. Use gsc telemetry withdraw to stop sharing and request deletion, or gsc telemetry pause to stop offline.";
 
 interface HomeFaq {
   question: string;

@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { spawn } from "node:child_process";
 import { CLI_TEST_TIMEOUT_MS, observeChild, stopChild } from "./helpers/subprocess.mjs";
 import {
-  accessKeys, requestConsent, sessionIdentity, withConsent, disableTelemetry, deleteTelemetry, resetTelemetry, telemetryStatus,
+  NOTICE, accessKeys, localReceipt, requestConsent, sessionIdentity, withConsent, disableTelemetry, deleteTelemetry, resetTelemetry, telemetryStatus,
 } from "../dist/telemetry/preferences.js";
 
 const blocks = { GSC_TELEMETRY: "0", GSC_TELEMETRY_DISABLED: "1", DO_NOT_TRACK: "1", OTEL_SDK_DISABLED: "TRUE", CI: "1" };
@@ -54,7 +54,7 @@ isolated("one private ID per directory, generated only after explicit acceptance
   const id = sessionIdentity();
   const { secret, locale, notice } = state().active;
   assert.equal(locale, "es");
-  assert.equal(notice, 4);
+  assert.equal(notice, NOTICE);
   assert.match(secret, /^[a-f0-9]{64}$/);
   assert.equal(id, derive("installation/v2", derive("access/v1", secret)));
   assert.deepEqual(accessKeys(), { keys: [], legacy: false });
@@ -102,7 +102,7 @@ isolated("exclusions prevent enrollment and block existing sessions without rewr
     assert.equal(sessionIdentity(), undefined);
     assert.equal(await withConsent(id, yes), false);
     assert.deepEqual(await telemetryStatus(), { consent: true, blocked: true, pending: false,
-      receipt: { notice: 4, locale: "en", acceptedAt: new Date(state().active.acceptedAt).toISOString() } });
+      receipt: { notice: NOTICE, locale: "en", acceptedAt: new Date(state().active.acceptedAt).toISOString() } });
     delete process.env[key];
   }
   assert.equal(state().active.lastAttempt, undefined);
@@ -355,7 +355,7 @@ isolated("an offline trial cannot silently opt in to the public receiver", async
   assert.equal(await requestConsent(false, "en", unexpected), false);
   await enable();
   assert.notEqual(sessionIdentity(), old.active.installation_id);
-  assert.equal(state().active.notice, 4);
+  assert.equal(state().active.notice, NOTICE);
 });
 
 isolated("notice 2 is retired once, retains deletion capability and cannot resume on restart", async () => {
@@ -387,4 +387,70 @@ isolated("an MCP session rejects notice 3 before any interactive command", async
   assert.deepEqual(await reserveCounts(old.active.installation_id, { connected: true, now: Date.now() }), []);
   assert.equal(state().active, null);
   assert.deepEqual(state().retired, []);
+});
+
+isolated("notice 4 cannot resume or create a retrospective receipt, and its rights keys still work", async () => {
+  await enable();
+  const old = state();
+  old.active.notice = 4;
+  old.active.lastAttempt = old.active.acceptedAt;
+  writeFileSync(stateFile(), JSON.stringify(old));
+  assert.equal(sessionIdentity(), undefined);
+  assert.equal(await withConsent(old.active.installation_id, unexpected), false);
+  assert.equal(await requestConsent(false, "es", unexpected), false);
+  assert.equal(await localReceipt(), null);
+  assert.deepEqual(accessKeys().keys, [derive("access/v1", old.active.secret)]);
+  const proofs = [];
+  assert.equal(await deleteTelemetry(async proof => { proofs.push(proof); return true; }), "deleted");
+  assert.deepEqual(proofs, [{deletion_secret: old.active.secret, id_version: 2}]);
+  await enable();
+  assert.notEqual(sessionIdentity(), old.active.installation_id);
+});
+
+isolated("the last local receipt survives erasure, expires once and is replaced or reset without linking IDs", async () => {
+  assert.equal(await localReceipt(), null);
+  assert.equal(existsSync(stateFile()), false);
+  await enable();
+  const {acceptedAt} = state().active;
+  const receipt = {notice: NOTICE, locale:"en", scope:"directory-usage",
+    acceptedAt:new Date(acceptedAt).toISOString(), endedAt:null};
+  assert.deepEqual(await localReceipt(), receipt);
+  assert.equal(await withConsent(sessionIdentity(), yes), true);
+  assert.equal(await deleteTelemetry(yes), "deleted");
+  const end = state().lastReceipt.endedAt;
+  assert.deepEqual(await localReceipt(), {...receipt, endedAt:new Date(end).toISOString()});
+  assert.doesNotMatch(JSON.stringify(state()), /secret|installation_id|markers|lastAttempt/);
+  await disableTelemetry();
+  assert.equal(state().lastReceipt.endedAt, end);
+  const now = Date.now;
+  try {
+    Date.now = () => end + 90*86400000;
+    assert.equal(await localReceipt(), null);
+    assert.equal(state().lastReceipt, undefined);
+  } finally { Date.now = now; }
+  await enable();
+  await disableTelemetry();
+  await requestConsent(true, "es", yes);
+  assert.equal(state().lastReceipt, undefined);
+  assert.equal((await localReceipt()).locale, "es");
+  await resetTelemetry();
+  assert.equal(await localReceipt(), null);
+});
+
+isolated("a concurrent reset cancels remaining deletion keys without claiming confirmed erasure", async () => {
+  for (let i=0; i<2; i++) {
+    await enable();
+    assert.equal(await withConsent(sessionIdentity(), yes), true);
+    await disableTelemetry();
+  }
+  let sent=0;
+  const outcome=await deleteTelemetry(async () => {
+    sent++;
+    await resetTelemetry();
+    return true;
+  });
+  assert.equal(sent,1);
+  assert.equal(outcome,"unconfirmed");
+  assert.deepEqual(state().retired,[]);
+  assert.equal(await localReceipt(),null);
 });

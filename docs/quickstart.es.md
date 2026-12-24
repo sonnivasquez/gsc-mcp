@@ -8,11 +8,11 @@ For English, see the [English quickstart](quickstart.md).
 
 Necesitas **Node.js 22 o superior**. El instalador usa npm de forma predeterminada. También puedes usar Bun como gestor de paquetes, pero Node sigue siendo necesario para ejecutar el comando `gsc`.
 
-Las estadísticas están desactivadas por defecto en todo el mundo. El asistente interactivo pregunta una vez por directorio. Enter rechaza. Para aceptar más adelante usa `gsc telemetry enable` y vuelve a conectar el MCP. [Consulta los datos y controles](https://gscmcp.dev/telemetry).
+Las estadísticas están desactivadas por defecto en todo el mundo. El asistente interactivo pregunta una vez por directorio. Enter rechaza. Para aceptar más adelante usa `gsc telemetry enable` y vuelve a conectar el MCP. [Consulta los datos y controles](https://gscmcp.dev/telemetry#es).
 
 Usa `gsc telemetry status` tras instalar globalmente con npm o Bun, `npx -y @sonnivasquez/gsc-mcp telemetry status` o `bunx @sonnivasquez/gsc-mcp telemetry status` con el mismo directorio de datos. Para bloquear la pregunta y los envíos, configura `GSC_TELEMETRY=0` en la terminal o en el plugin. En Docker usa `-e GSC_TELEMETRY=0`. El agente debe dejarte la decisión.
 
-En una terminal privada, usa `gsc telemetry access` y escribe `access` para consultar la actividad vinculada. Enter cancela. Usa `gsc telemetry disable` para retirar el permiso sin conexión y `gsc telemetry delete` para solicitar el borrado antes de desinstalar.
+En una terminal privada, usa `gsc telemetry access` y escribe `access` para consultar la actividad vinculada. Enter cancela. Usa `gsc telemetry receipt` para exportar el último comprobante local sin claves. Para pausar sin conexión, usa `gsc telemetry pause` (o `disable`). Para retirar el permiso y enviar las claves de borrado en un paso, usa `gsc telemetry withdraw` (o `delete`). Si queda pendiente, conserva el directorio y reintenta manualmente.
 
 ### curl
 

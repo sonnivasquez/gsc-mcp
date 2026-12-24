@@ -88,7 +88,11 @@ async function checkTelemetry(base, entry, runtime, env) {
   assert.doesNotMatch(status, /blocked/);
   assert.match(await run(runtime, [entry, 'telemetry', 'status'], base,
     { ...offline, GSC_TELEMETRY:'0' }), /blocked/);
+  assert.equal(JSON.parse(await telemetry('receipt')), null);
   const preview = await telemetry('preview');
+  for (const action of ['pause', 'withdraw', 'receipt']) {
+    assert(preview.includes('gsc telemetry ' + action), 'Missing telemetry control in the installed notice');
+  }
   const example = JSON.parse(preview.slice(preview.indexOf('{')));
   assert.equal(example.installation_id, '0'.repeat(64));
   const smoke = `

@@ -18,7 +18,6 @@ export async function sample(db) {
   group("active_client_week",{codex:470,claude_code:315,cursor:214,vscode:126,other:57});
   group("active_version_week",{"1.4.0":801,"1.3.2":188,"1.3.1":52});
   group("updated_week",{"1.4.0":215,"1.3.2":47});
-  group("active_week",{PE:336,ES:251,MX:221,CO:110,unknown:27},"country");
   group("first_seen",{"":141});
   group("first_seen",{PE:65,ES:41,MX:35},"country");
   group("first_seen",{new:100},"origin","2026-W49");

@@ -207,7 +207,7 @@ test("two private MCP sessions over seven days, without a country gate or manual
       assert.deepEqual(rows.filter(r=>r.metric==="active_client_week").map(r=>r.dimension),[clients[i]]);
     }
     // Read the same isolated fixture via the local-only dashboard to check
-    // thresholding. The volunteer entrypoint itself rejects Basic auth.
+    // thresholding. The general receiver uses the simulated Access owner.
     await db.batch(Array.from({ length:28 }, (_,i) => db.prepare(
       "INSERT INTO coverage(day,verified) VALUES(?,1)").bind(date(end-(i+1)*DAY))));
     await change({ TEST_TRIAL:false, INGEST:"off" });
