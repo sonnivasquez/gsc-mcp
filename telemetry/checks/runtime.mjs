@@ -17,6 +17,12 @@ export async function applyStatistics(db,name) {
   await db.batch([...statements,ddl.slice(i)].map(sql=>db.prepare(sql)));
 }
 
+export async function applyDelivery(db) {
+  const [schema,...triggers]=readFileSync(new URL("../migrations/0003_delivery.sql",import.meta.url),"utf8")
+    .split("-- statement");
+  await db.batch([...schema.split(";").filter(s=>s.trim()),...triggers].map(s=>db.prepare(s)));
+}
+
 // Compile the actual Worker. The fixed clock and D1 row counters exist only
 // in this local harness and are never bundled by Wrangler.
 const bundle = await build({
@@ -102,9 +108,10 @@ export async function runtime(overrides = {}, throttle = 1000, outboundService) 
     VERSIONS:"1.3.2,1.4.0", ...overrides };
   const instant = () => bindings.INSTANT ?? (bindings.CLOCK??day)+"T12:00:00Z";
   const general = !bindings.TEST_CLOSED && !bindings.TEST_TRIAL && !bindings.TEST_REHEARSAL && !bindings.TEST_PILOT;
+  const withLedger = general || bindings.TEST_CLOSED;
   const options = () => ({
     modules:true, script:bundle.outputFiles[0].text.replace(day+"T12:00:00Z",instant()), compatibilityDate:"2026-10-01",
-    d1Databases:general || bindings.TEST_CLOSED ? ["DB","PANEL_AUDIT","ERASURE_LEDGER"] : ["DB","PANEL_AUDIT"],
+    d1Databases:withLedger ? ["DB","PANEL_AUDIT","ERASURE_LEDGER"] : ["DB","PANEL_AUDIT"],
     cf:false, bindings, outboundService:outboundService ?? localIssuer,
     durableObjects:{EXPIRY:{className:"Expiry",useSQLite:true}},
     ratelimits:{ LIMITER:{ namespace_id:"1401", simple:{ limit:throttle, period:60 } } },
@@ -115,11 +122,7 @@ export async function runtime(overrides = {}, throttle = 1000, outboundService) 
     await applyStatistics(db,"0001_local");
     if(!bindings.TEST_OLD_SCHEMA) await applyStatistics(db,"0002_first_country");
     let ledger;
-    if (general && !bindings.TEST_OLD_SCHEMA) {
-      const [schema,...triggers]=readFileSync(new URL("../migrations/0003_delivery.sql",import.meta.url),"utf8")
-        .split("-- statement");
-      await db.batch([...schema.split(";").filter(s=>s.trim()),...triggers].map(s=>db.prepare(s)));
-    }
+    if (general && !bindings.TEST_OLD_SCHEMA) await applyDelivery(db);
     if ((general && !bindings.TEST_OLD_SCHEMA) || bindings.TEST_CLOSED) {
       ledger=await mf.getD1Database("ERASURE_LEDGER");
       const sql=readFileSync(new URL("../ledger-migrations/0001_erasure.sql",import.meta.url),"utf8");

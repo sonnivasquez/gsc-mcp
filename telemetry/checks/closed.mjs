@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { runtime, url, secret } from "./runtime.mjs";
+import { runtime, url, secret, applyDelivery } from "./runtime.mjs";
+import { deliveryWarnings } from "./check-maintenance.mjs";
 
 const config = name => JSON.parse(readFileSync(new URL("../wrangler"+name+".jsonc", import.meta.url)));
 const production = config(".production");
@@ -10,6 +11,68 @@ async function fixture(t) {
   t.after(()=>f.mf.dispose());
   return f;
 }
+
+test("preparation detects an incomplete delivery migration, lost guards and unresolved faults",async t=>{
+  const {db}=await fixture(t);
+  const inspect=()=>deliveryWarnings(sql=>db.prepare(sql).first());
+  await db.prepare("CREATE TABLE d1_migrations(name TEXT)").run();
+  await db.prepare("INSERT INTO d1_migrations VALUES('0002_first_country.sql')").run();
+  assert.deepEqual(await inspect(),["delivery-migration-incomplete"]);
+  await applyDelivery(db);
+  assert.deepEqual(await inspect(),["delivery-migration-incomplete"]);
+  await db.prepare("INSERT INTO d1_migrations VALUES('0003_delivery.sql')").run();
+  assert.deepEqual(await inspect(),[]);
+  await db.prepare("INSERT INTO suppressed VALUES(?,'2027-01-01')").bind("v1:"+secret()).run();
+  await db.prepare("INSERT INTO audit_fault VALUES(1,'2026-12-20T10:00:00Z')").run();
+  await db.prepare("DROP TRIGGER queue_extended_erasure").run();
+  assert.deepEqual(await inspect(),["delivery-guards-missing","pending-delivery","panel-audit-fault"]);
+  await db.prepare("DROP TABLE pending_erasure").run();
+  assert.deepEqual(await inspect(),["delivery-migration-incomplete"]);
+});
+
+test("closed to paused cutover preserves erasures and can return to maintenance without opening intake",async t=>{
+  const {db,ledger,send,mf,panel,change,audit}=await fixture(t);
+  const [daily,probe]=production.triggers.crons;
+  const run=async cron=>(await (await mf.getWorker()).scheduled({cron})).outcome;
+  const count=async (store,table)=>store.prepare("SELECT count(*) AS n FROM "+table).first("n");
+  const key="v1:"+secret();
+  await db.prepare("INSERT INTO suppressed VALUES(?,'2027-01-01')").bind(key).run();
+  await applyDelivery(db);
+  assert.equal(await count(db,"pending_erasure"),1);
+  assert.equal(await run(daily),"ok");
+  assert.equal(await count(ledger,"erasures"),0);
+  assert.equal((await send("/v1/delete",{deletion_secret:secret()})).status,403);
+  await change({TEST_CLOSED:false});
+  assert.equal((await send("/v1/counts",{})).status,503);
+  assert.equal((await mf.dispatchFetch(url+"/dashboard")).status,403);
+  assert.equal((await panel()).status,200);
+  assert.equal(await count(audit,"panel_events"),2);
+  assert.equal(await run(probe),"ok");
+  assert.equal(await count(db,"pending_erasure"),0);
+  assert.equal(await ledger.prepare("SELECT expires FROM erasures WHERE k=?").bind(key).first("expires"),"2027-01-01");
+  const request={deletion_secret:secret(),id_version:2};
+  assert.equal((await send("/v1/delete",request)).status,204);
+  await db.prepare("UPDATE suppressed SET expires='2027-01-07' WHERE k=?").bind(key).run();
+  assert.equal(await count(db,"pending_erasure"),1);
+  assert.equal(await run(probe),"ok");
+  const compare=async()=>{
+    const {results:source}=await db.prepare("SELECT k,expires FROM suppressed ORDER BY k").all();
+    const {results:mirror}=await ledger.prepare("SELECT k,expires FROM erasures ORDER BY k").all();
+    assert.equal(source.length,2);
+    assert.ok(source.length===mirror.length && source.every(({k,expires},i)=>
+      k===mirror[i].k && expires===mirror[i].expires),"Suppression keys or expiries differ");
+    assert.equal(await count(db,"pending_erasure"),0);
+  };
+  await compare();
+  await change({TEST_CLOSED:true});
+  assert.equal((await panel()).status,403);
+  assert.equal((await send("/v1/delete",request)).status,403);
+  assert.equal((await send("/v1/counts",{})).status,403);
+  assert.equal(await run(daily),"ok");
+  await compare();
+  assert.equal(await count(db,"seen"),0);
+  assert.equal(await count(audit,"panel_events"),2);
+});
 
 test("the closed production receiver has independent databases and no route or public preview", () => {
   assert.equal(production.main,"src/closed.ts");

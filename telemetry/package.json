@@ -8,6 +8,7 @@
     "test": "node --test checks/local.mjs checks/volunteers.mjs checks/closed.mjs checks/archive-check.mjs checks/access-check.mjs",
     "rehearse:volunteers": "node --test checks/volunteers.mjs",
     "verify:closed": "node checks/check-maintenance.mjs",
+    "verify:prepared": "node checks/check-maintenance.mjs --prepared",
     "verify:access": "node checks/access.mjs",
     "capacity": "node checks/capacity.mjs",
     "demo": "node checks/demo.mjs"
