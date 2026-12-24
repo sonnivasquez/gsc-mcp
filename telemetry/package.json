@@ -5,9 +5,10 @@
   "scripts": {
     "types": "wrangler types worker-configuration.d.ts --strict-vars=false && wrangler types volunteers-configuration.d.ts --env-interface VolunteerEnv --config wrangler.volunteers.jsonc --include-runtime=false --strict-vars=false && wrangler types rehearsal-configuration.d.ts --env-interface RehearsalEnv --config wrangler.rehearsal.jsonc --include-runtime=false --strict-vars=false && wrangler types production-configuration.d.ts --env-interface ProductionEnv --config wrangler.production.jsonc --include-runtime=false --strict-vars=false",
     "check": "npm run types && tsc --noEmit && wrangler deploy --dry-run --outdir .wrangler/bundle && wrangler deploy --config wrangler.pilot.jsonc --dry-run --outdir .wrangler/pilot && wrangler deploy --config wrangler.volunteers.jsonc --dry-run --outdir .wrangler/volunteers && wrangler deploy --config wrangler.rehearsal.jsonc --dry-run --outdir .wrangler/rehearsal && wrangler deploy --config wrangler.production.jsonc --dry-run --outdir .wrangler/production",
-    "test": "node --test checks/local.mjs checks/volunteers.mjs checks/closed.mjs checks/archive-check.mjs",
+    "test": "node --test checks/local.mjs checks/volunteers.mjs checks/closed.mjs checks/archive-check.mjs checks/access-check.mjs",
     "rehearse:volunteers": "node --test checks/volunteers.mjs",
     "verify:closed": "node checks/check-maintenance.mjs",
+    "verify:access": "node checks/access.mjs",
     "capacity": "node checks/capacity.mjs",
     "demo": "node checks/demo.mjs"
   },

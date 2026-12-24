@@ -93,6 +93,15 @@ The pilot uses one [Durable Object alarm](https://developers.cloudflare.com/dura
 
 Store `ACCESS_EMAIL`, `ACCESS_ISSUER` (the exact HTTPS team origin) and `ACCESS_AUD` in Worker secrets. Configure an Access Allow rule for the same single email, then check that anonymous dashboard requests redirect and unauthenticated POSTs return 403 without redirects. Verify the owner session independently. Basic authentication is for the isolated local Worker. The pilot rejects Basic credentials. The normal Worker has a separate daily maintenance handler. Verify scheduling for each environment. Before accepting real data provision a separate database and keys, protect the private dashboard, test retention and alerts, review the privacy controls and obtain approval. Never point production at the pilot database or count test traffic in adoption metrics.
 
+## Owner sign-in and recovery
+
+From `telemetry/`, set `ACCESS_ISSUER` to the expected HTTPS team origin without a trailing slash and run `npm run verify:access`. The [anonymous check](checks/access.mjs) sends a single GET to each synthetic dashboard without cookies, credentials or redirect following. It requires a 302 to the expected Access team, application and return path. It never logs a challenge URL. Exit 1 means at least one check failed. Exit 2 means the team origin is invalid. This tests routing only.
+
+1. Check the exact owner and [MFA policy](https://developers.cloudflare.com/cloudflare-one/access-controls/policies/mfa-requirements/) on both dashboards. Keep an independent administrative session available. The owner should enroll their authenticator directly in the [Access App Launcher](https://developers.cloudflare.com/cloudflare-one/access-controls/access-settings/independent-mfa/). Keep the QR, codes, cookies and enrollment key private.
+2. Start a fresh sign-in for each dashboard. Verify that the challenge blocks access until completed, then confirm the synthetic panel and its matching Access event. Reloading a panel with a [valid session](https://developers.cloudflare.com/cloudflare-one/access-controls/access-settings/session-management/) can skip login. Record only time, panel and outcome.
+3. For a recovery rehearsal, locate the owner's MFA devices in Zero Trust under Team & Resources → Users. If the owner already has a protected backup, test it in a fresh session with the primary device set aside. Document the result separately from administrative recovery. Never remove the only working factor to simulate loss.
+4. In a confirmed loss, verify the owner independently. With authorization, revoke affected sessions, remove the lost Access authenticator from the user record and have the owner re-enroll. Check the new factor on both applications and confirm prior sessions no longer grant access. Keep the owner policy in force throughout. Cloudflare dashboard account recovery is separate.
+
 ## Pilot diagnostics
 
 The pilot panel explicitly labels synthetic data and shows daily increments consumed and how many of the last 28 closed UTC days are verified. A dash indicates insufficient coverage or a small group. Never certify test days to make those charts populate.
