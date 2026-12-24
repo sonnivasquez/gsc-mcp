@@ -1,10 +1,11 @@
 import { ownerSession, type PanelAccess } from "./access";
 import { MAX_COUNTS_BYTES, parseCountsV1 } from "../../src/telemetry/contract";
-import { accessId, date, deletionId, erase, ingest, linkedRecords, purge } from "./storage";
+import { accessId, date, deletionId, erase, ingest, linkedRecords } from "./storage";
+import { purgeStores } from "./retention";
 import { dashboard } from "./dashboard";
 import { admit, type Admission } from "./admission";
 import { openAt, parseTrial } from "../../src/telemetry/trial";
-import { checkDelivery, deliver, maintainLedger } from "./ledger";
+import { checkDelivery, deliver, verifyLedger } from "./ledger";
 import { auditQuery, auditWarnings } from "./health";
 
 // ISO 3166-1 alpha-2, from the pinned Workers runtime definitions.
@@ -190,8 +191,8 @@ export default {
           "SELECT 1 FROM audit_fault LIMIT 1"
         ).first()) throw Error();
       } else {
-        await purge(env.DB, day);
-        await maintainLedger(env, day);
+        await purgeStores(env.DB, env.ERASURE_LEDGER, day);
+        await verifyLedger(env);
       }
     } catch {
       throw Error("Telemetry maintenance failed");

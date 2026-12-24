@@ -1,5 +1,3 @@
-import { purgeLedger } from "./retention";
-
 type Suppression = { k: string; expires: string };
 type Delivery = Pick<Env, "DB" | "ERASURE_LEDGER" | "PANEL_AUDIT">;
 
@@ -34,8 +32,7 @@ export async function deliver(env: Delivery, keys?: string[]) {
   ).bind(k,k,expires)));
 }
 
-export async function maintainLedger(env: Delivery, day: string) {
-  await purgeLedger(env.ERASURE_LEDGER, day);
+export async function verifyLedger(env: Delivery) {
   await checkDelivery(env);
   // A lost or restored ledger can be empty even after the queue was drained.
   // This coarse check cannot certify a recovery cutoff. Compare all keys there.

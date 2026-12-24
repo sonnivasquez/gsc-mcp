@@ -358,14 +358,18 @@ test("two connections on Monday, one repeats Tuesday, distinct interval still re
   assert.deepEqual(await query(db,"SELECT n FROM totals WHERE metric='active_week' AND series='base'"),[{n:1}]);
 });
 
-test("compiled MCP withdrawal stops locally before erasure and retries while intake is paused",async t=>{
+test("compiled MCP respects consent, initial country, offline withdrawal and 90-day expiry",async t=>{
   const {mkdtempSync,rmSync}=await import("node:fs");
   const {tmpdir}=await import("node:os");
   const {join}=await import("node:path");
-  const {requestConsent,sessionIdentity,telemetryStatus,accessKeys}=await import("../../dist/telemetry/preferences.js");
+  const {requestConsent,sessionIdentity,telemetryStatus,accessKeys,localReceipt}=await import("../../dist/telemetry/preferences.js");
   const {startSession}=await import("../../dist/telemetry/session.js");
   const {runTelemetry}=await import("../../dist/telemetry/cli.js");
-  const {db,mf,send,change}=await setup(t,{CLOCK:new Date().toISOString().slice(0,10)});
+  const now=Date.now();
+  const at=days=>new Date(now+days*86400000).toISOString();
+  const {db,ledger,mf,send,change}=await setup(t,{INSTANT:at(0)},1000,async()=>{
+    throw Error("Unexpected outbound request");
+  });
   const home=mkdtempSync(join(tmpdir(),"gsc-d1-client-"));
   const saved={...process.env};
   const vars={GSC_DATA_DIR:home,CI:"0",DO_NOT_TRACK:"0",GSC_TELEMETRY:"1",GSC_TELEMETRY_DISABLED:"0",OTEL_SDK_DISABLED:"false"};
@@ -374,23 +378,52 @@ test("compiled MCP withdrawal stops locally before erasure and retries while int
     for(const k of Object.keys(vars)) if(saved[k]===undefined) delete process.env[k]; else process.env[k]=saved[k];
     rmSync(home,{recursive:true,force:true});
   });
-  await requestConsent(true,"es",async()=>true);
-  const id=sessionIdentity();
   const requests=[];
   const receive=async (endpoint,options)=>{
     requests.push({endpoint,body:JSON.parse(options.body)});
     const {signal,...init}=options;
     return mf.dispatchFetch(endpoint,{...init,cf:{country:"PE"}});
   };
-  const session=startSession(receive,"codex");
+  process.env.GSC_TELEMETRY="0";
+  assert.equal(await requestConsent(false,"es",async()=>true),false);
+  assert.equal(startSession(receive),undefined);
+  process.env.GSC_TELEMETRY="1";
+  assert.equal(await requestConsent(false,"es",async()=>false),false);
+  assert.equal(startSession(receive),undefined);
+  assert.ok(!sessionIdentity());
+  assert.ok(!await localReceipt());
+  assert.equal(requests.length,0);
+  assert.equal(await sum(db,"seen"),0);
+  assert.ok(await requestConsent(true,"es",async()=>true));
+  const id=sessionIdentity();
+  const session=startSession(receive,"client.example.invalid");
   t.after(()=>session.close());
   session.success();
   for(let i=0;i<200 && !await sum(db,"seen");i++) await new Promise(r=>setTimeout(r,10));
   assert.equal(await sum(db,"seen"),7);
+  assert.equal(requests.length,1);
+  assert.equal(requests[0].endpoint,"https://telemetry.gscmcp.dev/v1/counts");
+  assert.deepEqual(Object.keys(requests[0].body).sort(),["counts","installation_id","schema"]);
+  assert.doesNotMatch(JSON.stringify(requests[0].body),/acceptedAt|locale|notice|secret|example\.invalid/);
   assert.equal(requests[0].body.installation_id,id);
+  assert.deepEqual(await query(db,"SELECT metric,label FROM totals WHERE series='country'"),
+    [{metric:"first_seen",label:"PE"}]);
+  const groups=await sum(db,"totals");
   const [access_secret]=accessKeys().keys;
   assert.notEqual(access_secret,id);
   const access=async()=>await (await send("/v1/access",{access_secret})).json();
+  const {records}=await access();
+  assert.equal(records.length,7);
+  assert.ok(records.some(row=>row.dimension==="other"));
+  process.env.GSC_TELEMETRY="0";
+  assert.equal(await runTelemetry(["withdraw"],receive),1);
+  process.env.GSC_TELEMETRY="1";
+  assert.equal(requests.length,1);
+  assert.equal(startSession(receive),undefined);
+  assert.deepEqual(await telemetryStatus(),{consent:false,pending:true,blocked:false});
+  const receipt=await localReceipt();
+  assert.ok(receipt?.endedAt && receipt.locale==="es" && receipt.notice===5);
+  assert.doesNotMatch(JSON.stringify(receipt),/secret|installation_id|[0-9a-f]{64}/);
   assert.equal((await access()).records.length,7);
   let stoppedBeforeRequest=false;
   assert.equal(await runTelemetry(["withdraw"],async()=>{
@@ -401,6 +434,8 @@ test("compiled MCP withdrawal stops locally before erasure and retries while int
   await change({INGEST:"off", DAILY_LIMIT:"0"});
   assert.deepEqual(await telemetryStatus(),{consent:false,pending:true,blocked:false});
   assert.equal(await runTelemetry(["withdraw"],receive),0);
+  assert.deepEqual(await localReceipt(),receipt);
+  assert.equal(await runTelemetry(["withdraw"],receive),0);
   assert.deepEqual(await telemetryStatus(),{consent:false,pending:false,blocked:false});
   assert.equal(requests.length,2);
   assert.equal(requests[1].endpoint,"https://telemetry.gscmcp.dev/v1/delete");
@@ -409,9 +444,20 @@ test("compiled MCP withdrawal stops locally before erasure and retries while int
   assert.notEqual(access_secret,requests[1].body.deletion_secret);
   assert.ok(publicId(requests[1].body.deletion_secret)===id);
   assert.deepEqual(await access(),{records:[]});
-  assert.equal(await sum(db,"seen"),0);
-  assert.equal(await sum(db,"suppressed"),1);
-  assert.equal(await sum(db,"budget"),1);
+  const checkStores=async retained=>{
+    assert.equal(await sum(db,"seen"),0);
+    assert.equal(await sum(db,"pending_erasure"),0);
+    assert.equal(await sum(db,"totals"),retained ? groups : 0);
+    assert.equal(await sum(db,"suppressed"),retained);
+    assert.equal(await sum(ledger,"erasures"),retained);
+    assert.equal(await sum(db,"budget"),retained);
+  };
+  await checkStores(1);
+  for(const days of [89,90]){
+    await change({INSTANT:at(days)});
+    assert.equal((await (await mf.getWorker()).scheduled({cron:"5 0 * * *"})).outcome,"ok");
+    await checkStores(days===89 ? 1 : 0);
+  }
 });
 
 test("configuration failures stay closed and a disabled receiver leaves the private dashboard available",async t=>{
@@ -742,6 +788,26 @@ test("manual retries after rotation do not renew either block or the independent
   const original=[{expires:"2027-03-20"},{expires:"2027-03-20"}];
   assert.deepEqual(await query(db,"SELECT expires FROM suppressed"),original);
   assert.deepEqual(await query(ledger,"SELECT expires FROM erasures"),original);
+});
+
+test("general maintenance expires both stores independently and reports a partial outage",async t=>{
+  for (const failed of ["statistics","ledger"]) {
+    await t.test(failed, async child=>{
+      const {db,ledger,mf}=await setup(child,{INGEST:"off",DAILY_LIMIT:"0"});
+      await db.prepare("INSERT INTO budget VALUES('2000-01-01',1),(?,1)").bind(day).run();
+      await ledger.prepare("INSERT INTO erasures VALUES(?,?),(?,date(?,'+1 day'))")
+        .bind("v1:"+secret(),day,"v1:"+secret(),day).run();
+      if (failed==="statistics") await db.prepare("DROP TABLE coverage").run();
+      else await ledger.prepare("DROP TABLE erasures").run();
+      const result=await (await mf.getWorker()).scheduled({cron:"5 0 * * *"});
+      assert.equal(result.outcome,"exception");
+      if (failed==="statistics") {
+        assert.deepEqual(await query(ledger,"SELECT expires FROM erasures"),[{expires:"2026-12-21"}]);
+      } else {
+        assert.deepEqual(await query(db,"SELECT day FROM budget"),[{day}]);
+      }
+    });
+  }
 });
 
 test("a missing ledger row or disabled delivery trigger is detected even with an empty queue",async t=>{

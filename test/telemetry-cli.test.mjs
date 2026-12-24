@@ -1,12 +1,28 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CLI_TEST_TIMEOUT_MS, homeEnvironment } from "./helpers/subprocess.mjs";
 import { parseCountsV1 } from "../dist/telemetry/contract.js";
 import { NOTICE } from "../dist/telemetry/preferences.js";
+import { translateSetup } from "../dist/setup/i18n.js";
+
+test("the consent text matches the version recorded on local receipts in both languages", () => {
+  // Review changes against the consent scope before updating these fingerprints.
+  const expected = {
+    es: "efe9ee85ecbb9909e6b638980fe026911b58344821d2e5f08034d2be8bee674a",
+    en: "3a838a6346bc08df4ee6fff13ea3ad7c041df9b1a43477b7617a4179f674eb0d",
+  };
+  assert.equal(NOTICE, 5);
+  for (const [locale, fingerprint] of Object.entries(expected)) {
+    const text = ["telemetryScope", "telemetryNotice", "telemetryChoice", "telemetryDetails"]
+      .map(key => translateSetup(locale, key, {notice: NOTICE, host: "telemetry.gscmcp.dev"}));
+    assert.equal(createHash("sha256").update(JSON.stringify(text)).digest("hex"), fingerprint, locale);
+  }
+});
 
 test("the website and shipped privacy notice match the consent version and D1 recovery window", () => {
   for (const [path, label, window] of [

@@ -1,4 +1,4 @@
-import { date, purge, purgeLedger } from "./retention";
+import { date, purgeStores } from "./retention";
 import { checkMaintenance, inventoryQuery, ledgerQuery, statusQuery } from "./health";
 
 // Maintenance only. No request can reach a parser, country lookup, D1 or the
@@ -31,8 +31,7 @@ export default {
       // Each store must still expire its rows if the other is unavailable.
       // Closed maintenance never copies restored keys into the independent ledger.
       const day = date(Date.now());
-      const jobs = await Promise.allSettled([purge(env.DB, day), purgeLedger(env.ERASURE_LEDGER, day)]);
-      if (jobs.some(job => job.status === "rejected")) throw Error();
+      await purgeStores(env.DB, env.ERASURE_LEDGER, day);
       validate(env);
       await heartbeat(env.PANEL_AUDIT, "last_success");
     } catch {
