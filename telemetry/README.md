@@ -102,6 +102,10 @@ From `telemetry/`, set `ACCESS_ISSUER` to the expected HTTPS team origin without
 3. For a recovery rehearsal, locate the owner's MFA devices in Zero Trust under Team & Resources → Users. If the owner already has a protected backup, test it in a fresh session with the primary device set aside. Document the result separately from administrative recovery. Never remove the only working factor to simulate loss.
 4. In a confirmed loss, verify the owner independently. With authorization, revoke affected sessions, remove the lost Access authenticator from the user record and have the owner re-enroll. Check the new factor on both applications and confirm prior sessions no longer grant access. Keep the owner policy in force throughout. Cloudflare dashboard account recovery is separate.
 
+For each application, match the [Access authentication event](https://developers.cloudflare.com/cloudflare-one/insights/logs/dashboard-logs/access-authentication-logs/) to the expected owner, application, decision and time. Check the [session identity](https://developers.cloudflare.com/cloudflare-one/team-and-resources/users/users/) and expiry while it is active. Confirm the private page actually renders with synthetic data. Authentication logs only cover login decisions. An open tab may continue displaying a previously loaded page after expiry. Use a fresh navigation to check the next request. Treat a missing event as unconfirmed. Do not infer a denial or a successful login from a redirect, a Worker invocation or a device's last use.
+
+The [local session tests](checks/local.mjs) use one simulated owner and issuer with distinct application audiences. Each dashboard must reject the other's assertion and expired assertions, and accept its own valid assertion with ingestion closed. These tests run without live Cloudflare credentials.
+
 ## Pilot diagnostics
 
 The pilot panel explicitly labels synthetic data and shows daily increments consumed and how many of the last 28 closed UTC days are verified. A dash indicates insufficient coverage or a small group. Never certify test days to make those charts populate.

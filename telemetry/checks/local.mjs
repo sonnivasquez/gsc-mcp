@@ -553,38 +553,50 @@ test("emergency recovery discards a restored private snapshot if subsequent dele
   assert.equal(await sum(db,"suppressed"),1);
 });
 
-test("the pilot dashboard checks the signed Access assertion and exact owner", async t => {
+test("the synthetic dashboards isolate Access sessions for the same owner and issuer", async t => {
   const issuer = "https://test.cloudflareaccess.com";
   const email = "owner@example.invalid";
-  const audience = secret();
+  const pilotAudience = secret(), trialAudience = secret();
   const { privateKey, publicKey } = await generateKeyPair("RS256");
   const jwk = await exportJWK(publicKey);
-  const { mf } = await setup(t, {
-    TEST_PILOT: true, ACCESS_EMAIL: email, ACCESS_AUD: audience, ACCESS_ISSUER: issuer,
-  }, 1000, async req => {
+  const certificates = async req => {
     assert.equal(req.url, issuer + "/cdn-cgi/access/certs");
     return Response.json({keys:[{ ...jwk, kid:"fixture" }]});
-  });
+  };
   const now = Math.floor(Date.now()/1000);
   const issue = overrides => new SignJWT({
-    type:"app", sub:"fixture", email, iss:issuer, aud:[audience], exp:now+300, iat:now, ...overrides,
+    type:"app", sub:"fixture", email, iss:issuer, exp:now+300, iat:now, ...overrides,
   }).setProtectedHeader({alg:"RS256",kid:"fixture"}).sign(privateKey);
-  const visit = token => mf.dispatchFetch(url+"/dashboard", {
-    headers:{"Cf-Access-Jwt-Assertion":token,"Cf-Access-Authenticated-User-Email":email},
-  });
-  const valid = await issue({});
-  for (const bad of ["invalid", await issue({email:"other@example.invalid"}), await issue({aud:secret()}),
-      await issue({iss:"https://other.cloudflareaccess.com"}), await issue({exp:now-30}),
-      await issue({exp:undefined}), await issue({type:"org"}), await issue({sub:""})]) {
-    assert.equal((await visit(bad)).status,403);
+  const pilot = await issue({aud:[pilotAudience]}), trial = await issue({aud:[trialAudience]});
+  for (const [name, flags, audience, valid, other] of [
+    ["pilot", {TEST_PILOT:true}, pilotAudience, pilot, trial],
+    ["trial", {TEST_REHEARSAL:true,TEST_TRIAL:true}, trialAudience, trial, pilot],
+  ]) {
+    await t.test(name,async child => {
+      const {mf} = await setup(child, {
+        ...flags, INGEST:"off", DAILY_LIMIT:"0", ACCESS_EMAIL:email, ACCESS_AUD:audience, ACCESS_ISSUER:issuer,
+      }, 1000, certificates);
+      const visit = token => mf.dispatchFetch(url+"/dashboard", {
+        headers:{"Cf-Access-Jwt-Assertion":token,"Cf-Access-Authenticated-User-Email":email},
+      });
+      const signed = overrides => issue({aud:[audience],...overrides});
+      for (const bad of ["invalid", other, await signed({email:"other@example.invalid"}),
+          await signed({iss:"https://other.cloudflareaccess.com"}), await signed({exp:now-30}),
+          await signed({exp:undefined}), await signed({type:"org"}), await signed({sub:""})]) {
+        const denied = await visit(bad);
+        assert.equal(denied.status,403);
+        assert.equal(await denied.text(),"");
+      }
+      const result = await visit(valid);
+      assert.equal(result.status,200);
+      assert.match(result.headers.get("cache-control"), /no-store/);
+      const html = await result.text();
+      assert.match(html,/Solo datos sintéticos/);
+      assert.match(html,/Ingesta desactivada/);
+      assert.match(html,/0 de 28 días verificados/);
+      assert.ok(!html.includes(email) && !html.includes(valid));
+    });
   }
-  const result = await visit(valid);
-  assert.equal(result.status,200);
-  assert.match(result.headers.get("cache-control"), /no-store/);
-  const html = await result.text();
-  assert.match(html,/Solo datos sintéticos/);
-  assert.match(html,/0 de 28 días verificados/);
-  assert.ok(!html.includes(email) && !html.includes(valid));
 });
 
 test("pilot diagnostics distinguish operational failures without copying raw errors", async t => {
