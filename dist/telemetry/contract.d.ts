@@ -130,6 +130,8 @@ declare const publicBatch: z.ZodObject<{
 }, z.core.$strict>;
 export type CountsV2 = z.infer<typeof publicBatch>;
 export type CountsV1 = z.infer<typeof batch>;
+export declare const RETENTION_DAYS = 90;
+export declare function consentDeadline(at: number): number;
 export declare function isoWeek(ms: number): string;
 export declare function parseCountsV1(json: string, now: number, versions: ReadonlySet<string>): CountsV1 | null;
 export declare function parseCountsV2(json: string, now: number, versions: ReadonlySet<string>): CountsV2 | null;

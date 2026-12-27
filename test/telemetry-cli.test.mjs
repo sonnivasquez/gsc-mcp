@@ -13,8 +13,8 @@ import { translateSetup } from "../dist/setup/i18n.js";
 test("the consent text matches the version recorded on local receipts in both languages", () => {
   // Review changes against the consent scope before updating these fingerprints.
   const expected = {
-    es: "eb5f51e868db50c7ebafd1cb97280b5b0280d29ce507d8fe3c0b6fdc37ff0123",
-    en: "3c5a3e21a415146616a35d5d2162933405eb1779d9602811d49366b1dfa044db",
+    es: "23430ffa56b38cef397d15ee54076e62da29d51d741be548877df71102b1ce08",
+    en: "d4c5ba511b303591313ed6477d1adea17a446c062cf1acedebf98586b2c16f67",
   };
   assert.equal(NOTICE, 6);
   for (const [locale, fingerprint] of Object.entries(expected)) {
@@ -46,6 +46,8 @@ test("the website and shipped privacy notice match the consent version and D1 re
     const text = readFileSync(new URL("../" + path, import.meta.url), "utf8");
     assert.ok(text.includes(label + " " + NOTICE), path);
     assert.ok(text.includes(window), path);
+    assert.ok(text.includes("90 días UTC sin intentar enviar recuentos"), path);
+    assert.doesNotMatch(text, /again after 90 days|a los 90 días o si falta/);
     assert.match(text,/La actividad semanal se cuenta sin país\./);
     for (const command of ["access","receipt","pause","withdraw","reset"]) {
       assert.ok(text.includes("gsc telemetry " + command), path + " " + command);
@@ -54,6 +56,7 @@ test("the website and shipped privacy notice match the consent version and D1 re
       const [en,es] = text.split('id="es"');
       assert.match(en,/Weekly activity is counted without country\./);
       assert.ok(en.includes('href="#es"'));
+      assert.ok(en.includes("90 UTC days without an attempt to send counts"));
       assert.ok(es.includes("AVISO " + NOTICE));
       for (const section of [en,es]) {
         for (const marker of ["gsc telemetry withdraw","gsc telemetry receipt","Gmail","privacy@gscmcp.dev"]) {

@@ -75,3 +75,15 @@ test("public counts reject old grants, private metadata and impossible consent d
   }
   assert.equal(parse({...batch,consent,installation_id:"invalid"}),null);
 });
+
+test("a declaration expires on UTC day 90 even during the one-second count grace period", () => {
+  const at = Date.parse(day);
+  const value = (days,period=day) => JSON.stringify({
+    ...body, schema:2, counts:[{ ...connected, period }],
+    consent:{notice:6,language:"es",action:"opt_in",accepted_day:new Date(at-days*86400000).toISOString().slice(0,10)},
+  });
+  assert.ok(parseCountsV2(value(89), at, versions));
+  assert.equal(parseCountsV2(value(90), at, versions), null);
+  assert.equal(parseCountsV2(value(90,"2026-12-17"), at, versions), null);
+  assert.ok(parseCountsV2(value(90,"2026-12-17"), at-1, versions));
+});

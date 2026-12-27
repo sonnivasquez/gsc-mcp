@@ -501,3 +501,55 @@ isolated("a confirmed declaration is not sent again until missing or expired, an
   assert.equal(await transfer,false);
   assert.equal(state().active.confirmedDay,undefined);
 });
+
+isolated("a dormant directory stops without a prompt or a send, even before its first connection", async () => {
+  const clock=Date.now;
+  const day=86400000, start=Date.parse("2026-12-20T23:59:59Z"), deadline=Date.parse("2027-03-20T00:00:00Z");
+  let now=start;
+  Date.now=()=>now;
+  try {
+    assert.ok(await enable());
+    const id=sessionIdentity();
+    now=deadline-1;
+    assert.equal(sessionIdentity(),id);
+    now=deadline;
+    assert.equal(sessionIdentity(),undefined);
+    assert.equal(await withConsent(id,unexpected),false);
+    assert.equal(await requestConsent(false,"es",unexpected),false);
+    assert.equal((await telemetryStatus()).consent,false);
+    assert.equal((await localReceipt()).endedAt,new Date(deadline).toISOString());
+    assert.equal(state().retired.length,0);
+    now+=90*day;
+    assert.equal(await localReceipt(),null);
+    assert.ok(await enable());
+    assert.notEqual(sessionIdentity(),id);
+  } finally { Date.now=clock; }
+});
+
+isolated("a live grant survives 90 days but a missing old grant stops locally without resending it",async()=>{
+  const clock=Date.now;
+  let now=Date.parse("2026-12-20T12:00:00Z");
+  Date.now=()=>now;
+  try {
+    await enable();
+    const id=sessionIdentity();
+    const post=(result,grant)=>withConsent(id,async (_,declaration)=>{
+      assert.equal(!!declaration,grant);
+      return result;
+    });
+    assert.equal(await post(true,true),true);
+    now+=89*86400000;
+    assert.equal(await post(true,false),true);
+    now+=86400000;
+    assert.equal(await post(true,false),true);
+    assert.equal(sessionIdentity(),id);
+    assert.equal(await post("unconfirmed",false),false);
+    assert.equal(sessionIdentity(),undefined);
+    assert.equal(await requestConsent(false,"en",unexpected),false);
+    assert.equal((await telemetryStatus()).consent,false);
+    assert.equal(accessKeys().keys.length,1);
+    assert.equal(await withConsent(id,unexpected),false);
+    assert.ok(await enable());
+    assert.notEqual(sessionIdentity(),id);
+  } finally { Date.now=clock; }
+});

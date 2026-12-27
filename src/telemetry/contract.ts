@@ -39,6 +39,13 @@ const publicBatch = batch.extend({ schema: z.literal(2), consent: declaration.op
 export type CountsV2 = z.infer<typeof publicBatch>;
 export type CountsV1 = z.infer<typeof batch>;
 const DAY = 86_400_000;
+export const RETENTION_DAYS = 90;
+
+// Match the UTC day boundary used by D1 expiry and erasure suppression.
+// A restored directory must never recreate a grant once its marker can expire.
+export function consentDeadline(at: number): number {
+  return (Math.floor(at / DAY) + RETENTION_DAYS) * DAY;
+}
 
 export function isoWeek(ms: number): string {
   // The Thursday determines the ISO week year, including at New Year.
@@ -103,7 +110,7 @@ export function parseCountsV2(json: string, now: number, versions: ReadonlySet<s
   if (parsed?.schema !== 2) return null;
   const accepted = parsed.consent?.accepted_day;
   if (!accepted && parsed.counts.some(c => c.metric === "first_seen")) return null;
-  if (accepted && (accepted > new Date(now).toISOString().slice(0, 10) ||
+  if (accepted && (now >= consentDeadline(Date.parse(accepted)) || accepted > new Date(now).toISOString().slice(0, 10) ||
       parsed.counts.some(c => (c.metric === "connected_day" || c.metric === "active_day") && c.period < accepted))) return null;
   return parsed;
 }
