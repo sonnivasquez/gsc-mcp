@@ -57,7 +57,8 @@ Use a plain-text title of up to 100 characters and one to five single-line highl
 - Website builds regenerate the title, date and highlights from the Markdown. CI compares the complete committed JSON with the expected output, including order and text. The two npm-only versions, 0.1.0 and 1.0.0, have no GitHub link.
 - Candidate preparation checks the changelog inside the tarball before publication. GitHub finalization reads that verified tarball, selects only the matching version, links to the exact source commit and retains the SHA-256. This also works when `main` has advanced.
 - If an unpublished draft differs from the expected body, finalization stops. Compare it with the changelog in the original candidate before resuming. Verified public releases retain their existing notes. A retry never regenerates text with a model.
-- Before deploying the website, check the date against npm and confirm the GitHub release is public. If publication moved to another day, correct the date in the root changelog and run `npm run notes:sync`. Never rebuild published bytes.
+- If the CLI links to a new consent notice, publish the approved notice and related privacy information first. Keep the current public version, install commands and release history on the site until the package is available. Verify the English and Spanish links from a fresh browser as described in the [1.4.0 checklist](release-checklist.md#140-rehearsal).
+- Before deploying the website with the new release notes, check the date against npm and confirm the GitHub release is public. If publication moved to another day, correct the date in the root changelog and run `npm run notes:sync`. Never rebuild published bytes.
 
 ## Stage workflow
 

@@ -2,7 +2,7 @@
 
 ## 1.4.0
 
-**Compact analytics, simpler URL submissions and safer updates** · 2026-12-22
+**Compact analytics, simpler URL submissions and safer updates** · 2026-12-27
 
 - Usage statistics are optional worldwide. Interactive setup asks once. Press Enter to decline. No installation ID, usage counts or country estimate before consent. Run gsc telemetry withdraw to stop sharing and request deletion in one step.
 - Request compact JSON for Search Analytics and performance overviews while retaining the standard response by default.

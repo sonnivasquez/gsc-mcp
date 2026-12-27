@@ -107,8 +107,8 @@ Para información, acceso, rectificación, oposición, supresión, limitación o
 portabilidad según corresponda, escribe a [privacy@gscmcp.dev](mailto:privacy@gscmcp.dev).
 Sonni Vasquez atiende personalmente las solicitudes y usa tu dirección y
 mensaje para ese fin, por separado de las estadísticas. Cloudflare reenvía el
-correo al Gmail personal del responsable y gestiona la salida de las respuestas. Ambos proveedores pueden procesarlo
-fuera de tu país. A los 30 días del cierre de cada caso, el responsable revisa
+correo entrante al Gmail personal del responsable. Ambos proveedores pueden
+procesarlo fuera de tu país. A los 30 días del cierre de cada caso, el responsable revisa
 y elimina manualmente la correspondencia. Si existe una obligación legal o una
 reclamación pendiente, documenta la excepción y conserva solo lo indispensable
 mientras dure. El plazo se aplica a la correspondencia bajo su control. Los

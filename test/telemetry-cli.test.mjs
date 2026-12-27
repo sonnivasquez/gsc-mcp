@@ -13,14 +13,28 @@ import { translateSetup } from "../dist/setup/i18n.js";
 test("the consent text matches the version recorded on local receipts in both languages", () => {
   // Review changes against the consent scope before updating these fingerprints.
   const expected = {
-    es: "2d2dcc978bd1d5ff52f7ac1cfaac58281bf5809e47ad51a06accd128622c8a22",
-    en: "980ba35775ad4f99ed5bf558d87ca322747be1ee1ccbc32dfa8eb09f556a19d0",
+    es: "eb5f51e868db50c7ebafd1cb97280b5b0280d29ce507d8fe3c0b6fdc37ff0123",
+    en: "3c5a3e21a415146616a35d5d2162933405eb1779d9602811d49366b1dfa044db",
   };
   assert.equal(NOTICE, 6);
   for (const [locale, fingerprint] of Object.entries(expected)) {
     const text = ["telemetryScope", "telemetryNotice", "telemetryChoice", "telemetryDetails"]
       .map(key => translateSetup(locale, key, {notice: NOTICE, host: "telemetry.gscmcp.dev"}));
     assert.equal(createHash("sha256").update(JSON.stringify(text)).digest("hex"), fingerprint, locale);
+  }
+});
+
+test("the privacy contact describes incoming forwarding without promising a reply provider", () => {
+  const sources = ["README.md", "PRIVACY.md", "web/src/routes/privacy.tsx", "web/src/routes/telemetry.tsx"];
+  const notices = sources.map(path => readFileSync(new URL("../" + path, import.meta.url), "utf8"));
+  for (const locale of ["en", "es"]) {
+    notices.push(translateSetup(locale, "telemetryDetails", { notice: NOTICE, host: "telemetry.gscmcp.dev" }));
+  }
+  for (const text of notices) {
+    const prose = text.replace(/\s+/g, " ");
+    assert.match(prose, /privacy@gscmcp\.dev/);
+    assert.match(prose, /Cloudflare (?:forwards incoming (?:requests|mail) to [^.]+personal Gmail inbox|reenvía el correo entrante [^.]+Gmail personal)/);
+    assert.doesNotMatch(prose, /handles (?:outgoing )?replies|gestiona (?:la salida de )?las respuestas/i);
   }
 });
 

@@ -156,7 +156,7 @@ function TelemetryPage() {
         Write privately to <a className="underline" href="mailto:privacy@gscmcp.dev">privacy@gscmcp.dev</a>.
         If you lost your directory, we may be unable to associate a record with you by email.
         The message and your email address are used to handle the request separately
-        from usage statistics. Cloudflare forwards email to the controller’s personal Gmail inbox and handles outgoing replies.
+        from usage statistics. Cloudflare forwards incoming mail to the controller’s personal Gmail inbox.
         Both providers may process it abroad. He manually reviews and deletes correspondence
         30 days after closing each case. He documents any exception and keeps only the minimum
         necessary for a legal obligation or pending claim while it lasts.
@@ -278,7 +278,7 @@ function SpanishNotice() {
         Escribe a <a className="underline" href="mailto:privacy@gscmcp.dev">privacy@gscmcp.dev</a> por
         información, acceso, rectificación, oposición, supresión, limitación o portabilidad. Sonni Vasquez
         usa personalmente tu dirección y mensaje para atenderte por separado de las estadísticas.
-        Cloudflare reenvía al Gmail personal del responsable y gestiona las respuestas. Ambos proveedores
+        Cloudflare reenvía el correo entrante al Gmail personal del responsable. Ambos proveedores
         pueden procesar el correo fuera de tu país. El responsable revisa y elimina manualmente la correspondencia
         a los 30 días del cierre de cada caso. Documenta las excepciones y guarda solo lo imprescindible por
         obligación legal o reclamación pendiente mientras dure. Los
