@@ -102,10 +102,10 @@ try {
 
   const counts="SELECT k FROM seen ORDER BY k";
   const initial=snapshot(`
-    INSERT INTO intake VALUES('${keys[0]}','first_seen','2026-W51','',date('now'),'unknown','PE');
-    INSERT INTO intake VALUES('v1:keep','active_week','2026-W51','',date('now'),'','ES');
+    INSERT INTO intake VALUES('${keys[0]}','first_seen','2026-W51','',date('now'),'unknown','PE',6,'es','opt_in',date('now'),date('now'));
+    INSERT INTO intake VALUES('v1:keep','active_week','2026-W51','',date('now'),'','',6,'en','opt_in',date('now'),date('now'));
     INSERT INTO coverage VALUES(date('now'),1);
-    INSERT INTO seen VALUES('v1:expired','connected_day','2001-01-01','','2001-01-01',0);
+    INSERT INTO intake VALUES('v1:expired','connected_day','2001-01-01','','2001-01-01','','',6,'en','opt_in','2001-01-01','2001-01-01');
     `+counts);
   assert.deepEqual(initial.map(row=>row.k).sort(),["v1:expired","v1:keep",keys[0]].sort());
   assert.deepEqual(snapshot("SELECT metric,label FROM totals WHERE series='country'"),[{metric:"first_seen",label:"PE"}]);
@@ -136,6 +136,9 @@ try {
   for(let i=0;i<2;i++) {
     assert.deepEqual(snapshot(apply+reconcile+"DELETE FROM seen WHERE day<=date('now','-90 days');"+counts),[{k:"v1:keep"}]);
   }
+  assert.deepEqual(snapshot("SELECT k FROM consents"),[{k:"v1:keep"}]);
+  assert.deepEqual(snapshot("SELECT k FROM first_groups"),[]);
+  assert.deepEqual(snapshot("SELECT metric,n FROM totals"),[{metric:"active_week",n:1}]);
   assert.deepEqual(snapshot("SELECT verified FROM coverage"),[{verified:0}]);
   assert.deepEqual(snapshot(readSource),ledgerRows);
   assert.deepEqual(snapshot(queued),ledgerRows);
@@ -147,6 +150,7 @@ try {
   trace("Integrity OK. Only the unrelated mark remains. Both key versions suppressed");
   assert.deepEqual(snapshot(source("recovery/discard.sql").replace(/^--.*$/gm,"")+counts),[]);
   assert.deepEqual(snapshot(readSource),ledgerRows);
+  assert.deepEqual(snapshot("SELECT k FROM consents"),[]);
   trace("Incomplete history fallback verified");
 } finally {
   const failures=[];

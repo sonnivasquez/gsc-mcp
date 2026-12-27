@@ -25,4 +25,11 @@ const mark = zod_1.z.strictObject({
     dimension: zod_1.z.union([zod_1.z.literal(""), contract_js_1.client, contract_js_1.version]),
     eligible: zod_1.z.union([zod_1.z.literal(0), zod_1.z.literal(1)]),
 });
-exports.report = zod_1.z.strictObject({ records: zod_1.z.array(mark).max(exports.maxRecords) });
+exports.report = zod_1.z.strictObject({
+    records: zod_1.z.array(mark).max(exports.maxRecords),
+    consent: contract_js_1.declaration.extend({ received_day: zod_1.z.iso.date() }).optional(),
+    first_observation: zod_1.z.strictObject({
+        country: zod_1.z.union([zod_1.z.literal("unknown"), zod_1.z.string().regex(/^[A-Z]{2}$/)]),
+        origin: zod_1.z.enum(["new", "existing", "reactivated", "unknown"]),
+    }).optional(),
+});

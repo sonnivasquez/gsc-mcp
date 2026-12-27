@@ -25,6 +25,21 @@ export async function deliveryWarnings(query) {
   return alerts;
 }
 
+export async function consentWarnings(query) {
+  const schema=await query(`SELECT
+    (SELECT count(*) FROM d1_migrations WHERE name='0004_consent.sql') AS installed,
+    (SELECT count(*) FROM sqlite_master WHERE type='table'
+      AND name IN ('consents','first_groups')) AS tables_present,
+    (SELECT count(*) FROM sqlite_master WHERE type='trigger' AND
+      ((tbl_name='seen' AND name IN ('rotate_consent','retract_mark','retract_first'))
+      OR (tbl_name='intake' AND name='count_once'))) AS guards`);
+  if (schema?.installed!==1 || schema.tables_present!==2 || schema.guards!==4)
+    return ["consent-migration-incomplete"];
+  const state=await query(`SELECT EXISTS(SELECT 1 FROM consents) AS grants,
+    EXISTS(SELECT 1 FROM first_groups) AS groups_present`);
+  return state?.grants===0 && state.groups_present===0 ? [] : ["unexpected-consent-data"];
+}
+
 function read(binding, sql) {
   const text = execFileSync(process.execPath, [
     "node_modules/wrangler/bin/wrangler.js", "d1", "execute", binding,
@@ -44,13 +59,16 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const inventory=read("DB",inventoryQuery);
     const ledger=read("ERASURE_LEDGER",ledgerQuery);
     const alerts=checkMaintenance(status,{...inventory,...ledger});
-    if (prepared) alerts.push(...await deliveryWarnings(sql=>read("DB",sql)));
+    if (prepared) {
+      alerts.push(...await deliveryWarnings(sql=>read("DB",sql)));
+      alerts.push(...await consentWarnings(sql=>read("DB",sql)));
+    }
     if (alerts.length) {
       console.error("Closed receiver alert:", alerts.join(", "));
       process.exitCode=1;
     } else {
       console.log("Statistics, panel and erasure ledger empty. Audit guards, country migration and expiry index present. Latest purge succeeded at", new Date(status.last_success).toISOString());
-      if (prepared) console.log("Delivery migration and triggers present. No pending erasures or panel faults.");
+      if (prepared) console.log("Delivery and consent migrations and triggers present. No pending erasures or panel faults.");
     }
   } catch {
     console.error("Closed receiver status unavailable. Check Cloudflare access and all three D1 bindings.");

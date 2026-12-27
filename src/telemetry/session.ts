@@ -1,6 +1,6 @@
 import { countsURL } from "./policy.js";
 import { CLI_VERSION } from "../version.js";
-import { parseCountsV1, type CountsV1 } from "./contract.js";
+import { parseCountsV1, parseCountsV2, type CountsV1 } from "./contract.js";
 import { normalizeClient } from "./markers.js";
 import { reserveCounts, sessionIdentity, withConsent } from "./preferences.js";
 import { invitation, privateBuild, trial } from "./invitation.js";
@@ -11,10 +11,10 @@ export type Receiver = (url: string, options: RequestInit) => Promise<Response>;
 const versions = new Set([CLI_VERSION]);
 
 async function transmit(receiver: Receiver, id: string, client: string, counts: CountsV1["counts"], closed: AbortSignal) {
-  await withConsent(id, async revoked => {
+  await withConsent(id, async (revoked, consent) => {
     if (closed.aborted) return false;
-    const body = JSON.stringify({ schema: 1, installation_id: id, counts });
-    if (!parseCountsV1(body, Date.now(), versions)) return false;
+    const body = JSON.stringify({ schema: privateBuild ? 1 : 2, installation_id: id, consent, counts });
+    if (!(privateBuild ? parseCountsV1 : parseCountsV2)(body, Date.now(), versions)) return false;
     const headers: Record<string, string> = { "Content-Type": "application/json" };
     if (privateBuild) {
       const pass = invitation(client);
@@ -27,7 +27,10 @@ async function transmit(receiver: Receiver, id: string, client: string, counts: 
       credentials: "omit", redirect: "error", referrerPolicy: "no-referrer", signal,
     });
     void response.body?.cancel().catch(() => {});
-    return response.ok;
+    // A restored database may lack the declaration. Wait for the next
+    // ordinary batch instead of retrying, prompting or sending a new request.
+    if (!privateBuild && response.status === 409) return "unconfirmed" as const;
+    return response.status === 204;
   }, closed);
 }
 

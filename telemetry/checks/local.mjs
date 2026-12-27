@@ -2,7 +2,7 @@ import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import { setTimeout as delay } from "node:timers/promises";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { runtime, day, url, secret, derive, applyStatistics } from "./runtime.mjs";
+import { runtime, day, url, secret, derive, choice, applyStatistics } from "./runtime.mjs";
 import { createHash } from "node:crypto";
 const digest = (prefix, value) => createHash("sha256").update("gsc-mcp/"+prefix+"\0")
   .update(Buffer.from(value,"hex")).digest("hex");
@@ -17,7 +17,7 @@ const monthly = { metric:"active_month", period:"2026-12" };
 const client = { metric:"active_client_week", period:week, client:"codex" };
 const version = { metric:"active_version_week", period:week, version:"1.4.0" };
 const activation = { metric:"activated_7d", period:week };
-const packet = (id, counts) => ({ schema:1, installation_id:id, counts });
+const packet = (id, counts) => ({ schema:2, consent:choice, installation_id:id, counts });
 const query = async (db,sql) => (await db.prepare(sql).all()).results;
 const sum = async (db,table) => (await db.prepare("SELECT count(*) n FROM "+table).first()).n;
 async function setup(t,...args) {
@@ -30,7 +30,7 @@ test("the separate pilot requires a private harness and never reads the tester c
   const key=secret();
   const {db,send,panel}=await setup(t,{TEST_PILOT:true,PILOT_TOKEN:key});
   const proof=secret(), id=publicId(proof);
-  const batch=packet(id,[first,connected,active]);
+  const batch={schema:1,installation_id:id,counts:[first,connected,active]};
   for (const headers of [{},{"X-GSC-Pilot":secret()}]) {
     assert.equal((await send("/v1/counts",batch,"PE",headers)).status,403);
     assert.equal((await send("/v1/access",{access_secret:secret()},"PE",headers)).status,403);
@@ -64,7 +64,7 @@ test("access only reads the proved directory, survives rotation and cannot erase
   assert.match(response.headers.get("Cache-Control"),/no-store/);
   assert.equal(response.headers.get("x-test-rows").split(",")[1],"0");
   const rows=await response.json();
-  assert.deepEqual(rows,{records:[
+  assert.deepEqual(rows,{consent:{...choice,received_day:day},records:[
     {day,metric:client.metric,period:week,dimension:"codex",eligible:0},
     {day,metric:connected.metric,period:day,dimension:"",eligible:0},
   ]});
@@ -193,7 +193,7 @@ test("a D1 failure rolls back prior marks, totals and budget together", async t=
   await db.prepare("CREATE TRIGGER break_test BEFORE INSERT ON totals WHEN NEW.metric='active_week' BEGIN SELECT RAISE(ABORT,'test'); END").run();
   const payload=packet(secret(),[connected,active]);
   assert.equal((await send("/v1/counts",payload)).status,503);
-  for(const table of ["totals","seen","budget"]) assert.equal(await sum(db,table),0);
+  for(const table of ["totals","seen","budget","consents","first_groups"]) assert.equal(await sum(db,table),0);
   await db.prepare("DROP TRIGGER break_test").run();
   assert.equal((await send("/v1/counts",payload)).status,204);
   assert.equal(await sum(db,"totals"),2);
@@ -228,7 +228,7 @@ test("rotation, proof of deletion, suppression during concurrent replay and offl
   for(const r of result) assert.equal(r.status,204);
   await send("/v1/counts",payload);
   assert.equal(await sum(db,"seen"),0);
-  assert.deepEqual(await query(db,"SELECT DISTINCT n FROM totals"),[{n:1}]);
+  assert.equal(await sum(db,"totals"),0);
   assert.deepEqual(await query(db,"SELECT * FROM coverage"),[{day,verified:0}]);
   await change({INGEST:"off"});
   assert.equal((await send("/v1/counts",packet(secret(),[connected]))).status,503);
@@ -403,12 +403,12 @@ test("compiled MCP respects consent, initial country, offline withdrawal and 90-
   assert.equal(await sum(db,"seen"),7);
   assert.equal(requests.length,1);
   assert.equal(requests[0].endpoint,"https://telemetry.gscmcp.dev/v1/counts");
-  assert.deepEqual(Object.keys(requests[0].body).sort(),["counts","installation_id","schema"]);
-  assert.doesNotMatch(JSON.stringify(requests[0].body),/acceptedAt|locale|notice|secret|example\.invalid/);
+  assert.deepEqual(Object.keys(requests[0].body).sort(),["consent","counts","installation_id","schema"]);
+  assert.doesNotMatch(JSON.stringify(requests[0].body),/acceptedAt|locale|secret|example\.invalid/);
   assert.equal(requests[0].body.installation_id,id);
   assert.deepEqual(await query(db,"SELECT metric,label FROM totals WHERE series='country'"),
     [{metric:"first_seen",label:"PE"}]);
-  const groups=await sum(db,"totals");
+  assert.equal(await sum(db,"totals"),9);
   const [access_secret]=accessKeys().keys;
   assert.notEqual(access_secret,id);
   const access=async()=>await (await send("/v1/access",{access_secret})).json();
@@ -422,7 +422,7 @@ test("compiled MCP respects consent, initial country, offline withdrawal and 90-
   assert.equal(startSession(receive),undefined);
   assert.deepEqual(await telemetryStatus(),{consent:false,pending:true,blocked:false});
   const receipt=await localReceipt();
-  assert.ok(receipt?.endedAt && receipt.locale==="es" && receipt.notice===5);
+  assert.ok(receipt?.endedAt && receipt.locale==="es" && receipt.notice===6);
   assert.doesNotMatch(JSON.stringify(receipt),/secret|installation_id|[0-9a-f]{64}/);
   assert.equal((await access()).records.length,7);
   let stoppedBeforeRequest=false;
@@ -447,7 +447,7 @@ test("compiled MCP respects consent, initial country, offline withdrawal and 90-
   const checkStores=async retained=>{
     assert.equal(await sum(db,"seen"),0);
     assert.equal(await sum(db,"pending_erasure"),0);
-    assert.equal(await sum(db,"totals"),retained ? groups : 0);
+    for (const table of ["totals","first_groups","consents"]) assert.equal(await sum(db,table),0);
     assert.equal(await sum(db,"suppressed"),retained);
     assert.equal(await sum(ledger,"erasures"),retained);
     assert.equal(await sum(db,"budget"),retained);
@@ -541,17 +541,16 @@ test("a failed analytics read records the failure and never returns dashboard da
 test("quarantined recovery reapplies erasure after rotation and preserves an unrelated directory", async t=>{
   const old="v1:"+secret(), ring="v2:"+secret()+","+old;
   const source=await setup(t,{KEYRING:old});
-  const copy=await setup(t,{KEYRING:ring,INGEST:"off"});
+  const copy=await setup(t,{KEYRING:old});
   const removed=secret(), kept=secret();
-  for(const proof of [removed,kept]) {
-    const res=await source.send("/v1/counts",packet(publicId(proof),[connected]));
-    assert.equal(res.status,204);
+  // Reproduce the same snapshot in both isolated stores before the withdrawal.
+  for(const target of [source,copy]) {
+    for(const proof of [removed,kept]) {
+      const res=await target.send("/v1/counts",packet(publicId(proof),[first,connected]));
+      assert.equal(res.status,204);
+    }
   }
-  // A point-in-time copy of marks predating both rotation and deletion.
-  for(const row of await query(source.db,"SELECT * FROM seen")) {
-    await copy.db.prepare("INSERT INTO seen VALUES(?,?,?,?,?,?)")
-      .bind(row.k,row.metric,row.period,row.dimension,row.day,row.eligible).run();
-  }
+  await copy.change({KEYRING:ring,INGEST:"off"});
   await copy.db.prepare("INSERT INTO coverage VALUES(?,1),('2026-09-21',1)").bind(day).run();
   await source.change({KEYRING:ring});
   const deletion=await source.send("/v1/delete",{deletion_secret:removed,id_version:2});
@@ -560,7 +559,7 @@ test("quarantined recovery reapplies erasure after rotation and preserves an unr
   assert.deepEqual(ledger,await query(source.db,"SELECT k,expires FROM suppressed ORDER BY k"));
   assert.equal(await sum(source.db,"pending_erasure"),0);
   assert.equal(ledger.length,2);
-  assert.equal(await sum(copy.db,"seen"),2);
+  assert.equal(await sum(copy.db,"seen"),4);
   const {readFileSync}=await import("node:fs");
   const sql=readFileSync(new URL("../recovery/reconcile.sql",import.meta.url),"utf8");
   for(let run=0;run<2;run++) {
@@ -573,12 +572,15 @@ test("quarantined recovery reapplies erasure after rotation and preserves an unr
   }
   assert.equal((await (await copy.mf.getWorker()).scheduled()).outcome,"ok");
   assert.deepEqual(await query(copy.db,"SELECT * FROM coverage"),[{day,verified:0}]);
-  assert.deepEqual(await query(copy.db,"SELECT * FROM seen"),await query(source.db,"SELECT * FROM seen"));
+  for(const table of ["seen","consents","first_groups","totals"]) {
+    const sql="SELECT * FROM "+table+" ORDER BY 1,2,3";
+    assert.deepEqual(await query(copy.db,sql),await query(source.db,sql));
+  }
   assert.equal(await sum(copy.db,"suppressed"),2);
   assert.equal((await copy.send("/v1/counts",packet(publicId(removed),[connected]))).status,503);
   const read=async key=>(await copy.send("/v1/access",{access_secret:accessKey(key)})).json();
   assert.deepEqual(await read(removed),{records:[]});
-  assert.equal((await read(kept)).records.length,1);
+  assert.equal((await read(kept)).records.length,2);
 });
 
 test("emergency recovery discards a restored private snapshot if subsequent deletions cannot be verified",async t=>{
@@ -595,7 +597,7 @@ test("emergency recovery discards a restored private snapshot if subsequent dele
   const {readFileSync}=await import("node:fs");
   const sql=readFileSync(new URL("../recovery/discard.sql",import.meta.url),"utf8");
   await db.batch(sql.split(";").filter(s=>s.trim()).map(s=>db.prepare(s)));
-  for (const table of ["seen","totals","coverage"]) assert.equal(await sum(db,table),0);
+  for (const table of ["seen","totals","coverage","consents","first_groups"]) assert.equal(await sum(db,table),0);
   assert.equal(await sum(db,"suppressed"),1);
 });
 
@@ -648,7 +650,7 @@ test("the synthetic dashboards isolate Access sessions for the same owner and is
 test("pilot diagnostics distinguish operational failures without copying raw errors", async t => {
   const key = secret();
   const auth = {"X-GSC-Pilot":key};
-  const payload = packet(secret(),[connected]);
+  const payload = {schema:1,installation_id:secret(),counts:[connected]};
   const {db,send,change} = await setup(t,{TEST_PILOT:true,PILOT_TOKEN:key,INGEST:"off"});
   const check = async (status, reason, headers=auth) => {
     const res = await send("/v1/counts",payload,"DE",headers);
@@ -830,4 +832,111 @@ test("a bounded retry leaves the remaining rows visible and finishes on the next
   assert.equal(await probe(mf),"ok");
   assert.equal(await sum(ledger,"erasures"),33);
   assert.equal(await sum(db,"pending_erasure"),0);
+});
+
+test("a public declaration is required before counting and cannot be replaced by a repeat",async t=>{
+  const {db,send,change}=await setup(t,{TEST_COUNTRY_READS:true});
+  const id=secret();
+  const base={installation_id:id, counts:[connected]};
+  const push=value=>send("/v1/counts",value);
+  for (const value of [{...base,schema:1},{...base,schema:2,consent:{...choice,notice:5}},
+      {...base,schema:2,counts:[first]}, {...base,schema:2,counts:[first],consent:{...choice,language:"xx"}}]) {
+    const res=await push(value);
+    assert.equal(res.status,400);
+    assert.equal(res.headers.get("x-test-country-reads"),"0");
+  }
+  assert.equal((await push({...base,schema:2})).status,409);
+  for(const table of ["seen","consents","first_groups","totals","budget"]) assert.equal(await sum(db,table),0);
+  assert.equal((await push(packet(id,[connected]))).status,204);
+  assert.equal((await push({...packet(id,[active]),consent:{...choice,language:"es"}})).status,409);
+  assert.equal(await sum(db,"seen"),1);
+  assert.equal((await push({schema:2,installation_id:id,counts:[active]})).status,204);
+  await change({CLOCK:"2026-12-21"});
+  assert.equal((await push(packet(id,[{...connected,period:"2026-12-21"}]))).status,204);
+  assert.deepEqual(await query(db,"SELECT notice,language,action,accepted_day,received_day FROM consents"),
+    [{...choice,received_day:day}]);
+  assert.equal(await sum(db,"first_groups"),0);
+});
+
+test("withdrawal rolls back exactly one contribution across shared labels, rotation, replays and partial failures",async t=>{
+  const old="v1:"+secret();
+  const {db,send,change,ledger}=await setup(t,{KEYRING:old});
+  const removed=secret(), kept=secret(), other=secret();
+  const snapshot=()=>query(db,"SELECT metric,period,series,label,n FROM totals ORDER BY 1,2,3,4");
+  const erase=key=>send("/v1/delete",{deletion_secret:key,id_version:2});
+  const access=async key=>(await send("/v1/access",{access_secret:accessKey(key)})).json();
+  const payload=key=>packet(publicId(key),[first,connected,active,client,daily,activation,monthly,version]);
+  for(const key of [removed,kept,other]) {
+    const batch=payload(key);
+    if(key===other) batch.counts[0]={...first,origin:"unknown"};
+    assert.equal((await send("/v1/counts",batch,key===other?"CL":"PE")).status,204);
+  }
+  const initial=await snapshot();
+  assert.equal(initial.find(r=>r.label==="PE").n,2);
+  const preserved=await access(kept);
+  assert.deepEqual(preserved.first_observation,{country:"PE",origin:"new"});
+  assert.deepEqual(preserved.consent,{...choice,received_day:day});
+  await change({KEYRING:"v2:"+secret()+","+old});
+  assert.equal((await send("/v1/counts",payload(removed),"ES")).status,204);
+  assert.deepEqual(await access(removed),preserved);
+  assert.deepEqual(await snapshot(),initial);
+  await change({INGEST:"off"});
+  await db.prepare("CREATE TRIGGER break_retraction BEFORE UPDATE ON totals BEGIN SELECT RAISE(ABORT,'test'); END").run();
+  assert.equal((await erase(removed)).status,503);
+  assert.deepEqual(await access(removed),preserved);
+  assert.equal(await sum(db,"suppressed"),0);
+  assert.deepEqual(await snapshot(),initial);
+  await db.prepare("DROP TRIGGER break_retraction").run();
+  assert.equal((await erase(removed)).status,204);
+  assert.equal((await erase(removed)).status,204);
+  assert.deepEqual(await access(removed),{records:[]});
+  assert.deepEqual(await access(kept),preserved);
+  assert.deepEqual((await access(other)).first_observation,{country:"CL",origin:"unknown"});
+  const expected=initial.map(r=>({...r,n:r.n-Number(r.series==="base"||r.label==="PE"||r.label==="new")}));
+  assert.deepEqual(await snapshot(),expected);
+  for(const table of ["consents","first_groups"]) assert.equal(await sum(db,table),2);
+  assert.equal(await sum(ledger,"erasures"),2);
+  await change({INGEST:"on"});
+  assert.equal((await send("/v1/counts",payload(removed))).status,204);
+  assert.deepEqual(await snapshot(),expected);
+  assert.equal(await sum(db,"consents"),2);
+  for(const key of [other,kept]) assert.equal((await erase(key)).status,204);
+  for(const table of ["seen","totals","first_groups","consents","pending_erasure"]) assert.equal(await sum(db,table),0);
+  assert.equal(await sum(db,"budget"),1);
+});
+
+test("expiry unlinks the initial country first, keeps shared labels and drops evidence with the last mark",async t=>{
+  const {db,send,change,mf}=await setup(t,{CLOCK:"2026-12-14"});
+  const id=secret();
+  const count=()=>query(db,"SELECT label,n FROM totals WHERE series='country'");
+  assert.equal((await send("/v1/counts",packet(id,[first]))).status,204);
+  await change({CLOCK:"2026-12-15"});
+  assert.equal((await send("/v1/counts",packet(secret(),[first]))).status,204);
+  assert.equal((await send("/v1/counts",{schema:2,installation_id:id,counts:[active]})).status,204);
+  assert.deepEqual(await count(),[{label:"PE",n:2}]);
+  const expire=async day=>{
+    await change({CLOCK:day});
+    assert.equal((await (await mf.getWorker()).scheduled()).outcome,"ok");
+  };
+  await expire("2027-03-14");
+  assert.deepEqual(await count(),[{label:"PE",n:1}]);
+  assert.equal(await sum(db,"consents"),2);
+  assert.equal(await sum(db,"first_groups"),1);
+  await expire("2027-03-15");
+  for(const table of ["seen","totals","consents","first_groups"]) assert.equal(await sum(db,table),0);
+});
+
+test("a delayed purge cannot authorize an undeclared return after 90 idle days", async t => {
+  const {db,send,change} = await setup(t);
+  const id = secret();
+  assert.equal((await send("/v1/counts",packet(id,[first,connected]))).status,204);
+  const later = "2027-03-20";
+  await change({CLOCK:later});
+  const batch = packet(id,[{...connected,period:later}]);
+  assert.equal((await send("/v1/counts",{...batch,consent:undefined})).status,409);
+  assert.equal((await send("/v1/counts",batch)).status,204);
+  assert.equal(await sum(db,"first_groups"),0);
+  assert.deepEqual(await query(db,"SELECT accepted_day,received_day FROM consents"),
+    [{accepted_day:choice.accepted_day,received_day:later}]);
+  assert.deepEqual(await query(db,"SELECT period,n FROM totals"),[{period:later,n:1}]);
 });

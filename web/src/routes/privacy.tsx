@@ -88,7 +88,7 @@ function PrivacyPage() {
             <tr>
               <td className="px-4 py-3">Optional usage preference</td>
               <td className="px-4 py-3">.gsc-telemetry.json in your data directory</td>
-              <td className="px-4 py-3">The choice and receipt stay local. After consent the receiver gets counts and a random ID. Explicit access and erasure requests send separate private keys.</td>
+              <td className="px-4 py-3">The full receipt stays local. After consent the receiver gets counts, a random ID, an explicit opt-in, notice version, language and UTC acceptance day. The first country and origin are linked to reverse totals on deletion. Explicit access and erasure requests send separate private keys.</td>
             </tr>
           </tbody>
         </table>

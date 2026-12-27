@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { client, version } from "./contract.js";
+import { client, declaration, version } from "./contract.js";
 
 // Each capability has one purpose. Only the public ID travels with counts.
 export const domains = {
@@ -24,4 +24,11 @@ const mark = z.strictObject({
   dimension: z.union([z.literal(""), client, version]),
   eligible: z.union([z.literal(0), z.literal(1)]),
 });
-export const report = z.strictObject({ records: z.array(mark).max(maxRecords) });
+export const report = z.strictObject({
+  records: z.array(mark).max(maxRecords),
+  consent: declaration.extend({ received_day: z.iso.date() }).optional(),
+  first_observation: z.strictObject({
+    country: z.union([z.literal("unknown"), z.string().regex(/^[A-Z]{2}$/)]),
+    origin: z.enum(["new", "existing", "reactivated", "unknown"]),
+  }).optional(),
+});

@@ -11,7 +11,8 @@ export const Route = createFileRoute("/telemetry")({
 });
 
 const example = {
-  schema: 1,
+  schema: 2,
+  consent: { notice: 6, language: "en", action: "opt_in", accepted_day: "2026-12-18" },
   installation_id: "0".repeat(64),
   counts: [
     { metric: "connected_day", period: "2026-12-18" },
@@ -28,7 +29,7 @@ function TelemetryPage() {
         <a href="#en" lang="en">English</a>
         <a href="#es" lang="es">Español</a>
       </nav>
-      <p id="en" className="scroll-mt-24 font-mono text-xs tracking-wider text-cobalt-deep">NOTICE 5 · 22 DEC 2026</p>
+      <p id="en" className="scroll-mt-24 font-mono text-xs tracking-wider text-cobalt-deep">NOTICE 6 · 27 DEC 2026</p>
       <h1 className="font-display text-[length:var(--ds-type-page)] font-semibold leading-tight tracking-tight text-ink">
         Optional usage statistics
       </h1>
@@ -50,7 +51,7 @@ function TelemetryPage() {
       </p>
       <p>
         Run <code>gsc telemetry status</code> to check your choice and the version,
-        language and time of any current acceptance. These details stay on your device.
+        language and time of any current acceptance. The exact time stays on your device.
         Use <code>gsc telemetry preview</code> for a fictional example.
         Run <code>gsc telemetry enable</code> to decide in a terminal, then reconnect
         the MCP. Use <code>gsc telemetry pause</code> (also <code>disable</code>) to stop
@@ -79,7 +80,10 @@ function TelemetryPage() {
         an existing installation. Counts cannot identify the number of people or devices.
       </p>
       <p>
-        Schema 1 contains the ID and counters by UTC day, ISO week or month.
+        Schema 2 includes the ID and counters by UTC day, ISO week or month.
+        The first batch includes your explicit opt-in, notice version, language and UTC acceptance day.
+        The client includes them until confirmed and may include them again after 90 days or if missing.
+        We keep one declaration with the UTC day received while linked activity exists.
         They cover first observation, daily connection, successful activity,
         weekly client family, version and version changes. Version 1.4.0 reports
         the origin as unknown or reactivated after a previous opt-in. It cannot
@@ -96,7 +100,8 @@ function TelemetryPage() {
         Cloudflare handles your IP address and connection metadata to deliver and
         protect requests. The receiver uses an approximate country only on first
         observation after consent. Weekly activity is counted without country. A VPN can change the estimate.
-        The application stores country totals and discards the raw ID and IP address.
+        The application discards the raw ID and IP address. To subtract your counts later,
+        a derived key links your initial country and origin to the first observation until it expires or is removed.
         Derived keys can still link activity from the same directory.
       </p>
       <p>
@@ -124,7 +129,7 @@ function TelemetryPage() {
       <p>
         Each report shows unexpired activity for one key by UTC day, metric and period,
         including client family or version where applicable and eligibility for the activation metric.
-        An empty list only means no current activity matched. Reports exclude grouped country
+        The report includes the declaration and any initial country and origin. An empty list only means no current activity matched. Reports exclude grouped country
         totals, recovery copies and replay prevention markers.
       </p>
       <p>
@@ -136,7 +141,8 @@ function TelemetryPage() {
         replay. To prevent a restore from bringing back deleted activity, a separate
         D1 database keeps the same derived marker and expiry. Confirmation waits
         for both copies. The server retries the copy without extending the deadline.
-        Grouped totals remain until expiry.
+        We remove your declaration and first-observation details, subtract your contributions
+        from every total and delete empty groups. Daily quota and coverage remain without identifiers.
       </p>
       <p>
         If deletion is pending, keep the directory
@@ -172,7 +178,7 @@ function SpanishNotice() {
   return (
     <section id="es" lang="es" aria-labelledby="titulo-es" className="scroll-mt-24 space-y-4 border-t border-line pt-10">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="font-mono text-xs tracking-wider text-cobalt-deep">AVISO 5 · 22 DIC 2026</p>
+        <p className="font-mono text-xs tracking-wider text-cobalt-deep">AVISO 6 · 27 DIC 2026</p>
         <a className="text-sm font-semibold text-cobalt-deep underline" href="#en" lang="en">English</a>
       </div>
       <h2 id="titulo-es" className="font-display text-[length:var(--ds-type-page)] font-semibold leading-tight tracking-tight text-ink">
@@ -216,7 +222,11 @@ function SpanishNotice() {
         directorios. Los recuentos no identifican cuántas personas o dispositivos hay.
       </p>
       <p>
-        El esquema 1 incluye ID y recuentos por día UTC, semana ISO o mes. Registra primera observación,
+        El esquema 2 incluye el ID y recuentos por día UTC, semana ISO o mes. El primer lote incluye
+        aceptación explícita, versión del aviso, idioma y día UTC de aceptación hasta que el receptor
+        confirme. Pueden volver a enviarse a los 90 días o si falta la constancia. Guardamos una
+        declaración con el día UTC de recepción mientras haya actividad vinculada. La hora exacta
+        permanece en tu equipo. Se registra la primera observación,
         conexiones diarias, actividad correcta, familia del cliente, versión y cambios de versión.
         En 1.4.0 el origen figura como desconocido o reactivación. Desconocemos la fecha de instalación.
         Las marcas locales evitan repeticiones. Se excluyen sitios, URLs, consultas, instrucciones,
@@ -230,8 +240,9 @@ function SpanishNotice() {
         Las nuevas conexiones envían los recuentos a <code>telemetry.gscmcp.dev</code>.
         Cloudflare procesa IP y metadatos para entregar y proteger las solicitudes. Tras aceptar,
         solo se usa el país aproximado en la primera observación. La actividad semanal se cuenta sin país.
-        Una VPN puede cambiarlo. La aplicación descarta IP e ID originales y guarda totales por
-        país. Las claves derivadas permiten relacionar actividad.
+        Una VPN puede cambiarlo. La aplicación descarta IP e ID originales. Una clave derivada vincula el país
+        inicial y el origen a la primera observación hasta su borrado o vencimiento para poder restar
+        tu aporte de los totales.
       </p>
       <p>
         La base activa en la Unión Europea conserva actividad y totales hasta 90 días.
@@ -248,13 +259,15 @@ function SpanishNotice() {
         enviar una clave de lectura independiente por identidad disponible desde el aviso 4. Enter cancela.
         Las claves anteriores solo permiten borrar. Puedes consultar tras pausar o si el borrado está pendiente
         hasta 90 días desde el último intento de envío. El informe muestra día UTC, métrica, periodo, cliente
-        o versión cuando corresponda y elegibilidad para activación. Una lista vacía indica que no se
+        o versión cuando corresponda y elegibilidad para activación. También incluye la declaración y, si constan, el país y el origen iniciales. Una lista vacía indica que no se
         encontraron marcas vigentes para esa clave. Se excluyen totales de país, bloqueos y copias.
       </p>
       <p>
         Antes de desinstalar, ejecuta <code>gsc telemetry withdraw</code> o <code>gsc telemetry delete</code>.
         Solo estos comandos envían las claves de borrado al receptor. Tras la confirmación se descartan.
-        Se elimina la actividad vinculada. Los totales permanecen hasta vencer y una marca impide reenvíos
+        Se eliminan la actividad, la declaración, el país y el origen vinculados. Se resta tu aporte
+        de todos los totales y se eliminan los grupos vacíos. La cuota y cobertura diarias permanecen
+        sin identificadores. Una marca impide reenvíos
         hasta 90 días. Para respetar el borrado al restaurar datos, una base D1 separada guarda la
         misma marca derivada y su fecha de vencimiento. El servidor reintenta la copia sin ampliar el plazo.
         Si falta confirmar alguna copia, conserva el directorio y reintenta manualmente antes del vencimiento.

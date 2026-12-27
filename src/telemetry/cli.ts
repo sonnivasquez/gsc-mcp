@@ -3,7 +3,7 @@ import { invitation, privateBuild, trial } from "./invitation.js";
 import { maxReportBytes, report } from "./rights.js";
 import { terminalPromptAdapter, type PromptAdapter } from "../setup/flow.js";
 import { resolveSetupLocale, translateSetup, type SetupLocale } from "../setup/i18n.js";
-import type { CountsV1 } from "./contract.js";
+import { PUBLIC_NOTICE, type CountsV1, type CountsV2 } from "./contract.js";
 import type { Receiver } from "./session.js";
 import {
   NOTICE, accessKeys, deleteTelemetry, disableTelemetry, localReceipt, requestConsent, resetTelemetry, telemetryBlocked, telemetryStatus,
@@ -19,8 +19,11 @@ function scope(locale: SetupLocale): void {
 
 function preview(locale: SetupLocale): void {
   console.log(translateSetup(locale, "telemetryDetails", { host: new URL(deletionURL).hostname }));
-  const example: CountsV1 = {
-    schema: 1,
+  const example: CountsV1 | CountsV2 = {
+    ...(privateBuild ? { schema: 1 as const } : {
+      schema: 2 as const,
+      consent: { notice: PUBLIC_NOTICE, language: locale, action: "opt_in", accepted_day: "2026-12-18" } as const,
+    }),
     installation_id: "0".repeat(64),
     counts: [
       { metric: "connected_day", period: "2026-12-18" },

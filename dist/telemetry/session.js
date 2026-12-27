@@ -9,11 +9,11 @@ const preferences_js_1 = require("./preferences.js");
 const invitation_js_1 = require("./invitation.js");
 const versions = new Set([version_js_1.CLI_VERSION]);
 async function transmit(receiver, id, client, counts, closed) {
-    await (0, preferences_js_1.withConsent)(id, async (revoked) => {
+    await (0, preferences_js_1.withConsent)(id, async (revoked, consent) => {
         if (closed.aborted)
             return false;
-        const body = JSON.stringify({ schema: 1, installation_id: id, counts });
-        if (!(0, contract_js_1.parseCountsV1)(body, Date.now(), versions))
+        const body = JSON.stringify({ schema: invitation_js_1.privateBuild ? 1 : 2, installation_id: id, consent, counts });
+        if (!(invitation_js_1.privateBuild ? contract_js_1.parseCountsV1 : contract_js_1.parseCountsV2)(body, Date.now(), versions))
             return false;
         const headers = { "Content-Type": "application/json" };
         if (invitation_js_1.privateBuild) {
@@ -28,7 +28,11 @@ async function transmit(receiver, id, client, counts, closed) {
             credentials: "omit", redirect: "error", referrerPolicy: "no-referrer", signal,
         });
         void response.body?.cancel().catch(() => { });
-        return response.ok;
+        // A restored database may lack the declaration. Wait for the next
+        // ordinary batch instead of retrying, prompting or sending a new request.
+        if (!invitation_js_1.privateBuild && response.status === 409)
+            return "unconfirmed";
+        return response.status === 204;
     }, closed);
 }
 // Only a session initialized after local consent can submit counts.

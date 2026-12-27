@@ -39,4 +39,23 @@ export declare const report: z.ZodObject<{
         }>, z.ZodString]>;
         eligible: z.ZodUnion<readonly [z.ZodLiteral<0>, z.ZodLiteral<1>]>;
     }, z.core.$strict>>;
+    consent: z.ZodOptional<z.ZodObject<{
+        notice: z.ZodLiteral<6>;
+        language: z.ZodEnum<{
+            es: "es";
+            en: "en";
+        }>;
+        action: z.ZodLiteral<"opt_in">;
+        accepted_day: z.ZodISODate;
+        received_day: z.ZodISODate;
+    }, z.core.$strict>>;
+    first_observation: z.ZodOptional<z.ZodObject<{
+        country: z.ZodUnion<readonly [z.ZodLiteral<"unknown">, z.ZodString]>;
+        origin: z.ZodEnum<{
+            unknown: "unknown";
+            new: "new";
+            existing: "existing";
+            reactivated: "reactivated";
+        }>;
+    }, z.core.$strict>>;
 }, z.core.$strict>;

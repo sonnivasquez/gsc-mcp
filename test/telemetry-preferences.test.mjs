@@ -454,3 +454,50 @@ isolated("a concurrent reset cancels remaining deletion keys without claiming co
   assert.deepEqual(state().retired,[]);
   assert.equal(await localReceipt(),null);
 });
+
+isolated("notice 5 ends locally with access and withdrawal intact, never upgraded to notice 6", async () => {
+  await enable();
+  const old = state();
+  old.active.notice = 5;
+  old.active.lastAttempt = old.active.acceptedAt;
+  writeFileSync(stateFile(), JSON.stringify(old));
+  assert.equal((await telemetryStatus()).consent, false);
+  assert.equal(startSession(unexpected), undefined);
+  assert.equal(await requestConsent(false, "en", unexpected), false);
+  assert.equal((await localReceipt()).notice, 5);
+  assert.deepEqual(accessKeys().keys,[derive("access/v1",old.active.secret)]);
+  await enable();
+  assert.notEqual(sessionIdentity(),old.active.installation_id);
+  assert.equal((await localReceipt()).notice,6);
+  assert.equal(state().retired.length,1);
+});
+
+isolated("a confirmed declaration is not sent again until missing or expired, and a late ack cannot cross identities",async()=>{
+  await enable();
+  const id=sessionIdentity();
+  const declarations=[];
+  const send=result=>withConsent(id,async (_,declaration)=>{declarations.push(declaration);return result;});
+  assert.equal(await send(false),false);
+  assert.equal(await send(true),true);
+  assert.deepEqual(declarations[0],declarations[1]);
+  assert.equal(declarations[0].notice,6);
+  assert.equal(await send("unconfirmed"),false);
+  assert.equal(declarations[2],undefined);
+  assert.equal(await send(true),true);
+  assert.deepEqual(declarations[3],declarations[0]);
+  const stale=state();
+  stale.active.confirmedDay=new Date(Date.now()-90*86400000).toISOString().slice(0,10);
+  writeFileSync(stateFile(),JSON.stringify(stale));
+  let acknowledge;
+  const transfer=withConsent(id,(_,decl)=>{
+    declarations.push(decl);
+    return new Promise(resolve=>{acknowledge=resolve;});
+  });
+  await until(()=>!!acknowledge);
+  assert.deepEqual(declarations[4],declarations[0]);
+  await disableTelemetry();
+  await enable();
+  acknowledge(true);
+  assert.equal(await transfer,false);
+  assert.equal(state().active.confirmedDay,undefined);
+});

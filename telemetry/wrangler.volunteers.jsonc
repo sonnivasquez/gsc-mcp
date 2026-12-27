@@ -14,7 +14,8 @@
     "database_name": "gsc-telemetry-volunteers",
     "database_id": "00000000-0000-0000-0000-000000000000",
     "remote": false,
-    "migrations_dir": "migrations"
+    "migrations_dir": "migrations",
+    "migrations_pattern": "migrations/000[1-3]_*.sql"
   }],
   "ratelimits": [{
     "name": "LIMITER", "namespace_id": "1403",

@@ -1,12 +1,21 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { runtime, url, secret, applyDelivery } from "./runtime.mjs";
-import { deliveryWarnings } from "./check-maintenance.mjs";
+import { runtime, url, secret, applyDelivery, applyConsent } from "./runtime.mjs";
+import { deliveryWarnings, consentWarnings } from "./check-maintenance.mjs";
 import "./intake.mjs";
 
 const config = name => JSON.parse(readFileSync(new URL("../wrangler"+name+".jsonc", import.meta.url)));
 const production = config(".production");
+test("only general profiles discover the public consent migration", () => {
+  for (const name of [".pilot",".volunteers",".rehearsal"]) {
+    assert.equal(config(name).d1_databases[0].migrations_pattern,"migrations/000[1-3]_*.sql");
+  }
+  for (const receiver of [production,config("")]) {
+    assert.equal(receiver.d1_databases[0].migrations_pattern,undefined);
+  }
+});
+
 async function fixture(t) {
   const f=await runtime({TEST_CLOSED:true, ...production.vars});
   t.after(()=>f.mf.dispose());
@@ -39,6 +48,7 @@ test("closed to paused cutover preserves erasures and can return to maintenance 
   const key="v1:"+secret();
   await db.prepare("INSERT INTO suppressed VALUES(?,'2027-01-01')").bind(key).run();
   await applyDelivery(db);
+  await applyConsent(db);
   assert.equal(await count(db,"pending_erasure"),1);
   assert.equal(await run(daily),"ok");
   assert.equal(await count(ledger,"erasures"),0);
@@ -295,4 +305,28 @@ test("expiry in one store survives an outage of the other and signals a failed j
     assert.equal(row.last_success,null);
     assert.ok(Date.parse(row.last_failure)>0);
   }
+});
+
+test("preparation requires consent and retraction triggers on an empty migrated store",async t=>{
+  const {db}=await fixture(t);
+  const check=()=>consentWarnings(sql=>db.prepare(sql).first());
+  await db.prepare("CREATE TABLE d1_migrations(name TEXT)").run();
+  await applyDelivery(db);
+  assert.deepEqual(await check(),["consent-migration-incomplete"]);
+  await applyConsent(db);
+  await db.prepare("INSERT INTO d1_migrations VALUES('0004_consent.sql')").run();
+  assert.deepEqual(await check(),[]);
+  await db.prepare("INSERT INTO first_groups VALUES('test','PE','unknown')").run();
+  assert.deepEqual(await check(),["unexpected-consent-data"]);
+  await db.prepare("DROP TRIGGER retract_first").run();
+  assert.deepEqual(await check(),["consent-migration-incomplete"]);
+});
+
+test("the consent migration refuses unassignable legacy totals without modifying them",async t=>{
+  const {db}=await fixture(t);
+  await applyDelivery(db);
+  await db.prepare("INSERT INTO totals VALUES('first_seen','2026-W51','country','PE',2,'2026-12-20')").run();
+  await assert.rejects(applyConsent(db));
+  assert.equal(await db.prepare("SELECT n FROM totals").first("n"),2);
+  assert.equal(await db.prepare("SELECT count(*) FROM sqlite_master WHERE name='consents'").first("count(*)"),0);
 });

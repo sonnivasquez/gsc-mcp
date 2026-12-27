@@ -6,17 +6,17 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CLI_TEST_TIMEOUT_MS, homeEnvironment } from "./helpers/subprocess.mjs";
-import { parseCountsV1 } from "../dist/telemetry/contract.js";
+import { parseCountsV2 } from "../dist/telemetry/contract.js";
 import { NOTICE } from "../dist/telemetry/preferences.js";
 import { translateSetup } from "../dist/setup/i18n.js";
 
 test("the consent text matches the version recorded on local receipts in both languages", () => {
   // Review changes against the consent scope before updating these fingerprints.
   const expected = {
-    es: "efe9ee85ecbb9909e6b638980fe026911b58344821d2e5f08034d2be8bee674a",
-    en: "3a838a6346bc08df4ee6fff13ea3ad7c041df9b1a43477b7617a4179f674eb0d",
+    es: "2d2dcc978bd1d5ff52f7ac1cfaac58281bf5809e47ad51a06accd128622c8a22",
+    en: "980ba35775ad4f99ed5bf558d87ca322747be1ee1ccbc32dfa8eb09f556a19d0",
   };
-  assert.equal(NOTICE, 5);
+  assert.equal(NOTICE, 6);
   for (const [locale, fingerprint] of Object.entries(expected)) {
     const text = ["telemetryScope", "telemetryNotice", "telemetryChoice", "telemetryDetails"]
       .map(key => translateSetup(locale, key, {notice: NOTICE, host: "telemetry.gscmcp.dev"}));
@@ -159,7 +159,9 @@ cliTest("setup offers one localized choice, details and Enter leave a persistent
   assert.match(output, /Compartir estadísticas/);
   assert.match(output, /Ejemplo ficticio/);
   const firstChoice = output.split("1) Sí, compartir")[0];
-  assert.match(firstChoice, /Aviso 5/);
+  assert.match(firstChoice, /Aviso 6/);
+  assert.match(firstChoice, /aceptación explícita.*idioma y día UTC/);
+  assert.match(firstChoice, /vincula ese país y el origen al primer registro/);
   assert.match(firstChoice, /Sonni Vasquez en Perú/);
   assert.match(firstChoice, /90 días.*30 días/);
   assert.match(firstChoice, /privacy@gscmcp\.dev/);
@@ -179,13 +181,13 @@ cliTest("setup offers one localized choice, details and Enter leave a persistent
 
 cliTest("preview is synthetic and status, diagnostics and repeat setup never reveal the ID or secret", ({ run, setup, file, state }) => {
   const preview = run("preview");
-  assert.match(preview, /Notice 5/);
+  assert.match(preview, /Notice 6/);
   assert.match(preview, /country estimate only on first observation\./);
   assert.match(preview, /Sonni Vasquez in Peru/);
   assert.match(preview, /90 days.*30 days/);
   const example = JSON.parse(preview.slice(preview.indexOf("{")));
   assert.equal(example.installation_id, "0".repeat(64));
-  assert.ok(parseCountsV1(JSON.stringify(example), Date.parse("2026-12-18"), new Set(["1.4.0"])));
+  assert.ok(parseCountsV2(JSON.stringify(example), Date.parse("2026-12-18"), new Set(["1.4.0"])));
   assert.match(run("status"), /sharing is off/);
   assert.equal(existsSync(file), false);
   run(setup, { tty: true, answers: ["1"] });
@@ -194,8 +196,8 @@ cliTest("preview is synthetic and status, diagnostics and repeat setup never rev
   assert.equal(run("preview"), preview);
   const status = run("status", { extra: { GSC_TELEMETRY: "0", LC_ALL: "es_PE" } });
   assert.match(status, /Consentimiento/);
-  assert.ok(status.includes("Aviso 5 (es) aceptado el " + new Date(state().active.acceptedAt).toISOString()));
-  assert.match(run("status"), /Notice 5 \(es\) accepted on/);
+  assert.ok(status.includes("Aviso 6 (es) aceptado el " + new Date(state().active.acceptedAt).toISOString()));
+  assert.match(run("status"), /Notice 6 \(es\) accepted on/);
   assert.match(status, /bloquea/);
   const output = status + run(setup, { tty: true }) + run(["doctor"]) + run(["--help"]);
   assert.doesNotMatch(output, /Compartir estadísticas/);
