@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { runtime, url, secret, applyDelivery } from "./runtime.mjs";
 import { deliveryWarnings } from "./check-maintenance.mjs";
+import "./intake.mjs";
 
 const config = name => JSON.parse(readFileSync(new URL("../wrangler"+name+".jsonc", import.meta.url)));
 const production = config(".production");
