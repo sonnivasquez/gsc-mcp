@@ -15,7 +15,9 @@ export function auditWarnings(status: Row) {
   return warnings;
 }
 
-export function checkMaintenance(status: Row, inventory: Row, now = Date.now()) {
+// The public receiver also checks purge freshness, but populated tables are
+// expected there. Only the maintenance-only profile requires an empty store.
+export function operationalWarnings(status: Row, now = Date.now()) {
   const success = Date.parse(String(status?.last_success));
   const failure = Date.parse(String(status?.last_failure));
   const alerts = auditWarnings(status);
@@ -23,6 +25,11 @@ export function checkMaintenance(status: Row, inventory: Row, now = Date.now()) 
   else if (success > now + 60_000 || now - success > 26 * 3600_000) alerts.push("stale-or-future");
   if (status?.last_failure !== null && (!Number.isFinite(failure) ||
       !Number.isFinite(success) || failure >= success)) alerts.push("purge-failed");
+  return alerts;
+}
+
+export function checkMaintenance(status: Row, inventory: Row, now = Date.now()) {
+  const alerts = operationalWarnings(status, now);
   if (status?.views !== 0) alerts.push("unexpected-panel-activity");
   if (inventory?.first_country !== 1) alerts.push("country-migration-missing");
   if (inventory?.expiry_index !== 1) alerts.push("ledger-index-missing");

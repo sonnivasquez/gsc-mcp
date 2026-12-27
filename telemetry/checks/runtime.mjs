@@ -29,6 +29,7 @@ const bundle = await build({
   stdin: { resolveDir: process.cwd(), contents: `
     import app from "./src/worker.ts";
     import closed from "./src/closed.ts";
+    import intake from "./src/intake.ts";
     import pilot, { Expiry } from "./src/pilot.ts";
     import volunteers from "./src/volunteers.ts";
     import rehearsal from "./src/rehearsal.ts";
@@ -73,7 +74,7 @@ const bundle = await build({
           await app.scheduled({}, testEnv, ctx);
           response = new Response(null, {status:204});
         } else {
-          const handler = env.TEST_REHEARSAL ? rehearsal : env.TEST_PILOT ? pilot : env.TEST_TRIAL ? volunteers : app;
+          const handler = env.TEST_INTAKE ? intake : env.TEST_REHEARSAL ? rehearsal : env.TEST_PILOT ? pilot : env.TEST_TRIAL ? volunteers : app;
           response = await handler.fetch(req,testEnv,ctx);
         }
         response.headers.set("x-test-rows",reads+","+writes);
@@ -81,7 +82,7 @@ const bundle = await build({
         return response;
       },
       scheduled(controller, env, ctx) {
-        return (env.TEST_CLOSED ? closed : env.TEST_TRIAL ? volunteers : app).scheduled(controller, env, ctx);
+        return (env.TEST_CLOSED ? closed : env.TEST_INTAKE ? intake : env.TEST_TRIAL ? volunteers : app).scheduled(controller, env, ctx);
       }
     };
   ` },

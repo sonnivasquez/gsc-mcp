@@ -33,12 +33,16 @@ export async function accessId(json: string) {
 
 // Active key first. Keep previous versions for the entire recovery window.
 // Raw IDs and key material are never sent to D1.
-async function derive(ring: string, id: string) {
+export function validateKeyring(ring: string) {
   const entries = ring.split(",");
   if (!entries.length || entries.length > 4 || new Set(entries.map(e => e.split(":")[0])).size !== entries.length)
     throw Error("Invalid key versions");
-  return Promise.all(entries.map(async entry => {
-    if (!/^v[1-9][0-9]{0,5}:[a-f0-9]{64}$/.test(entry)) throw Error("Invalid key");
+  if (entries.some(entry => !/^v[1-9][0-9]{0,5}:[a-f0-9]{64}$/.test(entry))) throw Error("Invalid key");
+}
+
+async function derive(ring: string, id: string) {
+  validateKeyring(ring);
+  return Promise.all(ring.split(",").map(async entry => {
     const [v, secret] = entry.split(":");
     const key = await crypto.subtle.importKey("raw", bytes(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
     return v + ":" + hex(await crypto.subtle.sign("HMAC", key, utf8.encode(id)));
