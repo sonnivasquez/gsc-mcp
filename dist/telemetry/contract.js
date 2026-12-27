@@ -1,8 +1,9 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.version = exports.client = exports.MAX_COUNTS = exports.MAX_COUNTS_BYTES = void 0;
+exports.declaration = exports.PUBLIC_NOTICE = exports.version = exports.client = exports.MAX_COUNTS = exports.MAX_COUNTS_BYTES = void 0;
 exports.isoWeek = isoWeek;
 exports.parseCountsV1 = parseCountsV1;
+exports.parseCountsV2 = parseCountsV2;
 // Shared wire contract only. No environment, storage, SDK or network access.
 const zod_1 = require("zod");
 exports.MAX_COUNTS_BYTES = 2048;
@@ -27,6 +28,16 @@ const batch = zod_1.z.strictObject({
     installation_id: zod_1.z.string().length(64).regex(/^[0-9a-f]+$/),
     counts: zod_1.z.array(count).min(1).max(exports.MAX_COUNTS),
 });
+// Public batches declare the affirmative terminal choice until acknowledged.
+// V1 is reserved for isolated pilot data and cannot authorize public collection.
+exports.PUBLIC_NOTICE = 6;
+exports.declaration = zod_1.z.strictObject({
+    notice: zod_1.z.literal(exports.PUBLIC_NOTICE),
+    language: zod_1.z.enum(["es", "en"]),
+    action: zod_1.z.literal("opt_in"),
+    accepted_day: zod_1.z.iso.date(),
+});
+const publicBatch = batch.extend({ schema: zod_1.z.literal(2), consent: exports.declaration.optional() });
 const DAY = 86_400_000;
 function isoWeek(ms) {
     // The Thursday determines the ISO week year, including at New Year.
@@ -54,7 +65,7 @@ function inPeriod(item, ms) {
 // Use the same JSON validator before transmission and after a bounded read.
 // Never echo rejected input or parser diagnostics. The receiver must still
 // deduplicate across batches and verify cohort eligibility separately.
-function parseCountsV1(json, now, publicVersions) {
+function parseBatch(json, now, publicVersions, schema) {
     if (json.length > exports.MAX_COUNTS_BYTES || new TextEncoder().encode(json).length > exports.MAX_COUNTS_BYTES ||
         !Number.isFinite(new Date(now).getTime()))
         return null;
@@ -65,7 +76,7 @@ function parseCountsV1(json, now, publicVersions) {
     catch {
         return null;
     }
-    const parsed = batch.safeParse(value);
+    const parsed = (schema === 1 ? batch : publicBatch).safeParse(value);
     if (!parsed.success)
         return null;
     const counts = parsed.data.counts;
@@ -83,4 +94,20 @@ function parseCountsV1(json, now, publicVersions) {
         seen.add(key);
     }
     return parsed.data;
+}
+function parseCountsV1(json, now, versions) {
+    const parsed = parseBatch(json, now, versions, 1);
+    return parsed?.schema === 1 ? parsed : null;
+}
+function parseCountsV2(json, now, versions) {
+    const parsed = parseBatch(json, now, versions, 2);
+    if (parsed?.schema !== 2)
+        return null;
+    const accepted = parsed.consent?.accepted_day;
+    if (!accepted && parsed.counts.some(c => c.metric === "first_seen"))
+        return null;
+    if (accepted && (accepted > new Date(now).toISOString().slice(0, 10) ||
+        parsed.counts.some(c => (c.metric === "connected_day" || c.metric === "active_day") && c.period < accepted)))
+        return null;
+    return parsed;
 }

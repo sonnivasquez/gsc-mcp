@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { advance } from "../../dist/telemetry/markers.js";
-import { day, derive, runtime, secret, url } from "./runtime.mjs";
+import { day, choice, derive, runtime, secret, url } from "./runtime.mjs";
 
 const config = JSON.parse(readFileSync(new URL("../wrangler.pilot.jsonc", import.meta.url)));
 const allowance = Number(config.vars.DAILY_LIMIT);
@@ -70,6 +70,13 @@ try {
     }));
   }
   assert.equal(await scalar("SELECT count(*) n FROM seen"),90*allowance);
+  // Simulate one valid declaration per distinct directory and the matching
+  // rollups so storage and expiry account for the complete public schema.
+  await db.batch([
+    db.prepare("INSERT INTO consents SELECT k,6,'en','opt_in',day,day FROM seen"),
+    db.prepare("INSERT INTO totals SELECT metric,period,'base',dimension,count(*),day FROM seen GROUP BY day"),
+  ]);
+  assert.equal(await scalar("SELECT count(*) n FROM consents"),90*allowance);
   const [size] = await db.batch([db.prepare("SELECT 1")]);
   console.log("D1 bytes with 90,000 connection marks:", size.meta.size_after);
   await measure("incompletePanel", panel(), 200);
@@ -90,9 +97,9 @@ try {
     const id = derive(key);
     const accepted = i < 250;
     if (accepted) proofs.push(key);
-    for (const counts of mix[i%mix.length]) {
+    for (const [index,counts] of mix[i%mix.length].entries()) {
       await measure(accepted ? "accepted" : "overBudget",
-        send("/v1/counts", {schema:1, installation_id:id, counts}), accepted ? 204 : 429);
+        send("/v1/counts", {schema:2, consent:index===0 ? choice : undefined, installation_id:id, counts}), accepted ? 204 : 429);
     }
   }
   assert.equal(await scalar("SELECT used n FROM budget"),allowance);
@@ -105,6 +112,9 @@ try {
     await measure("delete",send("/v1/delete",{deletion_secret}),204);
   }
   assert.equal(await scalar("SELECT count(*) n FROM seen"),89*allowance);
+  assert.equal(await scalar("SELECT count(*) n FROM consents"),89*allowance);
+  assert.equal(await scalar("SELECT sum(n) n FROM totals"),89*allowance);
+  assert.equal(await scalar("SELECT count(*) n FROM first_groups"),0);
   assert.equal(await scalar("SELECT count(*) n FROM suppressed"),proofs.length);
   assert.equal(await scalar("SELECT count(*) n FROM pending_erasure"),0);
   assert.equal(await ledger.prepare("SELECT count(*) n FROM erasures").first("n"),proofs.length);

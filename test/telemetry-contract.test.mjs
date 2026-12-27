@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { parseCountsV1, MAX_COUNTS_BYTES } from "../dist/telemetry/contract.js";
+import { parseCountsV1, parseCountsV2, MAX_COUNTS_BYTES } from "../dist/telemetry/contract.js";
 
 const now = Date.parse("2026-12-18T18:00:00Z");
 const week = "2026-W51";
@@ -59,4 +59,19 @@ test("use UTC calendar periods, ISO weeks, a bounded rollover and the seven-day 
   assert.equal(check([{ ...connected, period: "2026-12-19" }]), null);
   assert.ok(check([{ metric: "activated_7d", period: "2026-W50" }]));
   assert.equal(check([{ metric: "activated_7d", period: "2026-W49" }]), null);
+});
+
+test("public counts reject old grants, private metadata and impossible consent dates", () => {
+  const consent = {notice:6, language:"es", action:"opt_in", accepted_day:day};
+  const batch = {...body, schema:2, consent, counts:[{metric:"first_seen", period:week, origin:"unknown"}]};
+  const parse = value => parseCountsV2(JSON.stringify(value),now,versions);
+  assert.deepEqual(parse(batch),batch);
+  assert.equal(read(batch), null);
+  assert.equal(parse(body), null);
+  assert.equal(parse({...batch,consent:undefined}),null);
+  for (const extra of [{notice:5},{language:"es_PE"},{action:"decline"},{accepted_day:"2026-02-29"},
+    {accepted_day:"2026-12-19"}, {accepted_day:day+"T00:00:00Z"}, {source:"private"}, {email:"user@example.invalid"}]) {
+    assert.equal(parse({...batch,consent:{...consent,...extra}}),null);
+  }
+  assert.equal(parse({...batch,consent,installation_id:"invalid"}),null);
 });

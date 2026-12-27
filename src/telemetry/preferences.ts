@@ -6,17 +6,18 @@ import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
 import { dataDir } from "../profiles.js";
 import type { SetupLocale } from "../setup/i18n.js";
+import { PUBLIC_NOTICE, type CountsV2 } from "./contract.js";
 import { advance, markers, type Observation } from "./markers.js";
 import { domains, type eraseProof } from "./rights.js";
 import { invitation, privateBuild, trial } from "./invitation.js";
 
 const FILE = privateBuild ? ".gsc-telemetry.json.trial" : ".gsc-telemetry.json";
 const RETENTION = 90 * 86_400_000;
-export const NOTICE = 5;
+export const NOTICE = privateBuild ? 5 : PUBLIC_NOTICE;
 const hex = z.string().length(64).regex(/^[a-f0-9]+$/);
 const time = z.number().int().nonnegative();
 const choice = {
-  notice: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(NOTICE)]),
+  notice: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5), z.literal(PUBLIC_NOTICE)]),
   locale: z.enum(["en", "es"]),
   acceptedAt: time,
 };
@@ -25,13 +26,14 @@ const schema = z.strictObject({
   revision: z.number().int().positive(),
   previouslyEnabled: z.literal(true).optional(),
   // Keep only the last local choice. Never copy identifiers, keys or counters.
-  lastReceipt: z.strictObject({ ...choice, notice: z.literal(NOTICE), endedAt: time }).optional(),
+  lastReceipt: z.strictObject({ ...choice, notice: z.union([z.literal(5), z.literal(PUBLIC_NOTICE)]), endedAt: time }).optional(),
   active: z.strictObject({
     ...choice,
     secret: hex,
     installation_id: hex,
     trialScope: hex.optional(),
     lastAttempt: time.optional(),
+    confirmedDay: z.iso.date().optional(),
     markers: markers.optional(),
   }).nullable(),
   retired: z.array(z.strictObject({
@@ -153,8 +155,8 @@ async function transaction<T>(fn: (state: State | undefined, save: (next: State)
 
 function off(state?: State): State {
   // Earlier notices did not disclose post-withdrawal receipt retention.
-  const lastReceipt: State["lastReceipt"] = state?.active?.notice === NOTICE ? {
-    notice: NOTICE, locale: state.active.locale, acceptedAt: state.active.acceptedAt, endedAt: Date.now(),
+  const lastReceipt: State["lastReceipt"] = state?.active && (state.active.notice === 5 || state.active.notice === PUBLIC_NOTICE) ? {
+    notice: state.active.notice, locale: state.active.locale, acceptedAt: state.active.acceptedAt, endedAt: Date.now(),
   } : state?.lastReceipt;
   return { schema: 1, revision: (state?.revision ?? 0) + 1, active: null, retired: state?.retired ?? [],
     ...(lastReceipt ? { lastReceipt } : {}),
@@ -258,7 +260,7 @@ export async function reserveCounts(id: string, event: Observation, signal?: Abo
 
 // Start under the same lock as withdrawal, then release it before waiting
 // for I/O. An old session cannot start work under a new identity.
-export async function withConsent(id: string, start: (signal: AbortSignal) => Promise<boolean>, closed?: AbortSignal): Promise<boolean> {
+export async function withConsent(id: string, start: (signal: AbortSignal, declaration?: CountsV2["consent"]) => Promise<boolean | "unconfirmed">, closed?: AbortSignal): Promise<boolean> {
   if (telemetryBlocked() || sessionIdentity() !== id) return false;
   const controller = new AbortController();
   let timer: ReturnType<typeof setInterval> | undefined;
@@ -267,14 +269,31 @@ export async function withConsent(id: string, start: (signal: AbortSignal) => Pr
       if (!state?.active || state.active.installation_id !== id || telemetryBlocked() || !admitted(state.active)) return;
       state.active.lastAttempt = Date.now();
       save(state);
-      return { finished: start(controller.signal) };
+      const { acceptedAt, locale, confirmedDay } = state.active;
+      const today = new Date(state.active.lastAttempt).toISOString().slice(0, 10);
+      const declare = !privateBuild && (!confirmedDay || confirmedDay > today ||
+        Date.parse(today) - Date.parse(confirmedDay) >= RETENTION);
+      return { finished: start(controller.signal, declare ? {
+        notice: PUBLIC_NOTICE, language: locale, action: "opt_in",
+        accepted_day: new Date(acceptedAt).toISOString().slice(0, 10),
+      } : undefined), declare, today };
     }, false, closed);
     if (!transfer) return false;
     timer = setInterval(() => {
       if (sessionIdentity() !== id) controller.abort();
     }, 50);
     timer.unref();
-    return await transfer.finished && sessionIdentity() === id;
+    const ok = await transfer.finished;
+    clearInterval(timer);
+    if ((ok === true && transfer.declare) || ok === "unconfirmed") {
+      await transaction((state, save) => {
+        if (state?.active?.installation_id !== id) return;
+        if (ok === "unconfirmed") delete state.active.confirmedDay;
+        else state.active.confirmedDay = transfer.today;
+        save(state);
+      });
+    }
+    return ok === true && sessionIdentity() === id;
   } catch {
     controller.abort();
     return false;

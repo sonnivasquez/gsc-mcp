@@ -52,16 +52,17 @@ const node_path_1 = require("node:path");
 const promises_1 = require("node:timers/promises");
 const zod_1 = require("zod");
 const profiles_js_1 = require("../profiles.js");
+const contract_js_1 = require("./contract.js");
 const markers_js_1 = require("./markers.js");
 const rights_js_1 = require("./rights.js");
 const invitation_js_1 = require("./invitation.js");
 const FILE = invitation_js_1.privateBuild ? ".gsc-telemetry.json.trial" : ".gsc-telemetry.json";
 const RETENTION = 90 * 86_400_000;
-exports.NOTICE = 5;
+exports.NOTICE = invitation_js_1.privateBuild ? 5 : contract_js_1.PUBLIC_NOTICE;
 const hex = zod_1.z.string().length(64).regex(/^[a-f0-9]+$/);
 const time = zod_1.z.number().int().nonnegative();
 const choice = {
-    notice: zod_1.z.union([zod_1.z.literal(1), zod_1.z.literal(2), zod_1.z.literal(3), zod_1.z.literal(4), zod_1.z.literal(exports.NOTICE)]),
+    notice: zod_1.z.union([zod_1.z.literal(1), zod_1.z.literal(2), zod_1.z.literal(3), zod_1.z.literal(4), zod_1.z.literal(5), zod_1.z.literal(contract_js_1.PUBLIC_NOTICE)]),
     locale: zod_1.z.enum(["en", "es"]),
     acceptedAt: time,
 };
@@ -70,13 +71,14 @@ const schema = zod_1.z.strictObject({
     revision: zod_1.z.number().int().positive(),
     previouslyEnabled: zod_1.z.literal(true).optional(),
     // Keep only the last local choice. Never copy identifiers, keys or counters.
-    lastReceipt: zod_1.z.strictObject({ ...choice, notice: zod_1.z.literal(exports.NOTICE), endedAt: time }).optional(),
+    lastReceipt: zod_1.z.strictObject({ ...choice, notice: zod_1.z.union([zod_1.z.literal(5), zod_1.z.literal(contract_js_1.PUBLIC_NOTICE)]), endedAt: time }).optional(),
     active: zod_1.z.strictObject({
         ...choice,
         secret: hex,
         installation_id: hex,
         trialScope: hex.optional(),
         lastAttempt: time.optional(),
+        confirmedDay: zod_1.z.iso.date().optional(),
         markers: markers_js_1.markers.optional(),
     }).nullable(),
     retired: zod_1.z.array(zod_1.z.strictObject({
@@ -209,8 +211,8 @@ async function transaction(fn, reset = false, signal) {
 }
 function off(state) {
     // Earlier notices did not disclose post-withdrawal receipt retention.
-    const lastReceipt = state?.active?.notice === exports.NOTICE ? {
-        notice: exports.NOTICE, locale: state.active.locale, acceptedAt: state.active.acceptedAt, endedAt: Date.now(),
+    const lastReceipt = state?.active && (state.active.notice === 5 || state.active.notice === contract_js_1.PUBLIC_NOTICE) ? {
+        notice: state.active.notice, locale: state.active.locale, acceptedAt: state.active.acceptedAt, endedAt: Date.now(),
     } : state?.lastReceipt;
     return { schema: 1, revision: (state?.revision ?? 0) + 1, active: null, retired: state?.retired ?? [],
         ...(lastReceipt ? { lastReceipt } : {}),
@@ -336,7 +338,14 @@ async function withConsent(id, start, closed) {
                 return;
             state.active.lastAttempt = Date.now();
             save(state);
-            return { finished: start(controller.signal) };
+            const { acceptedAt, locale, confirmedDay } = state.active;
+            const today = new Date(state.active.lastAttempt).toISOString().slice(0, 10);
+            const declare = !invitation_js_1.privateBuild && (!confirmedDay || confirmedDay > today ||
+                Date.parse(today) - Date.parse(confirmedDay) >= RETENTION);
+            return { finished: start(controller.signal, declare ? {
+                    notice: contract_js_1.PUBLIC_NOTICE, language: locale, action: "opt_in",
+                    accepted_day: new Date(acceptedAt).toISOString().slice(0, 10),
+                } : undefined), declare, today };
         }, false, closed);
         if (!transfer)
             return false;
@@ -345,7 +354,20 @@ async function withConsent(id, start, closed) {
                 controller.abort();
         }, 50);
         timer.unref();
-        return await transfer.finished && sessionIdentity() === id;
+        const ok = await transfer.finished;
+        clearInterval(timer);
+        if ((ok === true && transfer.declare) || ok === "unconfirmed") {
+            await transaction((state, save) => {
+                if (state?.active?.installation_id !== id)
+                    return;
+                if (ok === "unconfirmed")
+                    delete state.active.confirmedDay;
+                else
+                    state.active.confirmedDay = transfer.today;
+                save(state);
+            });
+        }
+        return ok === true && sessionIdentity() === id;
     }
     catch {
         controller.abort();

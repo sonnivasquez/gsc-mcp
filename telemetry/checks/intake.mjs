@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import test from "node:test";
-import { runtime, day, secret } from "./runtime.mjs";
+import { runtime, day, secret, choice } from "./runtime.mjs";
 
 const config = JSON.parse(readFileSync(new URL("../wrangler.production.jsonc",import.meta.url)));
 const [daily,probe] = config.triggers.crons;
@@ -12,7 +12,7 @@ const host = "https://telemetry.gscmcp.dev";
 const on = { INGEST:"on", DAILY_LIMIT:"1000" };
 const post = body => ({ method:"POST", headers:{"Content-Type":"application/json"},
   body:JSON.stringify(body), cf:{country:"PE"} });
-const packet = () => ({ schema:1, installation_id:secret(),
+const packet = () => ({ schema:2, consent:choice, installation_id:secret(),
   counts:[{metric:"connected_day",period:day}] });
 
 async function fixture(t,extra={}) {
@@ -126,12 +126,19 @@ test("public client and intake: refusal, grant, first country, paused access, wi
   assert.equal(first.options.redirect,"error");
   assert.deepEqual(Object.keys(first.options.headers),["Content-Type"]);
   assert.ok(!/example\.invalid|secret|locale|query|https:/i.test(first.options.body));
+  const grant={notice:6,language:"es",action:"opt_in",accepted_day:now.slice(0,10)};
+  assert.deepEqual(JSON.parse(first.options.body).consent,grant);
   const key=prefs.accessKeys().keys[0];
   const access=async()=>{
     const r=await mf.dispatchFetch(accessURL,post({access_secret:key}));
     assert.equal(r.status,200);
     assert.equal(r.headers.get("x-test-country-reads"),"0");
-    return (await r.json()).records.length;
+    const report=await r.json();
+    if (report.records.length) {
+      assert.deepEqual(report.consent,{...grant,received_day:now.slice(0,10)});
+      assert.deepEqual(report.first_observation,{country:"PE",origin:"unknown"});
+    } else assert.deepEqual(report,{records:[]});
+    return report.records.length;
   };
   const replay=()=>mf.dispatchFetch(countsURL,post(JSON.parse(first.options.body)));
   const count=(table)=>db.prepare("SELECT count(*) n FROM "+table).first("n");
@@ -154,10 +161,20 @@ test("public client and intake: refusal, grant, first country, paused access, wi
   assert.equal(sent[1].status,204);
   assert.equal(await access(),0);
   assert.equal(startSession(receive),undefined);
-  assert.equal(await count("pending_erasure"),0);
+  for (const table of ["consents","first_groups","totals","pending_erasure"]) assert.equal(await count(table),0);
   assert.equal(await ledger.prepare("SELECT count(*) n FROM erasures").first("n"),1);
   await change(on);
   assert.equal((await replay()).status,204);
   assert.equal(await count("seen"),0);
   assert.equal(await run(probe),"ok");
+});
+
+test("a missing retraction guard prevents a false deletion acknowledgement and trips the probe",async t=>{
+  const {mf,db,run}=await fixture(t);
+  assert.equal(await run(daily),"ok");
+  await db.prepare("DROP TRIGGER retract_first").run();
+  const res=await mf.dispatchFetch(host+"/v1/delete",post({deletion_secret:secret(),id_version:2}));
+  assert.equal(res.status,503);
+  assert.equal(await db.prepare("SELECT count(*) n FROM suppressed").first("n"),0);
+  assert.equal(await run(probe),"exception");
 });

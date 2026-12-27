@@ -1,20 +1,21 @@
 import { z } from "zod";
 import type { SetupLocale } from "../setup/i18n.js";
+import { type CountsV2 } from "./contract.js";
 import { type Observation } from "./markers.js";
 import { type eraseProof } from "./rights.js";
-export declare const NOTICE = 5;
+export declare const NOTICE: number;
 export type DeleteRequest = (proof: z.infer<typeof eraseProof>) => Promise<boolean>;
 export declare function telemetryBlocked(env?: NodeJS.ProcessEnv): boolean;
 export declare function localReceipt(): Promise<{
     endedAt: string | null;
-    notice: 1 | 2 | 5 | 3 | 4;
+    notice: 1 | 2 | 6 | 5 | 3 | 4;
     locale: "es" | "en";
     acceptedAt: string;
     scope: string;
 } | null>;
 export declare function telemetryStatus(): Promise<{
     receipt?: {
-        notice: 1 | 2 | 5 | 3 | 4;
+        notice: 1 | 2 | 6 | 5 | 3 | 4;
         locale: "es" | "en";
         acceptedAt: string;
     } | undefined;
@@ -56,7 +57,7 @@ export declare function reserveCounts(id: string, event: Observation, signal?: A
     metric: "activated_7d";
     period: string;
 })[]>;
-export declare function withConsent(id: string, start: (signal: AbortSignal) => Promise<boolean>, closed?: AbortSignal): Promise<boolean>;
+export declare function withConsent(id: string, start: (signal: AbortSignal, declaration?: CountsV2["consent"]) => Promise<boolean | "unconfirmed">, closed?: AbortSignal): Promise<boolean>;
 export declare function accessKeys(): {
     keys: string[];
     legacy: boolean;

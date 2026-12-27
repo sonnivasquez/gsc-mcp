@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { createMcpClientRunner, MCP_TEST_TIMEOUT_MS } from "./helpers/mcp-client.mjs";
-import { parseCountsV1 } from "../dist/telemetry/contract.js";
+import { parseCountsV2 } from "../dist/telemetry/contract.js";
 import { CLI_VERSION } from "../dist/version.js";
 
 // A real MCP handshake and compiled handlers with synthetic results. Replace
@@ -122,7 +122,7 @@ test("no SDK, DNS, HTTP or usage markers in the packaged entrypoint without vali
   }
 });
 
-test("only completed reads are active, OTel and the v1 wire exclude sensitive canaries", { timeout: MCP_TEST_TIMEOUT_MS }, async () => {
+test("only completed reads are active, OTel and the v2 wire exclude sensitive canaries", { timeout: MCP_TEST_TIMEOUT_MS }, async () => {
   const trace = await run("live", async ({ records, client, query, state }) => {
     await waitFor(() => records().some(r => r.url));
     await client.listTools();
@@ -142,13 +142,17 @@ test("only completed reads are active, OTel and the v1 wire exclude sensitive ca
       assert.equal(options.credentials, "omit");
       assert.equal(options.redirect, "error");
       assert.deepEqual(options.headers, { "Content-Type": "application/json" });
-      const body = parseCountsV1(options.body, Date.now(), new Set([CLI_VERSION]));
+      const body = parseCountsV2(options.body, Date.now(), new Set([CLI_VERSION]));
       assert.equal(body?.installation_id, installation_id);
       assert.equal(options.body.split(installation_id).length, 2);
     }
     assert.equal(JSON.stringify(records()).split(installation_id).length, 3);
     assert.ok(!JSON.stringify(records()).includes(secret));
     assert.deepEqual(JSON.parse(messages[0].options.body).counts.map(c => c.metric), ["first_seen", "connected_day"]);
+    const first = JSON.parse(messages[0].options.body);
+    assert.equal(first.consent.notice, 6);
+    assert.equal(first.consent.action, "opt_in");
+    assert.ok(!first.consent.accepted_day.includes("T"));
     const active = JSON.parse(messages[1].options.body).counts;
     assert.equal(active.length, 5);
     assert.equal(active.find(c => c.client).client, "other");

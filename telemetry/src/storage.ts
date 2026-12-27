@@ -1,4 +1,4 @@
-import type { CountsV1 } from "../../src/telemetry/contract";
+import type { CountsV1, CountsV2 } from "../../src/telemetry/contract";
 import { domains, eraseProof, maxRecords, readProof, report } from "../../src/telemetry/rights";
 import type { Admission } from "./admission";
 
@@ -51,21 +51,33 @@ async function derive(ring: string, id: string) {
 
 export { date, purge } from "./retention";
 
-export async function linkedRecords(env: StorageEnv, id: string, day: string) {
+export async function linkedRecords(env: StorageEnv, id: string, day: string, publicScope: boolean) {
   const keys = await derive(env.KEYRING, id);
   const list = keys.map(() => "?").join(",");
   // The date filter also applies before daily expiry and after any missed run.
-  const [rows] = await env.DB.batch([env.DB.prepare(
+  const reads = [env.DB.prepare(
     `SELECT day,metric,period,dimension,eligible FROM seen
      WHERE k IN (${list}) AND day>date(?,'-90 days') AND day<=?
      AND NOT EXISTS (SELECT 1 FROM suppressed WHERE k IN (${list}) AND expires>?)
      ORDER BY day,metric,period,dimension LIMIT ?`
-  ).bind(...keys, day, day, ...keys, day, maxRecords + 1)]);
+  ).bind(...keys, day, day, ...keys, day, maxRecords + 1)];
+  if (publicScope) {
+    reads.push(env.DB.prepare(
+      `SELECT notice,language,action,accepted_day,received_day FROM consents WHERE k IN (${list})`
+    ).bind(...keys), env.DB.prepare(
+      `SELECT country,origin FROM first_groups WHERE k IN (${list})`
+    ).bind(...keys));
+  }
+  const [rows, grants, groups] = await env.DB.batch<Record<string, unknown>>(reads);
   if (rows.results.length > maxRecords) return;
-  return report.parse({ records: rows.results });
+  if (!publicScope || !rows.results.length) return report.parse({ records: rows.results });
+  const first = rows.results.some(row => row.metric === "first_seen");
+  if (grants.results.length !== 1 || (first && groups.results.length !== 1)) throw Error("Incomplete access");
+  return report.parse({ records: rows.results, consent: grants.results[0],
+    ...(first ? { first_observation: groups.results[0] } : {}) });
 }
 
-export async function ingest(env: StorageEnv, batch: CountsV1, country: string, day: string, limit: number, seat?: Admission) {
+export async function ingest(env: StorageEnv, batch: CountsV1 | CountsV2, country: string, day: string, receivedDay: string, limit: number, seat?: Admission) {
   const [current, ...old] = await derive(env.KEYRING, batch.installation_id);
   const db = env.DB;
   const writes: D1PreparedStatement[] = [];
@@ -106,10 +118,16 @@ export async function ingest(env: StorageEnv, batch: CountsV1, country: string, 
   const values = Array(price).fill("(?,?,?,?,?)").join(",");
   const order = batch.counts.some(item => item.metric === "activated_7d")
     ? " ORDER BY metric='activated_7d'" : "";
+  // Supplying the extra columns also fails closed on an unmigrated receiver.
+  const grant = batch.schema === 2 ? batch.consent : undefined;
+  const evidence = batch.schema === 2 ? [
+    grant?.notice ?? null, grant?.language ?? null, grant?.action ?? null, grant?.accepted_day ?? null,
+    receivedDay,
+  ] : [];
   writes.push(db.prepare(`WITH signals(metric,period,dimension,origin,country) AS (VALUES ${values})
-    INSERT INTO intake SELECT ?,metric,period,dimension,?,origin,country FROM signals
+    INSERT INTO intake SELECT ?,metric,period,dimension,?,origin,country${",?".repeat(evidence.length)} FROM signals
     WHERE ${fits}${order}`)
-    .bind(...fields, current, day, day, price, limit));
+    .bind(...fields, current, day, ...evidence, day, price, limit));
   writes.push(db.prepare(`INSERT INTO budget(day,used) SELECT ?,? WHERE ?<=?
     ON CONFLICT(day) DO UPDATE SET used=used+excluded.used WHERE used+excluded.used<=?
     RETURNING used`).bind(day, price, price, limit, limit));

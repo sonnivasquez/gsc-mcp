@@ -7,6 +7,7 @@ const invitation_js_1 = require("./invitation.js");
 const rights_js_1 = require("./rights.js");
 const flow_js_1 = require("../setup/flow.js");
 const i18n_js_1 = require("../setup/i18n.js");
+const contract_js_1 = require("./contract.js");
 const preferences_js_1 = require("./preferences.js");
 function scope(locale) {
     if (!invitation_js_1.privateBuild)
@@ -21,7 +22,10 @@ function scope(locale) {
 function preview(locale) {
     console.log((0, i18n_js_1.translateSetup)(locale, "telemetryDetails", { host: new URL(policy_js_1.deletionURL).hostname }));
     const example = {
-        schema: 1,
+        ...(invitation_js_1.privateBuild ? { schema: 1 } : {
+            schema: 2,
+            consent: { notice: contract_js_1.PUBLIC_NOTICE, language: locale, action: "opt_in", accepted_day: "2026-12-18" },
+        }),
         installation_id: "0".repeat(64),
         counts: [
             { metric: "connected_day", period: "2026-12-18" },

@@ -3,6 +3,16 @@ type Delivery = Pick<Env, "DB" | "ERASURE_LEDGER" | "PANEL_AUDIT">;
 
 const limit = 32;
 
+// A partial migration must never produce a successful public erasure that
+// leaves the declaration or its contribution behind.
+const retractionGuards = `SELECT count(*) FROM sqlite_master WHERE type='trigger'
+  AND tbl_name='seen' AND name IN ('retract_mark','retract_first')`;
+
+export async function requireRetraction(db: D1Database) {
+  if (await db.prepare(retractionGuards).first<number>("count(*)") !== 2)
+    throw Error("Retraction unavailable");
+}
+
 // Never acknowledge a deletion until all writer versions have been mirrored.
 // Retries copy the original expiry, including after a crash between databases.
 export async function deliver(env: Delivery, keys?: string[]) {
@@ -47,11 +57,12 @@ export async function checkDelivery(env: Delivery) {
   await deliver(env);
   const [status, ledger] = await Promise.all([
     env.DB.prepare(`SELECT EXISTS(SELECT 1 FROM pending_erasure) pending,
+      (${retractionGuards}) retractions,
       (SELECT count(*) FROM sqlite_master WHERE type='trigger' AND tbl_name='suppressed'
         AND name IN ('queue_erasure','queue_extended_erasure')) guards`).first(),
     env.ERASURE_LEDGER.prepare("SELECT 1 FROM erasures LIMIT 1").all(),
   ]);
-  if (!ledger.success || status?.guards !== 2 || status.pending !== 0) {
+  if (!ledger.success || status?.guards !== 2 || status.retractions !== 2 || status.pending !== 0) {
     throw Error("Suppression delivery unavailable");
   }
 }

@@ -12,7 +12,7 @@
 | Historial opt-in | `<GSC_DATA_DIR>/history`, aislado por perfil/propiedad; GSC_HISTORY=1, 100 MiB, sin purga automática | Proceso local; las respuestas solicitadas llegan al cliente MCP |
 | Caché/datasets y sesiones de auditoría | Memoria del proceso (datasets: 15 min desde su creación; sesiones: 15 min de inactividad; pueden expulsarse por capacidad o al terminar el proceso) | El proceso local; los resultados solicitados llegan al cliente MCP |
 
-## Estadísticas opcionales · Aviso 5
+## Estadísticas opcionales · Aviso 6
 
 Sonni Vasquez, persona natural establecida en Perú, es el responsable de
 estas estadísticas. Puedes escribirle a [privacy@gscmcp.dev](mailto:privacy@gscmcp.dev).
@@ -54,7 +54,13 @@ anteriores. Una persona puede tener varios directorios.
 
 En el paquete público, las siguientes conexiones MCP pueden enviar a `telemetry.gscmcp.dev` el ID,
 la primera observación, conexiones, actividad correcta, familia de cliente,
-versión y cambios de versión por periodo. El origen figura como desconocido o
+versión y cambios de versión por periodo. El primer lote incluye la aceptación explícita, la versión del aviso, el idioma y el día
+UTC de aceptación. Se incluyen hasta recibir confirmación y pueden volver a
+enviarse a los 90 días o si falta la constancia. El servidor registra también el
+día UTC de recepción. Conserva una sola declaración mientras haya actividad
+vinculada. La hora exacta y el comprobante completo permanecen en el equipo.
+Esta declaración acredita lo informado por el cliente, sin verificar la identidad de una persona.
+El origen figura como desconocido o
 como reactivación si antes se aceptó y después se retiró el permiso.
 El [ejemplo del aviso](https://gscmcp.dev/telemetry#schema) usa datos ficticios.
 Se excluyen propiedades, URLs, consultas, instrucciones, credenciales y
@@ -72,7 +78,9 @@ garantías aplicables al contacto de privacidad.
 
 La aplicación conserva marcas de actividad con claves derivadas y totales
 agrupados, incluidos los de país, hasta 90 días en la base activa. Esas claves
-permiten relacionar la actividad del mismo directorio. La aplicación descarta
+permiten relacionar la actividad del mismo directorio. Para restar su aporte
+de los totales se vinculan el país inicial y el origen a la primera observación
+hasta su retirada o vencimiento, como máximo 90 días. La aplicación descarta
 la IP y el ID original. Tras el borrado o vencimiento, los estados anteriores
 pueden seguir siendo recuperables hasta 30 días más mediante
 [Time Travel de D1](https://developers.cloudflare.com/d1/reference/time-travel/).
@@ -84,13 +92,13 @@ derivada y su fecha de vencimiento. Ambas copias vencen a la vez. El borrado
 queda pendiente de confirmación si falla la segunda copia. El servidor vuelve
 a intentar copiar la marca sin prolongar el plazo.
 
-- `gsc telemetry status` muestra la elección y, si está vigente, el aviso, idioma y fecha de aceptación. Esos datos de aceptación se quedan en tu equipo. `gsc telemetry preview` muestra un ejemplo ficticio.
+- `gsc telemetry status` muestra la elección y, si está vigente, el aviso, idioma y fecha de aceptación. La hora exacta solo está en tu equipo. `gsc telemetry preview` muestra un ejemplo ficticio.
 - Los permisos de avisos anteriores quedan desactivados. Para aceptar usa `gsc telemetry enable` en tu terminal y vuelve a conectar el MCP.
 - `gsc telemetry receipt` exporta el último comprobante local en JSON. Muestra el alcance, la versión del aviso, el idioma y las fechas de aceptación y fin. No incluye claves ni ID. Se conserva durante el permiso y hasta 90 días después, salvo nueva aceptación o reinicio. Es editable y no certifica el borrado remoto. Las claves y comprobantes vencidos se limpian al volver a usar el programa.
 - `gsc telemetry pause` (también `disable`) detiene los envíos sin conexión ni solicitud de borrado. Volver a compartir requiere aceptar de nuevo y genera otro ID.
 - Desde el aviso 4, `gsc telemetry access` permite ver las marcas de actividad vigentes de este directorio. En una terminal privada, escribe `access` para enviar una clave de lectura independiente por cada identidad disponible. Enter cancela. La consulta funciona también durante la pausa o mientras el borrado esté pendiente, hasta 90 días desde el último intento de envío, sin reactivar las estadísticas. Las claves de pruebas anteriores solo permiten solicitar el borrado.
-- El informe muestra día UTC, métrica, periodo, familia de cliente o versión cuando corresponda y elegibilidad para el cálculo de activación. No incluye totales de país, copias de recuperación ni la marca de bloqueo. Una lista vacía solo indica que no se encontraron marcas de uso vigentes para esa clave.
-- `gsc telemetry withdraw` (también `delete`) retira el permiso y solicita el borrado en un paso. Detiene el envío de inmediato y después envía las claves privadas de supresión disponibles al receptor. Este elimina las marcas de actividad vinculadas y conserva un bloqueo de reenvío hasta 90 días. Los totales agrupados permanecen hasta su vencimiento. Se descarta cada clave confirmada.
+- El informe muestra día UTC, métrica, periodo, familia de cliente o versión cuando corresponda y elegibilidad para el cálculo de activación. También muestra la declaración y, cuando corresponda, el país y origen iniciales. No incluye totales de país, copias de recuperación ni la marca de bloqueo. Una lista vacía solo indica que no se encontraron marcas de uso vigentes para esa clave.
+- `gsc telemetry withdraw` (también `delete`) retira el permiso y solicita el borrado en un paso. Detiene el envío de inmediato y después envía las claves privadas de supresión disponibles al receptor. Este elimina las marcas de actividad vinculadas y conserva un bloqueo de reenvío hasta 90 días. En la versión pública también se borran la declaración, el país y el origen vinculados, se resta el aporte del directorio de todos los totales y se eliminan los grupos vacíos. El control de cuota diaria y la cobertura, sin identificador, se conservan por separado. Se descarta cada clave confirmada.
 - Si el borrado queda pendiente, conserva el directorio y repite el comando antes de que venzan las claves. El cliente no reenvía las claves automáticamente. Los bloqueos del entorno como `GSC_TELEMETRY=0` impiden también la consulta y el borrado remotos. Antes de desinstalar, solicita la supresión. Confirmar `gsc telemetry reset` descarta las claves y el comprobante locales y deja los envíos apagados. No borra datos remotos.
 
 ### Privacidad y derechos

@@ -26,6 +26,17 @@ const batch = z.strictObject({
   counts: z.array(count).min(1).max(MAX_COUNTS),
 });
 
+// Public batches declare the affirmative terminal choice until acknowledged.
+// V1 is reserved for isolated pilot data and cannot authorize public collection.
+export const PUBLIC_NOTICE = 6;
+export const declaration = z.strictObject({
+  notice: z.literal(PUBLIC_NOTICE),
+  language: z.enum(["es", "en"]),
+  action: z.literal("opt_in"),
+  accepted_day: z.iso.date(),
+});
+const publicBatch = batch.extend({ schema: z.literal(2), consent: declaration.optional() });
+export type CountsV2 = z.infer<typeof publicBatch>;
 export type CountsV1 = z.infer<typeof batch>;
 const DAY = 86_400_000;
 
@@ -57,7 +68,7 @@ function inPeriod(item: CountsV1["counts"][number], ms: number): boolean {
 // Use the same JSON validator before transmission and after a bounded read.
 // Never echo rejected input or parser diagnostics. The receiver must still
 // deduplicate across batches and verify cohort eligibility separately.
-export function parseCountsV1(json: string, now: number, publicVersions: ReadonlySet<string>): CountsV1 | null {
+function parseBatch(json: string, now: number, publicVersions: ReadonlySet<string>, schema: 1 | 2) {
   if (json.length > MAX_COUNTS_BYTES || new TextEncoder().encode(json).length > MAX_COUNTS_BYTES ||
       !Number.isFinite(new Date(now).getTime())) return null;
   let value: unknown;
@@ -66,7 +77,7 @@ export function parseCountsV1(json: string, now: number, publicVersions: Readonl
   } catch {
     return null;
   }
-  const parsed = batch.safeParse(value);
+  const parsed = (schema === 1 ? batch : publicBatch).safeParse(value);
   if (!parsed.success) return null;
   const counts = parsed.data.counts;
   // Allow one second in transit at a UTC boundary, with one clock per batch.
@@ -80,4 +91,19 @@ export function parseCountsV1(json: string, now: number, publicVersions: Readonl
     seen.add(key);
   }
   return parsed.data;
+}
+
+export function parseCountsV1(json: string, now: number, versions: ReadonlySet<string>): CountsV1 | null {
+  const parsed = parseBatch(json, now, versions, 1);
+  return parsed?.schema === 1 ? parsed : null;
+}
+
+export function parseCountsV2(json: string, now: number, versions: ReadonlySet<string>): CountsV2 | null {
+  const parsed = parseBatch(json, now, versions, 2);
+  if (parsed?.schema !== 2) return null;
+  const accepted = parsed.consent?.accepted_day;
+  if (!accepted && parsed.counts.some(c => c.metric === "first_seen")) return null;
+  if (accepted && (accepted > new Date(now).toISOString().slice(0, 10) ||
+      parsed.counts.some(c => (c.metric === "connected_day" || c.metric === "active_day") && c.period < accepted))) return null;
+  return parsed;
 }

@@ -17,6 +17,15 @@ export async function applyStatistics(db,name) {
   await db.batch([...statements,ddl.slice(i)].map(sql=>db.prepare(sql)));
 }
 
+export const choice = {notice:6, language:"en", action:"opt_in", accepted_day:"2026-12-01"};
+
+export async function applyConsent(db) {
+  const [schema,...triggers]=readFileSync(new URL("../migrations/0004_consent.sql",import.meta.url),"utf8")
+    .split("-- statement");
+  const statements=schema.replace(/^--.*$/gm,"").split(";").filter(s=>s.trim());
+  await db.batch([...statements,...triggers].map(s=>db.prepare(s)));
+}
+
 export async function applyDelivery(db) {
   const [schema,...triggers]=readFileSync(new URL("../migrations/0003_delivery.sql",import.meta.url),"utf8")
     .split("-- statement");
@@ -123,7 +132,10 @@ export async function runtime(overrides = {}, throttle = 1000, outboundService) 
     await applyStatistics(db,"0001_local");
     if(!bindings.TEST_OLD_SCHEMA) await applyStatistics(db,"0002_first_country");
     let ledger;
-    if (general && !bindings.TEST_OLD_SCHEMA) await applyDelivery(db);
+    if (general && !bindings.TEST_OLD_SCHEMA) {
+      await applyDelivery(db);
+      if (!bindings.TEST_NO_CONSENT_MIGRATION) await applyConsent(db);
+    }
     if ((general && !bindings.TEST_OLD_SCHEMA) || bindings.TEST_CLOSED) {
       ledger=await mf.getD1Database("ERASURE_LEDGER");
       const sql=readFileSync(new URL("../ledger-migrations/0001_erasure.sql",import.meta.url),"utf8");

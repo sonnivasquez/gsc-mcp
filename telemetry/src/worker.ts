@@ -1,11 +1,11 @@
 import { ownerSession, type PanelAccess } from "./access";
-import { MAX_COUNTS_BYTES, parseCountsV1 } from "../../src/telemetry/contract";
+import { MAX_COUNTS_BYTES, parseCountsV1, parseCountsV2 } from "../../src/telemetry/contract";
 import { accessId, date, deletionId, erase, ingest, linkedRecords } from "./storage";
 import { purgeStores } from "./retention";
 import { dashboard } from "./dashboard";
 import { admit, type Admission } from "./admission";
 import { openAt, parseTrial } from "../../src/telemetry/trial";
-import { checkDelivery, deliver, verifyLedger } from "./ledger";
+import { checkDelivery, deliver, requireRetraction, verifyLedger } from "./ledger";
 import { auditQuery, auditWarnings } from "./health";
 
 // ISO 3166-1 alpha-2, from the pinned Workers runtime definitions.
@@ -132,13 +132,14 @@ async function handle(req: Request, env: Env | PilotEnv | VolunteerEnv, mode?: M
   if (path === "/v1/access") {
     const id = await accessId(json).catch(() => undefined);
     if (!id) return empty(400);
-    const result = await linkedRecords(env, id, date(now));
+    const result = await linkedRecords(env, id, date(now), !mode);
     if (!result) return empty(413);
     return Response.json(result, { headers });
   }
   if (path === "/v1/delete") {
     const id = await deletionId(json).catch(() => undefined);
     if (!id) return empty(400);
+    if (!mode) await requireRetraction(env.DB);
     const keys = await erase(env, id, date(now), volunteers);
     if (!mode) {
       if (!("ERASURE_LEDGER" in env)) return empty(503);
@@ -146,13 +147,13 @@ async function handle(req: Request, env: Env | PilotEnv | VolunteerEnv, mode?: M
     }
   } else {
     if (seat && Date.now() >= seat.until) return empty(403);
-    const batch = parseCountsV1(json, now, new Set(env.VERSIONS.split(",")));
+    const batch = (mode ? parseCountsV1 : parseCountsV2)(json, now, new Set(env.VERSIONS.split(",")));
     if (!batch) return empty(400);
     if (seat && batch.counts.some(item => "client" in item && item.client !== seat.client)) return empty(403);
     const geo = batch.counts.some(i => i.metric === "first_seen");
     // Respect the one-second UTC rollover allowed by the shared validator.
     const signalDay = batch.counts.find(i => i.metric === "active_day" || i.metric === "connected_day")?.period;
-    const used = await ingest(env, batch, geo && !synthetic ? country(req) : "unknown", signalDay ?? date(now), limit, seat);
+    const used = await ingest(env, batch, geo && !synthetic ? country(req) : "unknown", signalDay ?? date(now), date(now), limit, seat);
     if (used === undefined) return failure(429, pilot, "quota");
   }
   return empty(204);
@@ -179,7 +180,11 @@ export function handleTrial(req: Request, env: VolunteerEnv, kind: "volunteers" 
 export default {
   async fetch(req, env) {
     try { return await handle(req, env); }
-    catch { return empty(503); }
+    catch (error) {
+      // Only disclose a fixed status, never database diagnostics or a key.
+      if (error instanceof Error && /consent_(required|conflict)/.test(error.message)) return empty(409);
+      return empty(503);
+    }
   },
   async scheduled(controller, env) {
     try {

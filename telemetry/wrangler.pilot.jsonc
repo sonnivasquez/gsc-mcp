@@ -21,7 +21,8 @@
     "binding": "DB",
     "database_name": "gsc-telemetry-pilot",
     "database_id": "c2f4365f-c48a-4823-9c39-f4360361b4d6",
-    "migrations_dir": "migrations"
+    "migrations_dir": "migrations",
+    "migrations_pattern": "migrations/000[1-3]_*.sql"
   }],
   "ratelimits": [{
     "name": "LIMITER", "namespace_id": "1402",
