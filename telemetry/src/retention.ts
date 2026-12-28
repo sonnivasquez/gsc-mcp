@@ -12,8 +12,10 @@ export async function purge(db: D1Database, day: string) {
     db.prepare("DELETE FROM seen WHERE day<=date(?,'-90 days')").bind(day),
     db.prepare("DELETE FROM suppressed WHERE expires<=?").bind(day),
     db.prepare("DELETE FROM totals WHERE day<=date(?,'-90 days')").bind(day),
-    db.prepare("DELETE FROM coverage WHERE day<=date(?,'-90 days')").bind(day),
-    db.prepare("DELETE FROM budget WHERE day<=date(?,'-90 days')").bind(day),
+    // Match the dashboard's 63 closed UTC days and retain today's deletion flags.
+    db.prepare("DELETE FROM coverage WHERE day<date(?,'-63 days')").bind(day),
+    // Today's enforcement and one closed day for the operator's quota review.
+    db.prepare("DELETE FROM budget WHERE day<date(?,'-1 day')").bind(day),
     db.prepare("DELETE FROM npm_windows WHERE cutoff<=date(?,'-13 months')").bind(day),
   ]);
   if (results.some(result => !result.success)) throw Error("Statistics expiry failed");

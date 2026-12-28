@@ -162,7 +162,6 @@ function TelemetryPage() {
       <p>
         Sonni Vasquez personally handles requests for access, correction, deletion,
         restriction, portability or objections under applicable law.
-        Write privately to <a className="underline" href="mailto:privacy@gscmcp.dev">privacy@gscmcp.dev</a>.
         If you lost your directory, we may be unable to associate a record with you by email.
         The message and your email address are used to handle the request separately
         from usage statistics. Cloudflare forwards incoming mail to the controller’s personal Gmail inbox.
@@ -172,7 +171,9 @@ function TelemetryPage() {
         This deadline covers correspondence under his control.
         {" "}<a className="underline" href="https://developers.cloudflare.com/email-service/observability/logs/">Cloudflare logs</a>
         {" "}and <a className="underline" href="https://policies.google.com/technologies/retention">Google backups</a>
-        {" "}have separate lifecycles. Never include credentials, installation IDs, preference files or keys. You can also contact your local data protection authority.
+        {" "}have separate lifecycles. Never include credentials, installation IDs, preference files or keys.
+        Write privately to <a className="underline" href="mailto:privacy@gscmcp.dev">privacy@gscmcp.dev</a>.
+        You can also contact your local data protection authority.
       </p>
       <a className="inline-block text-cobalt-deep underline" href="https://github.com/sonnivasquez/gsc-mcp/commits/main/web/src/routes/telemetry.tsx">
         Notice history on GitHub
@@ -294,9 +295,9 @@ function SpanishNotice() {
         deja los envíos apagados. No borra registros remotos.
       </p>
       <p>
-        Escribe a <a className="underline" href="mailto:privacy@gscmcp.dev">privacy@gscmcp.dev</a> por
-        información, acceso, rectificación, oposición, supresión, limitación o portabilidad. Sonni Vasquez
-        usa personalmente tu dirección y mensaje para atenderte por separado de las estadísticas.
+        Sonni Vasquez usa tu dirección y tu mensaje para atender personalmente las solicitudes de
+        información, acceso, rectificación, oposición, supresión, limitación o portabilidad.
+        Las gestiona por separado de las estadísticas.
         Cloudflare reenvía el correo entrante al Gmail personal del responsable. Ambos proveedores
         pueden procesar el correo fuera de tu país. El responsable revisa y elimina manualmente la correspondencia
         a los 30 días del cierre de cada caso. Documenta las excepciones y guarda solo lo imprescindible por
@@ -304,7 +305,9 @@ function SpanishNotice() {
         {" "}<a className="underline" href="https://developers.cloudflare.com/email-service/observability/logs/">registros de Cloudflare</a>
         {" "}y las <a className="underline" href="https://policies.google.com/technologies/retention?hl=es">copias de Google</a>
         {" "}siguen sus propios ciclos. Si perdiste el directorio, quizá no podamos localizar tu actividad por correo.
-        No envíes claves, archivos de preferencias, IDs ni credenciales. Puedes acudir a tu autoridad de protección de datos.
+        No envíes claves, archivos de preferencias, IDs ni credenciales.
+        Escribe a <a className="underline" href="mailto:privacy@gscmcp.dev">privacy@gscmcp.dev</a>.
+        También puedes acudir a tu autoridad de protección de datos.
       </p>
       <a className="inline-block text-cobalt-deep underline" href="https://github.com/sonnivasquez/gsc-mcp/commits/main/web/src/routes/telemetry.tsx">
         Historial del aviso en GitHub

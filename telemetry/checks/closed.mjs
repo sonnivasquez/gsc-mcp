@@ -140,10 +140,15 @@ test("no operator, client or synthetic credential can submit data to the closed 
 test("closed maintenance purges expired data, keeps current data and records only its latest status",async t=>{
   const {mf,db,audit}=await fixture(t);
   const worker=await mf.getWorker();
-  await db.prepare("INSERT INTO coverage VALUES('2026-09-21',0),('2026-09-22',0)").run();
+  // Runtime clock is 2026-12-20 UTC. Exercise both cutoffs and today's flags.
+  await db.prepare("INSERT INTO coverage VALUES('2026-10-17',0),('2026-10-18',1),('2026-12-20',0)").run();
+  await db.prepare("INSERT INTO budget VALUES('2026-12-18',9),('2026-12-19',8),('2026-12-20',7)").run();
   await worker.scheduled({cron:production.triggers.crons[0]});
   await worker.scheduled({cron:production.triggers.crons[0]});
-  assert.deepEqual((await db.prepare("SELECT day FROM coverage").all()).results,[{day:"2026-09-22"}]);
+  assert.deepEqual((await db.prepare("SELECT * FROM coverage ORDER BY day").all()).results,
+    [{day:"2026-10-18",verified:1},{day:"2026-12-20",verified:0}]);
+  assert.deepEqual((await db.prepare("SELECT * FROM budget ORDER BY day").all()).results,
+    [{day:"2026-12-19",used:8},{day:"2026-12-20",used:7}]);
   const rows=(await audit.prepare("SELECT * FROM retention_status").all()).results;
   assert.equal(rows.length,1);
   assert.equal(rows[0].last_failure,null);

@@ -38,6 +38,25 @@ test("the privacy contact describes incoming forwarding without promising a repl
   }
 });
 
+test("each website email link explains forwarding before the address in the same paragraph", () => {
+  for (const [route, locales] of [
+    ["terms", ["en"]], ["privacy", ["en"]], ["telemetry", ["en", "es"]],
+  ]) {
+    const source = readFileSync(new URL("../web/src/routes/" + route + ".tsx", import.meta.url), "utf8");
+    const links = [...source.matchAll(/href="mailto:privacy@gscmcp\.dev"/g)];
+    assert.equal(links.length, locales.length, route);
+    for (const [i, link] of links.entries()) {
+      const prefix = source.slice(0, link.index);
+      const start = prefix.lastIndexOf("<p");
+      assert.ok(start > prefix.lastIndexOf("</p>"), route);
+      const paragraph = prefix.slice(start).replace(/\s+/g, " ");
+      assert.match(paragraph, locales[i] === "es"
+        ? /Cloudflare reenvía el correo entrante [^.]+Gmail personal[^.]*\..*fuera de tu país/
+        : /Cloudflare forwards incoming (?:requests|mail) to [^.]+personal Gmail inbox\..*abroad/, route);
+    }
+  }
+});
+
 test("the website and shipped privacy notice match the consent version and D1 recovery window", () => {
   for (const [path, label, window] of [
     ["web/src/routes/telemetry.tsx", "NOTICE", "30 more days"],

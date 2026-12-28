@@ -235,6 +235,26 @@ test("rotation, proof of deletion, suppression during concurrent replay and offl
   assert.equal((await erase()).status,204);
 });
 
+test("withdrawal erases all marks without recreating expired coverage", async t=>{
+  const {db,send}=await setup(t);
+  const proof=secret();
+  const id=publicId(proof);
+  const consent={...choice,accepted_day:"2026-10-01"};
+  assert.equal((await send("/v1/counts",{...packet(id,[active,daily,connected]),consent})).status,204);
+  assert.equal(await sum(db,"seen"),3);
+  await db.prepare("UPDATE seen SET day='2026-10-17' WHERE metric='active_week'").run();
+  await db.prepare("UPDATE seen SET day='2026-10-18' WHERE metric='active_day'").run();
+  await db.prepare("INSERT INTO coverage VALUES('2026-10-18',1),('2026-10-19',1)").run();
+  for (let attempt=0;attempt<2;attempt++) {
+    assert.equal((await send("/v1/delete",{deletion_secret:proof,id_version:2})).status,204);
+    for (const table of ["seen","totals","consents"]) assert.equal(await sum(db,table),0);
+    assert.deepEqual(await query(db,"SELECT * FROM coverage ORDER BY day"),[
+      {day:"2026-10-18",verified:0},{day:"2026-10-19",verified:1},{day,verified:0}
+    ]);
+    assert.equal(await db.prepare("SELECT used FROM budget WHERE day=?").bind(day).first("used"),3);
+  }
+});
+
 test("a batch cannot exceed the remaining budget and burst controls run before D1", async t=>{
   const {db,send}=await setup(t,{DAILY_LIMIT:"3"},3);
   const push=()=>send("/v1/counts",packet(secret(),[active,connected]));
@@ -444,19 +464,21 @@ test("compiled MCP respects consent, initial country, offline withdrawal and 90-
   assert.notEqual(access_secret,requests[1].body.deletion_secret);
   assert.ok(publicId(requests[1].body.deletion_secret)===id);
   assert.deepEqual(await access(),{records:[]});
-  const checkStores=async retained=>{
+  const checkStores=async days=>{
+    const retained=days<90 ? 1 : 0;
     assert.equal(await sum(db,"seen"),0);
     assert.equal(await sum(db,"pending_erasure"),0);
     for (const table of ["totals","first_groups","consents"]) assert.equal(await sum(db,table),0);
     assert.equal(await sum(db,"suppressed"),retained);
     assert.equal(await sum(ledger,"erasures"),retained);
-    assert.equal(await sum(db,"budget"),retained);
+    assert.equal(await sum(db,"budget"),days<=1 ? 1 : 0);
+    assert.equal(await sum(db,"coverage"),days<=63 ? 1 : 0);
   };
-  await checkStores(1);
-  for(const days of [89,90]){
+  await checkStores(0);
+  for(const days of [1,2,63,64,89,90]){
     await change({INSTANT:at(days)});
     assert.equal((await (await mf.getWorker()).scheduled({cron:"5 0 * * *"})).outcome,"ok");
-    await checkStores(days===89 ? 1 : 0);
+    await checkStores(days);
   }
 });
 
