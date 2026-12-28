@@ -147,7 +147,8 @@ export async function erase(env: StorageEnv, id: string, day: string, trial = fa
       SELECT ?,coalesce(max(expires),date(?,'+90 days')) FROM suppressed WHERE k IN (${list}) AND expires>?
       ON CONFLICT(k) DO UPDATE SET expires=max(expires,excluded.expires)`).bind(k, day, ...keys, day)),
     db.prepare(`INSERT INTO coverage(day,verified) SELECT DISTINCT day,0 FROM seen WHERE k IN (${list})
-      ON CONFLICT(day) DO UPDATE SET verified=0`).bind(...keys),
+      AND day>=date(?,'-63 days')
+      ON CONFLICT(day) DO UPDATE SET verified=0`).bind(...keys,day),
     db.prepare("DELETE FROM seen WHERE k IN (" + list + ")").bind(...keys),
   ]);
   return keys;

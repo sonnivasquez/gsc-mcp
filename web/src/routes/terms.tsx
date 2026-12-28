@@ -166,7 +166,13 @@ function TermsPage() {
         >
           github.com/sonnivasquez
         </a>
-        . For privacy requests, email <a className="underline" href="mailto:privacy@gscmcp.dev">privacy@gscmcp.dev</a>.
+        .
+      </p>
+      <p className="mt-3 text-sm leading-relaxed text-ink-soft [overflow-wrap:anywhere]">
+        Cloudflare forwards incoming mail to the controller’s personal Gmail inbox.
+        Both providers may process it abroad. Never include keys, credentials or installation IDs.
+        Read <Link className="underline" to="/privacy">how we handle requests</Link> before writing.
+        For privacy requests, email <a className="underline" href="mailto:privacy@gscmcp.dev">privacy@gscmcp.dev</a>.
       </p>
     </div>
   );
