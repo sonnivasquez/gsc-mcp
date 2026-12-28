@@ -926,7 +926,7 @@ test("expiry unlinks the initial country first, keeps shared labels and drops ev
   for(const table of ["seen","totals","consents","first_groups"]) assert.equal(await sum(db,table),0);
 });
 
-test("a delayed purge cannot authorize an undeclared return after 90 idle days", async t => {
+test("a delayed purge cannot authorize a stale opt-in after 90 idle days", async t => {
   const {db,send,change} = await setup(t);
   const id = secret();
   assert.equal((await send("/v1/counts",packet(id,[first,connected]))).status,204);
@@ -934,9 +934,38 @@ test("a delayed purge cannot authorize an undeclared return after 90 idle days",
   await change({CLOCK:later});
   const batch = packet(id,[{...connected,period:later}]);
   assert.equal((await send("/v1/counts",{...batch,consent:undefined})).status,409);
-  assert.equal((await send("/v1/counts",batch)).status,204);
+  assert.equal((await send("/v1/counts",batch)).status,400);
+  assert.equal(await sum(db,"first_groups"),1);
+  const fresh = {...batch,consent:{...choice,accepted_day:later}};
+  assert.equal((await send("/v1/counts",fresh)).status,204);
   assert.equal(await sum(db,"first_groups"),0);
   assert.deepEqual(await query(db,"SELECT accepted_day,received_day FROM consents"),
-    [{accepted_day:choice.accepted_day,received_day:later}]);
+    [{accepted_day:later,received_day:later}]);
   assert.deepEqual(await query(db,"SELECT period,n FROM totals"),[{period:later,n:1}]);
+});
+
+test("expiry of a deletion marker cannot restore an old grant or interrupt another active directory", async t => {
+  const {db,ledger,mf,send,change} = await setup(t);
+  const proof=secret(), withdrawn=publicId(proof), live=publicId(secret());
+  const batch=(id,period,declare=false)=>({
+    schema:2,installation_id:id,counts:[{...connected,period}],
+    ...(declare?{consent:{...choice,accepted_day:day}}:{}),
+  });
+  for(const id of [withdrawn,live]) assert.equal((await send("/v1/counts",batch(id,day,true))).status,204);
+  assert.equal((await send("/v1/delete",{deletion_secret:proof,id_version:2})).status,204);
+  const before="2027-03-19", boundary="2027-03-20";
+  await change({CLOCK:before});
+  assert.equal((await send("/v1/counts",batch(withdrawn,before,true))).status,204);
+  assert.equal((await send("/v1/counts",batch(live,before))).status,204);
+  assert.equal(await sum(db,"consents"),1);
+  await change({CLOCK:boundary});
+  assert.equal((await (await mf.getWorker()).scheduled()).outcome,"ok");
+  assert.equal(await sum(db,"suppressed"),0);
+  assert.equal(await sum(ledger,"erasures"),0);
+  assert.equal((await send("/v1/counts",batch(withdrawn,boundary,true))).status,400);
+  assert.equal((await send("/v1/counts",batch(withdrawn,boundary))).status,409);
+  assert.equal((await send("/v1/counts",batch(live,boundary))).status,204);
+  assert.equal(await sum(db,"seen"),2);
+  assert.equal(await sum(db,"consents"),1);
+  assert.deepEqual(await query(db,"SELECT accepted_day,received_day FROM consents"),[{accepted_day:day,received_day:day}]);
 });

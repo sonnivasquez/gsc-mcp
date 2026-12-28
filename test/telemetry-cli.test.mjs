@@ -13,14 +13,28 @@ import { translateSetup } from "../dist/setup/i18n.js";
 test("the consent text matches the version recorded on local receipts in both languages", () => {
   // Review changes against the consent scope before updating these fingerprints.
   const expected = {
-    es: "2d2dcc978bd1d5ff52f7ac1cfaac58281bf5809e47ad51a06accd128622c8a22",
-    en: "980ba35775ad4f99ed5bf558d87ca322747be1ee1ccbc32dfa8eb09f556a19d0",
+    es: "23430ffa56b38cef397d15ee54076e62da29d51d741be548877df71102b1ce08",
+    en: "d4c5ba511b303591313ed6477d1adea17a446c062cf1acedebf98586b2c16f67",
   };
   assert.equal(NOTICE, 6);
   for (const [locale, fingerprint] of Object.entries(expected)) {
     const text = ["telemetryScope", "telemetryNotice", "telemetryChoice", "telemetryDetails"]
       .map(key => translateSetup(locale, key, {notice: NOTICE, host: "telemetry.gscmcp.dev"}));
     assert.equal(createHash("sha256").update(JSON.stringify(text)).digest("hex"), fingerprint, locale);
+  }
+});
+
+test("the privacy contact describes incoming forwarding without promising a reply provider", () => {
+  const sources = ["README.md", "PRIVACY.md", "web/src/routes/privacy.tsx", "web/src/routes/telemetry.tsx"];
+  const notices = sources.map(path => readFileSync(new URL("../" + path, import.meta.url), "utf8"));
+  for (const locale of ["en", "es"]) {
+    notices.push(translateSetup(locale, "telemetryDetails", { notice: NOTICE, host: "telemetry.gscmcp.dev" }));
+  }
+  for (const text of notices) {
+    const prose = text.replace(/\s+/g, " ");
+    assert.match(prose, /privacy@gscmcp\.dev/);
+    assert.match(prose, /Cloudflare (?:forwards incoming (?:requests|mail) to [^.]+personal Gmail inbox|reenvía el correo entrante [^.]+Gmail personal)/);
+    assert.doesNotMatch(prose, /handles (?:outgoing )?replies|gestiona (?:la salida de )?las respuestas/i);
   }
 });
 
@@ -32,6 +46,8 @@ test("the website and shipped privacy notice match the consent version and D1 re
     const text = readFileSync(new URL("../" + path, import.meta.url), "utf8");
     assert.ok(text.includes(label + " " + NOTICE), path);
     assert.ok(text.includes(window), path);
+    assert.ok(text.includes("90 días UTC sin intentar enviar recuentos"), path);
+    assert.doesNotMatch(text, /again after 90 days|a los 90 días o si falta/);
     assert.match(text,/La actividad semanal se cuenta sin país\./);
     for (const command of ["access","receipt","pause","withdraw","reset"]) {
       assert.ok(text.includes("gsc telemetry " + command), path + " " + command);
@@ -40,6 +56,7 @@ test("the website and shipped privacy notice match the consent version and D1 re
       const [en,es] = text.split('id="es"');
       assert.match(en,/Weekly activity is counted without country\./);
       assert.ok(en.includes('href="#es"'));
+      assert.ok(en.includes("90 UTC days without an attempt to send counts"));
       assert.ok(es.includes("AVISO " + NOTICE));
       for (const section of [en,es]) {
         for (const marker of ["gsc telemetry withdraw","gsc telemetry receipt","Gmail","privacy@gscmcp.dev"]) {

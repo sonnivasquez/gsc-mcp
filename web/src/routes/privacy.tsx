@@ -235,7 +235,8 @@ function PrivacyPage() {
           github.com/sonnivasquez
         </a>
         . For privacy requests, email <a className="underline" href="mailto:privacy@gscmcp.dev">privacy@gscmcp.dev</a>.
-        Cloudflare forwards requests to the controller’s Gmail inbox. The controller manually reviews and deletes
+        Cloudflare forwards incoming requests to the controller’s personal Gmail inbox. Both providers may process
+        mail abroad. The controller manually reviews and deletes
         correspondence 30 days after closing each case, retaining only what a documented legal obligation or pending claim requires.
         Provider logs and backups have separate retention periods. Never email keys or identifiers.
       </p>

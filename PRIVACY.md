@@ -55,11 +55,19 @@ anteriores. Una persona puede tener varios directorios.
 En el paquete público, las siguientes conexiones MCP pueden enviar a `telemetry.gscmcp.dev` el ID,
 la primera observación, conexiones, actividad correcta, familia de cliente,
 versión y cambios de versión por periodo. El primer lote incluye la aceptación explícita, la versión del aviso, el idioma y el día
-UTC de aceptación. Se incluyen hasta recibir confirmación y pueden volver a
-enviarse a los 90 días o si falta la constancia. El servidor registra también el
+UTC de aceptación. Solo se envía la declaración durante los primeros 90 días UTC,
+hasta recibir confirmación o si falta la constancia. El servidor registra también el
 día UTC de recepción. Conserva una sola declaración mientras haya actividad
 vinculada. La hora exacta y el comprobante completo permanecen en el equipo.
 Esta declaración acredita lo informado por el cliente, sin verificar la identidad de una persona.
+
+Tras 90 días UTC sin intentar enviar recuentos, el MCP desactiva los envíos.
+A partir del día 90 desde la aceptación, el receptor solo cuenta si conserva
+actividad vinculada y la declaración vigente. Si faltan, rechaza el lote y
+el MCP deja de compartir. Una copia anterior al borrado confirmado no puede
+restablecer el permiso en el servidor. Para volver a participar, ejecuta
+`gsc telemetry enable` y acepta. El asistente no vuelve a preguntar por sí solo.
+
 El origen figura como desconocido o
 como reactivación si antes se aceptó y después se retiró el permiso.
 El [ejemplo del aviso](https://gscmcp.dev/telemetry#schema) usa datos ficticios.
@@ -107,8 +115,8 @@ Para información, acceso, rectificación, oposición, supresión, limitación o
 portabilidad según corresponda, escribe a [privacy@gscmcp.dev](mailto:privacy@gscmcp.dev).
 Sonni Vasquez atiende personalmente las solicitudes y usa tu dirección y
 mensaje para ese fin, por separado de las estadísticas. Cloudflare reenvía el
-correo al Gmail personal del responsable y gestiona la salida de las respuestas. Ambos proveedores pueden procesarlo
-fuera de tu país. A los 30 días del cierre de cada caso, el responsable revisa
+correo entrante al Gmail personal del responsable. Ambos proveedores pueden
+procesarlo fuera de tu país. A los 30 días del cierre de cada caso, el responsable revisa
 y elimina manualmente la correspondencia. Si existe una obligación legal o una
 reclamación pendiente, documenta la excepción y conserva solo lo indispensable
 mientras dure. El plazo se aplica a la correspondencia bajo su control. Los

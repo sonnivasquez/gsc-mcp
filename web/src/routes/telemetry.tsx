@@ -50,6 +50,11 @@ function TelemetryPage() {
         do not carry over to this notice.
       </p>
       <p>
+        After 90 UTC days without an attempt to send counts, sharing turns off.
+        An old backup cannot restart counting after confirmed erasure. To participate
+        again, use <code>gsc telemetry enable</code> and opt in. Setup will not ask again on its own.
+      </p>
+      <p>
         Run <code>gsc telemetry status</code> to check your choice and the version,
         language and time of any current acceptance. The exact time stays on your device.
         Use <code>gsc telemetry preview</code> for a fictional example.
@@ -82,9 +87,13 @@ function TelemetryPage() {
       <p>
         Schema 2 includes the ID and counters by UTC day, ISO week or month.
         The first batch includes your explicit opt-in, notice version, language and UTC acceptance day.
-        The client includes them until confirmed and may include them again after 90 days or if missing.
+        The client sends this declaration until confirmed or if missing, only during the first 90 UTC days.
         We keep one declaration with the UTC day received while linked activity exists.
-        They cover first observation, daily connection, successful activity,
+        After that window, a batch needs an existing declaration and recent linked activity.
+        If either is missing, the receiver rejects the batch and the client stops sharing.
+      </p>
+      <p>
+        The counts cover first observation, daily connection, successful activity,
         weekly client family, version and version changes. Version 1.4.0 reports
         the origin as unknown or reactivated after a previous opt-in. It cannot
         establish when you installed the package.
@@ -156,7 +165,7 @@ function TelemetryPage() {
         Write privately to <a className="underline" href="mailto:privacy@gscmcp.dev">privacy@gscmcp.dev</a>.
         If you lost your directory, we may be unable to associate a record with you by email.
         The message and your email address are used to handle the request separately
-        from usage statistics. Cloudflare forwards email to the controller’s personal Gmail inbox and handles outgoing replies.
+        from usage statistics. Cloudflare forwards incoming mail to the controller’s personal Gmail inbox.
         Both providers may process it abroad. He manually reviews and deletes correspondence
         30 days after closing each case. He documents any exception and keeps only the minimum
         necessary for a legal obligation or pending claim while it lasts.
@@ -224,9 +233,19 @@ function SpanishNotice() {
       <p>
         El esquema 2 incluye el ID y recuentos por día UTC, semana ISO o mes. El primer lote incluye
         aceptación explícita, versión del aviso, idioma y día UTC de aceptación hasta que el receptor
-        confirme. Pueden volver a enviarse a los 90 días o si falta la constancia. Guardamos una
-        declaración con el día UTC de recepción mientras haya actividad vinculada. La hora exacta
-        permanece en tu equipo. Se registra la primera observación,
+        confirme. Solo se puede reenviar la declaración durante los primeros 90 días UTC.
+        Guardamos una declaración con el día UTC de recepción mientras haya actividad vinculada.
+        La hora exacta permanece en tu equipo. Pasado ese plazo, si falta la declaración o la
+        actividad vinculada vigente, el receptor rechaza el lote y el MCP deja de compartir.
+      </p>
+      <p>
+        Tras 90 días UTC sin intentar enviar recuentos, los envíos se desactivan.
+        Una copia anterior al borrado confirmado no puede reactivar el recuento.
+        Para participar de nuevo, usa <code>gsc telemetry enable</code> y acepta.
+        El asistente no vuelve a preguntar por sí solo.
+      </p>
+      <p>
+        Se registra la primera observación,
         conexiones diarias, actividad correcta, familia del cliente, versión y cambios de versión.
         En 1.4.0 el origen figura como desconocido o reactivación. Desconocemos la fecha de instalación.
         Las marcas locales evitan repeticiones. Se excluyen sitios, URLs, consultas, instrucciones,
@@ -278,7 +297,7 @@ function SpanishNotice() {
         Escribe a <a className="underline" href="mailto:privacy@gscmcp.dev">privacy@gscmcp.dev</a> por
         información, acceso, rectificación, oposición, supresión, limitación o portabilidad. Sonni Vasquez
         usa personalmente tu dirección y mensaje para atenderte por separado de las estadísticas.
-        Cloudflare reenvía al Gmail personal del responsable y gestiona las respuestas. Ambos proveedores
+        Cloudflare reenvía el correo entrante al Gmail personal del responsable. Ambos proveedores
         pueden procesar el correo fuera de tu país. El responsable revisa y elimina manualmente la correspondencia
         a los 30 días del cierre de cada caso. Documenta las excepciones y guarda solo lo imprescindible por
         obligación legal o reclamación pendiente mientras dure. Los

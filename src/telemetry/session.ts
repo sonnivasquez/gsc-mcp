@@ -27,8 +27,8 @@ async function transmit(receiver: Receiver, id: string, client: string, counts: 
       credentials: "omit", redirect: "error", referrerPolicy: "no-referrer", signal,
     });
     void response.body?.cancel().catch(() => {});
-    // A restored database may lack the declaration. Wait for the next
-    // ordinary batch instead of retrying, prompting or sending a new request.
+    // Only a recent declaration can be repeated with the next batch.
+    // Older choices without live evidence stop locally, without a prompt.
     if (!privateBuild && response.status === 409) return "unconfirmed" as const;
     return response.status === 204;
   }, closed);

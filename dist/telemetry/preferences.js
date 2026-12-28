@@ -57,7 +57,7 @@ const markers_js_1 = require("./markers.js");
 const rights_js_1 = require("./rights.js");
 const invitation_js_1 = require("./invitation.js");
 const FILE = invitation_js_1.privateBuild ? ".gsc-telemetry.json.trial" : ".gsc-telemetry.json";
-const RETENTION = 90 * 86_400_000;
+const RETENTION = contract_js_1.RETENTION_DAYS * 86_400_000;
 exports.NOTICE = invitation_js_1.privateBuild ? 5 : contract_js_1.PUBLIC_NOTICE;
 const hex = zod_1.z.string().length(64).regex(/^[a-f0-9]+$/);
 const time = zod_1.z.number().int().nonnegative();
@@ -141,8 +141,13 @@ function read(file) {
         throw Error("Invalid deletion key");
     return parsed.data;
 }
+function idleDeadline(active) {
+    return !invitation_js_1.privateBuild && active.notice === contract_js_1.PUBLIC_NOTICE
+        ? (0, contract_js_1.consentDeadline)(active.lastAttempt ?? active.acceptedAt)
+        : Infinity;
+}
 function ended(active) {
-    return active.notice !== exports.NOTICE || (!!invitation_js_1.trial && Date.now() >= invitation_js_1.trial.until);
+    return active.notice !== exports.NOTICE || (!!invitation_js_1.trial && Date.now() >= invitation_js_1.trial.until) || Date.now() >= idleDeadline(active);
 }
 function needsCleanup(state) {
     return (!!state.active && ended(state.active)) ||
@@ -191,7 +196,7 @@ async function transaction(fn, reset = false, signal) {
             // superseded choice. Keep deletion capability for previous attempts.
             if (state.active && ended(state.active)) {
                 const old = state.active;
-                state = off(state);
+                state = off(state, Math.min(Date.now(), idleDeadline(old)));
                 retire(state, old);
             }
             state.retired = state.retired.filter(item => item.expiresAt > Date.now());
@@ -209,10 +214,10 @@ async function transaction(fn, reset = false, signal) {
         fs.rmdirSync(lock);
     }
 }
-function off(state) {
+function off(state, endedAt = Date.now()) {
     // Earlier notices did not disclose post-withdrawal receipt retention.
     const lastReceipt = state?.active && (state.active.notice === 5 || state.active.notice === contract_js_1.PUBLIC_NOTICE) ? {
-        notice: state.active.notice, locale: state.active.locale, acceptedAt: state.active.acceptedAt, endedAt: Date.now(),
+        notice: state.active.notice, locale: state.active.locale, acceptedAt: state.active.acceptedAt, endedAt,
     } : state?.lastReceipt;
     return { schema: 1, revision: (state?.revision ?? 0) + 1, active: null, retired: state?.retired ?? [],
         ...(lastReceipt ? { lastReceipt } : {}),
@@ -301,7 +306,7 @@ function sessionIdentity(client) {
         if (state && needsCleanup(state)) {
             void transaction(() => { }).catch(() => { });
         }
-        return state?.active?.notice === exports.NOTICE && admitted(state.active, client) ? state.active.installation_id : undefined;
+        return state?.active && !ended(state.active) && admitted(state.active, client) ? state.active.installation_id : undefined;
     }
     catch {
         return undefined;
@@ -340,12 +345,15 @@ async function withConsent(id, start, closed) {
             save(state);
             const { acceptedAt, locale, confirmedDay } = state.active;
             const today = new Date(state.active.lastAttempt).toISOString().slice(0, 10);
-            const declare = !invitation_js_1.privateBuild && (!confirmedDay || confirmedDay > today ||
-                Date.parse(today) - Date.parse(confirmedDay) >= RETENTION);
+            // After the original declaration window only an existing live grant
+            // can authorize counts. Do not restore a withdrawn grant from a backup.
+            const recent = state.active.lastAttempt < (0, contract_js_1.consentDeadline)(acceptedAt);
+            const declare = !invitation_js_1.privateBuild && recent && (!confirmedDay || confirmedDay > today ||
+                state.active.lastAttempt >= (0, contract_js_1.consentDeadline)(Date.parse(confirmedDay)));
             return { finished: start(controller.signal, declare ? {
                     notice: contract_js_1.PUBLIC_NOTICE, language: locale, action: "opt_in",
                     accepted_day: new Date(acceptedAt).toISOString().slice(0, 10),
-                } : undefined), declare, today };
+                } : undefined), declare, today, recent };
         }, false, closed);
         if (!transfer)
             return false;
@@ -360,6 +368,12 @@ async function withConsent(id, start, closed) {
             await transaction((state, save) => {
                 if (state?.active?.installation_id !== id)
                     return;
+                if (ok === "unconfirmed" && !invitation_js_1.privateBuild && !transfer.recent) {
+                    const next = off(state);
+                    retire(next, state.active);
+                    save(next);
+                    return;
+                }
                 if (ok === "unconfirmed")
                     delete state.active.confirmedDay;
                 else

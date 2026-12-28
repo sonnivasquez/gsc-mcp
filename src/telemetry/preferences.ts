@@ -6,13 +6,13 @@ import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
 import { dataDir } from "../profiles.js";
 import type { SetupLocale } from "../setup/i18n.js";
-import { PUBLIC_NOTICE, type CountsV2 } from "./contract.js";
+import { consentDeadline, PUBLIC_NOTICE, RETENTION_DAYS, type CountsV2 } from "./contract.js";
 import { advance, markers, type Observation } from "./markers.js";
 import { domains, type eraseProof } from "./rights.js";
 import { invitation, privateBuild, trial } from "./invitation.js";
 
 const FILE = privateBuild ? ".gsc-telemetry.json.trial" : ".gsc-telemetry.json";
-const RETENTION = 90 * 86_400_000;
+const RETENTION = RETENTION_DAYS * 86_400_000;
 export const NOTICE = privateBuild ? 5 : PUBLIC_NOTICE;
 const hex = z.string().length(64).regex(/^[a-f0-9]+$/);
 const time = z.number().int().nonnegative();
@@ -95,8 +95,14 @@ function read(file: string): State | undefined {
   return parsed.data;
 }
 
+function idleDeadline(active: Identity): number {
+  return !privateBuild && active.notice === PUBLIC_NOTICE
+    ? consentDeadline(active.lastAttempt ?? active.acceptedAt)
+    : Infinity;
+}
+
 function ended(active: Identity): boolean {
-  return active.notice !== NOTICE || (!!trial && Date.now() >= trial.until);
+  return active.notice !== NOTICE || (!!trial && Date.now() >= trial.until) || Date.now() >= idleDeadline(active);
 }
 
 function needsCleanup(state: State): boolean {
@@ -139,7 +145,7 @@ async function transaction<T>(fn: (state: State | undefined, save: (next: State)
       // superseded choice. Keep deletion capability for previous attempts.
       if (state.active && ended(state.active)) {
         const old = state.active;
-        state = off(state);
+        state = off(state, Math.min(Date.now(), idleDeadline(old)));
         retire(state, old);
       }
       state.retired = state.retired.filter(item => item.expiresAt > Date.now());
@@ -153,10 +159,10 @@ async function transaction<T>(fn: (state: State | undefined, save: (next: State)
   }
 }
 
-function off(state?: State): State {
+function off(state?: State, endedAt = Date.now()): State {
   // Earlier notices did not disclose post-withdrawal receipt retention.
   const lastReceipt: State["lastReceipt"] = state?.active && (state.active.notice === 5 || state.active.notice === PUBLIC_NOTICE) ? {
-    notice: state.active.notice, locale: state.active.locale, acceptedAt: state.active.acceptedAt, endedAt: Date.now(),
+    notice: state.active.notice, locale: state.active.locale, acceptedAt: state.active.acceptedAt, endedAt,
   } : state?.lastReceipt;
   return { schema: 1, revision: (state?.revision ?? 0) + 1, active: null, retired: state?.retired ?? [],
     ...(lastReceipt ? { lastReceipt } : {}),
@@ -238,7 +244,7 @@ export function sessionIdentity(client?: string): string | undefined {
     if (state && needsCleanup(state)) {
       void transaction(() => {}).catch(() => {});
     }
-    return state?.active?.notice === NOTICE && admitted(state.active, client) ? state.active.installation_id : undefined;
+    return state?.active && !ended(state.active) && admitted(state.active, client) ? state.active.installation_id : undefined;
   } catch { return undefined; }
 }
 
@@ -271,12 +277,15 @@ export async function withConsent(id: string, start: (signal: AbortSignal, decla
       save(state);
       const { acceptedAt, locale, confirmedDay } = state.active;
       const today = new Date(state.active.lastAttempt).toISOString().slice(0, 10);
-      const declare = !privateBuild && (!confirmedDay || confirmedDay > today ||
-        Date.parse(today) - Date.parse(confirmedDay) >= RETENTION);
+      // After the original declaration window only an existing live grant
+      // can authorize counts. Do not restore a withdrawn grant from a backup.
+      const recent = state.active.lastAttempt < consentDeadline(acceptedAt);
+      const declare = !privateBuild && recent && (!confirmedDay || confirmedDay > today ||
+        state.active.lastAttempt >= consentDeadline(Date.parse(confirmedDay)));
       return { finished: start(controller.signal, declare ? {
         notice: PUBLIC_NOTICE, language: locale, action: "opt_in",
         accepted_day: new Date(acceptedAt).toISOString().slice(0, 10),
-      } : undefined), declare, today };
+      } : undefined), declare, today, recent };
     }, false, closed);
     if (!transfer) return false;
     timer = setInterval(() => {
@@ -288,6 +297,12 @@ export async function withConsent(id: string, start: (signal: AbortSignal, decla
     if ((ok === true && transfer.declare) || ok === "unconfirmed") {
       await transaction((state, save) => {
         if (state?.active?.installation_id !== id) return;
+        if (ok === "unconfirmed" && !privateBuild && !transfer.recent) {
+          const next = off(state);
+          retire(next, state.active);
+          save(next);
+          return;
+        }
         if (ok === "unconfirmed") delete state.active.confirmedDay;
         else state.active.confirmedDay = transfer.today;
         save(state);
