@@ -1,14 +1,16 @@
 import { CANONICAL_TOOLS } from "./gsc/catalog.js";
 import * as fs from "node:fs";
 import { dataDir, envAllowlist, isAllowAllAllowlist } from "./profiles.js";
-import { cachedRegistryLatest, compareSemver } from "./registry-version.js";
+import { packageEntrypointPath } from "./client-config.js";
+import { findGlobalInstallation } from "./update-install.js";
+import { updateBlock, updateRuntime, type UpdateRuntime } from "./update-compatibility.js";
+import { cachedRegistryLatest, compareSemver, type RegistryRelease } from "./registry-version.js";
 export { REGISTRY_VERSION_CACHE_FILE, REGISTRY_VERSION_CACHE_TTL_MS } from "./registry-version.js";
 import { readSession, SESSION_MISMATCH } from "./oauth.js";
 import { INVALID_ACCESS_MODE, resolveAccessPolicy } from "./access.js";
 import { cachedOAuthHint, fetchSitesList, getAuthProvider } from "./auth-provider.js";
 import type { AuthProvider } from "./auth-provider.js";
 import { CLI_VERSION } from "./version.js";
-declare const Bun: { version: string } | undefined;
 
 /** Re-exported single source of truth; canonical definition lives in version.ts. */
 export { CLI_VERSION };
@@ -22,7 +24,7 @@ never prints secret material (paths and booleans, not contents).
   --online    Opt into bounded Google checks: exactly one sites.list call
               through the shared provider (cached session refresh only,
               never a browser prompt), plus selected-property and tool
-              catalog verification. Omit it to stay fully offline.
+              catalog verification and an npm release check. Omit it to stay offline.
   --help      Show this help
 `.trim();
 
@@ -45,10 +47,14 @@ export const ALLOW_ALL_DISPLAY = "all (explicit opt-in)";
 
 // Offline by default: reads local state only, never touches the network and
 // never prints secret material (paths and booleans, not contents).
-export function runDoctor(): { ok: number; failed: number; checks: DoctorCheck[] } {
-  const runtime = typeof Bun === "undefined" ? `node ${process.version}` : `bun ${Bun.version}`;
+export function runDoctor(manager?: "npm" | "bun" | "not-global"): { ok: number; failed: number; checks: DoctorCheck[] } {
+  const runtime = updateRuntime();
+  const source = manager === "not-global" ? "not global (npx, plugin or local path)" :
+    manager ? `global ${manager}` : "unknown";
   const checks: DoctorCheck[] = [
-    { id: "runtime", ok: true, detail: `${runtime} on ${process.platform}-${process.arch}` },
+    { id: "runtime", ok: true, detail: `${runtime.name} ${runtime.version} on ${process.platform}-${process.arch}` },
+    { id: "installation", ok: true, detail: `GSC MCP ${CLI_VERSION}, manager: ${source}` },
+    { id: "launcher", ok: true, detail: `Setup command: ${JSON.stringify([process.execPath, packageEntrypointPath(), "serve"])}. Check existing clients separately.` },
   ];
 
   const mode = process.env.GSC_AUTH_MODE?.toLowerCase() === "oauth" ? "oauth" : "service_account";
@@ -130,7 +136,18 @@ export function runDoctor(): { ok: number; failed: number; checks: DoctorCheck[]
   return { ok: checks.length - failed, failed, checks };
 }
 
+/** Probe local global roots only. Do not consult the registry or read client configurations. */
+async function localManager() {
+  const found = await findGlobalInstallation(packageEntrypointPath()).catch(() => undefined);
+  return found === "not-global" ? found : found?.manager;
+}
+
+export async function runDoctorLocal() {
+  return runDoctor(await localManager());
+}
+
 export interface DoctorOnlineDeps {
+  runtime?: UpdateRuntime;
   provider?: AuthProvider;
   fetchImpl?: typeof fetch;
   /** Canonical gsc_* tool count supplied by the caller (no tools import here). */
@@ -143,7 +160,8 @@ export interface DoctorOnlineDeps {
   now?: () => number;
 }
 
-function formatVersionCheck(installed: string, latest: string): DoctorCheck {
+function formatVersionCheck(installed: string, release: RegistryRelease, globalInstall: boolean, runtime?: UpdateRuntime): DoctorCheck {
+  const latest = release.version;
   const cmp = compareSemver(installed, latest);
   if (cmp === null) {
     return { id: "version", ok: true, detail: "registry latest unknown (unexpected-response); retry later" };
@@ -154,7 +172,10 @@ function formatVersionCheck(installed: string, latest: string): DoctorCheck {
   if (cmp === 1) {
     return { id: "version", ok: true, detail: `installed ${installed} is ahead of registry latest ${latest}` };
   }
-  return { id: "version", ok: true, detail: `installed ${installed}, registry latest ${latest} — run gsc update` };
+  const guidance = updateBlock(release, runtime) ??
+    (globalInstall ? `Compatible with this runtime. Run gsc update --to ${latest}.`
+      : "Compatible with this runtime. Check the npx version, local package or plugin in the MCP client.");
+  return { id: "version", ok: true, detail: `installed ${installed}, registry latest ${latest}. ${guidance}` };
 }
 
 /**
@@ -162,12 +183,12 @@ function formatVersionCheck(installed: string, latest: string): DoctorCheck {
  * never breaks a working install's diagnostics. Unknown covers offline,
  * timeout, and shape answers with a fixed reason class only.
  */
-async function resolveVersionCheck(opts: { fetchImpl: typeof fetch; cacheDir: string; nowMs: number }): Promise<DoctorCheck> {
+async function resolveVersionCheck(opts: { globalInstall: boolean; runtime?: UpdateRuntime; fetchImpl: typeof fetch; cacheDir: string; nowMs: number }): Promise<DoctorCheck> {
   const result = await cachedRegistryLatest(opts);
   if (!result.ok) {
     return { id: "version", ok: true, detail: `registry latest unknown (${result.reason}); retry later` };
   }
-  return formatVersionCheck(CLI_VERSION, result.latest);
+  return formatVersionCheck(CLI_VERSION, result, opts.globalInstall, opts.runtime);
 }
 
 /**
@@ -202,7 +223,8 @@ function classifyOnlineCheckError(err: unknown): string {
 export async function runDoctorOnline(
   deps: DoctorOnlineDeps = {}
 ): Promise<{ ok: number; failed: number; checks: DoctorCheck[] }> {
-  const base = runDoctor();
+  const manager = await localManager();
+  const base = runDoctor(manager);
   const checks: DoctorCheck[] = [...base.checks];
 
   if (deps.toolCount !== undefined) {
@@ -277,6 +299,8 @@ export async function runDoctorOnline(
   // only, every outcome reports ok:true so it never fails the run.
   checks.push(
     await resolveVersionCheck({
+      globalInstall: manager === "npm" || manager === "bun",
+      runtime: deps.runtime,
       fetchImpl: deps.versionFetchImpl ?? deps.fetchImpl ?? fetch,
       cacheDir: deps.cacheDir ?? dataDir(),
       nowMs: deps.now?.() ?? Date.now(),

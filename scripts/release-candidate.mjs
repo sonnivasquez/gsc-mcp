@@ -52,7 +52,7 @@ export function auditPath(name) {
     !p.endsWith('.') && !/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(p)), 'Unsafe archive path');
   const lower = parts.map(p => p.toLowerCase());
   check(!lower.some(p => ['.atl', 'screenshots', '.impeccable', '.git', '.github', 'node_modules', 'secrets', 'credentials'].includes(p) ||
-    /^\.env(?:\.|$)/.test(p) || /^(?:\.npmrc|\.netrc|id_rsa|id_ed25519)$/.test(p) ||
+    p.startsWith('.gsc-telemetry.json') || /^\.env(?:\.|$)/.test(p) || /^(?:\.npmrc|\.netrc|id_rsa|id_ed25519)$/.test(p) ||
     /(?:^|[._-])(?:secrets?|credentials?|tokens?)(?:\.|$)/.test(p) || /\.(?:pem|key|p12|pfx)$/.test(p)), 'Forbidden archive path');
   check(!lower.join('/').startsWith('docs/verification'), 'Forbidden verification artifact');
   const relative = parts.join('/');

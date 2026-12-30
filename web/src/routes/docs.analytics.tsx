@@ -123,6 +123,15 @@ function AnalyticsPage() {
       <McpExample example="appearance" />
       <McpExample example="appearanceDetail" />
 
+      <H2 id="compact">Compact responses</H2>
+      <p className={paragraph}>
+        From 1.4.0, add <code>"compact": true</code> to the arguments of{" "}
+        <code>gsc_search_analytics</code> or <code>gsc_performance_overview</code> to get
+        single-line JSON. All fields, rows, warnings and limits stay the same. Omit the
+        option for indented JSON. For more Search Analytics rows, use{" "}
+        <code>meta.datasetId</code> with <code>gsc_get_dataset</code> in the same session and profile.
+      </p>
+
       <H2 id="report-rules">Report rules</H2>
       <p className={paragraph}>
         The MCP input <code>searchType</code> maps to Google’s <code>type</code> field. Discover excludes{" "}

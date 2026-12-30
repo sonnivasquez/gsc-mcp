@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as ChangelogRouteImport } from './routes/changelog'
 import { Route as DocsRouteRouteImport } from './routes/docs.route'
 import { Route as PrivacyRouteImport } from './routes/privacy'
+import { Route as TelemetryRouteImport } from './routes/telemetry'
 import { Route as TermsRouteImport } from './routes/terms'
 import { Route as DocsIndexRouteImport } from './routes/docs.index'
 import { Route as DocsAnalyticsRouteImport } from './routes/docs.analytics'
@@ -45,6 +46,11 @@ const DocsRouteRoute = DocsRouteRouteImport.update({
 const PrivacyRoute = PrivacyRouteImport.update({
   id: '/privacy',
   path: '/privacy',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TelemetryRoute = TelemetryRouteImport.update({
+  id: '/telemetry',
+  path: '/telemetry',
   getParentRoute: () => rootRouteImport,
 } as any)
 const TermsRoute = TermsRouteImport.update({
@@ -120,6 +126,7 @@ export interface FileRoutesByFullPath {
   '/docs': typeof DocsRouteRouteWithChildren
   '/changelog': typeof ChangelogRoute
   '/privacy': typeof PrivacyRoute
+  '/telemetry': typeof TelemetryRoute
   '/terms': typeof TermsRoute
   '/docs/analytics': typeof DocsAnalyticsRoute
   '/docs/audits': typeof DocsAuditsRoute
@@ -138,6 +145,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/changelog': typeof ChangelogRoute
   '/privacy': typeof PrivacyRoute
+  '/telemetry': typeof TelemetryRoute
   '/terms': typeof TermsRoute
   '/docs/analytics': typeof DocsAnalyticsRoute
   '/docs/audits': typeof DocsAuditsRoute
@@ -158,6 +166,7 @@ export interface FileRoutesById {
   '/docs': typeof DocsRouteRouteWithChildren
   '/changelog': typeof ChangelogRoute
   '/privacy': typeof PrivacyRoute
+  '/telemetry': typeof TelemetryRoute
   '/terms': typeof TermsRoute
   '/docs/analytics': typeof DocsAnalyticsRoute
   '/docs/audits': typeof DocsAuditsRoute
@@ -179,6 +188,7 @@ export interface FileRouteTypes {
     | '/docs'
     | '/changelog'
     | '/privacy'
+    | '/telemetry'
     | '/terms'
     | '/docs/analytics'
     | '/docs/audits'
@@ -197,6 +207,7 @@ export interface FileRouteTypes {
     | '/'
     | '/changelog'
     | '/privacy'
+    | '/telemetry'
     | '/terms'
     | '/docs/analytics'
     | '/docs/audits'
@@ -216,6 +227,7 @@ export interface FileRouteTypes {
     | '/docs'
     | '/changelog'
     | '/privacy'
+    | '/telemetry'
     | '/terms'
     | '/docs/analytics'
     | '/docs/audits'
@@ -236,6 +248,7 @@ export interface RootRouteChildren {
   DocsRouteRoute: typeof DocsRouteRouteWithChildren
   ChangelogRoute: typeof ChangelogRoute
   PrivacyRoute: typeof PrivacyRoute
+  TelemetryRoute: typeof TelemetryRoute
   TermsRoute: typeof TermsRoute
   GuidesGoogleSearchConsoleClaudeRoute: typeof GuidesGoogleSearchConsoleClaudeRoute
   GuidesGoogleSearchConsoleMcpComparisonRoute: typeof GuidesGoogleSearchConsoleMcpComparisonRoute
@@ -269,6 +282,13 @@ declare module '@tanstack/react-router' {
       path: '/privacy'
       fullPath: '/privacy'
       preLoaderRoute: typeof PrivacyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/telemetry': {
+      id: '/telemetry'
+      path: '/telemetry'
+      fullPath: '/telemetry'
+      preLoaderRoute: typeof TelemetryRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/terms': {
@@ -400,6 +420,7 @@ const rootRouteChildren: RootRouteChildren = {
   DocsRouteRoute: DocsRouteRouteWithChildren,
   ChangelogRoute: ChangelogRoute,
   PrivacyRoute: PrivacyRoute,
+  TelemetryRoute: TelemetryRoute,
   TermsRoute: TermsRoute,
   GuidesGoogleSearchConsoleClaudeRoute: GuidesGoogleSearchConsoleClaudeRoute,
   GuidesGoogleSearchConsoleMcpComparisonRoute:

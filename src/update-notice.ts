@@ -3,23 +3,23 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { packageEntrypointPath } from "./client-config.js";
 import { dataDir } from "./profiles.js";
-import { cachedRegistryLatest, compareSemver, isStableVersion } from "./registry-version.js";
+import { cachedRegistryLatest, compareSemver, fetchRegistryRelease, type RegistryRelease } from "./registry-version.js";
 import type { SetupLocale } from "./setup/i18n.js";
 import { findGlobalInstallation, installVersion, UPDATE_PACKAGE_SPEC, type GlobalInstallation } from "./update-install.js";
+import { updateBlock } from "./update-compatibility.js";
 import { reportUpdateFailure } from "./update.js";
 import { CLI_VERSION } from "./version.js";
 
 const AUTOMATIC_TIMEOUT_MS = 750;
 const NOTICE_RESERVATION_TTL_MS = 60_000;
 
-interface AvailableUpdate {
-  version: string;
+interface AvailableUpdate extends RegistryRelease {
   installation: GlobalInstallation;
 }
 
 let installationLookup: ReturnType<typeof findGlobalInstallation> | undefined;
 
-type LocalUpdate = { version: string; installation: "not-global" };
+type LocalUpdate = RegistryRelease & { installation: "not-global" };
 
 export function findAvailableUpdate(): Promise<AvailableUpdate | undefined>;
 export function findAvailableUpdate(context: "mcp"): Promise<AvailableUpdate | LocalUpdate | undefined>;
@@ -41,10 +41,10 @@ export async function findAvailableUpdate(context?: "mcp"): Promise<AvailableUpd
   const result = await cachedRegistryLatest({
     fetchImpl: fetch, cacheDir: dataDir(), nowMs: Date.now(), timeoutMs: AUTOMATIC_TIMEOUT_MS,
   });
-  if (!result.ok || !isStableVersion(result.latest) || compareSemver(CLI_VERSION, result.latest) !== -1) {
+  if (!result.ok || compareSemver(CLI_VERSION, result.version) !== -1) {
     return undefined;
   }
-  return { version: result.latest, installation };
+  return { version: result.version, engines: result.engines, installation };
 }
 
 type Release = () => void;
@@ -137,6 +137,11 @@ export async function offerTerminalUpdate(argv: string[], locale?: SetupLocale):
   const { resolveSetupLocale } = await import("./setup/i18n.js");
   const { terminalPromptAdapter } = await import("./setup/flow.js");
   const es = (locale ?? resolveSetupLocale()) === "es";
+  const blocked = updateBlock(update, undefined, es);
+  if (blocked) {
+    console.error(`GSC MCP ${update.version}. ${blocked}`);
+    return undefined;
+  }
   const prompt = terminalPromptAdapter(false);
   let accepted = false;
   try {
@@ -155,7 +160,17 @@ export async function offerTerminalUpdate(argv: string[], locale?: SetupLocale):
   }
   if (!accepted) return undefined;
 
-  const failure = installVersion(update.installation, update.version);
+  // Cached metadata can inform a prompt, but never authorize a replacement.
+  // If preflight changed, keep the original setup/login flow usable.
+  const fresh = await fetchRegistryRelease(fetch, { target: update.version });
+  const reason = fresh.ok ? updateBlock(fresh, undefined, es) : undefined;
+  if (!fresh.ok || reason) {
+    console.error(reason ?? (es
+      ? "No se pudo verificar la versión. Se conserva la instalación. Comprueba gsc --version."
+      : "Could not verify the release. Keeping the installed version. Check gsc --version."));
+    return undefined;
+  }
+  const failure = installVersion(update.installation, fresh);
   if (failure) {
     reportUpdateFailure(failure);
     return 1;

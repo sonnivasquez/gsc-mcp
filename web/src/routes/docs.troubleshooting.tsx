@@ -19,6 +19,10 @@ function TroubleshootingPage() {
       <h1 className="mt-0 font-display font-semibold tracking-[-0.02em] text-balance text-ink">
         Troubleshooting
       </h1>
+      <p className="mt-3 leading-relaxed text-ink-soft">
+        Setup asks once per directory in an interactive terminal. To decide after an update, run <code>gsc telemetry enable</code> and reconnect. Check <code>gsc telemetry status</code>.{" "}
+        <a href="/telemetry" className="underline">Usage statistics and controls</a>
+      </p>
       <Lead>
         Start with the symptom. Run <code className="font-mono text-sm text-ink">gsc doctor</code> for
         local setup details, then use the matching check below. Problems can come from your client,

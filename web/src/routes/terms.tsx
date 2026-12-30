@@ -21,8 +21,10 @@ function TermsPage() {
       </h1>
       <p className="mt-3 leading-relaxed text-ink-soft">
         These terms cover this documentation site and the local open-source
-        software it describes. There is no hosted service, no product backend,
-        and no account: the server runs on your own machine.
+        software it describes. The server runs on your own machine without a GSC MCP account.
+        Using the software does not grant permission to collect usage statistics.
+        You can decline or withdraw without losing features.{" "}
+        <a href="/telemetry" className="underline">Review the optional usage notice</a>.
       </p>
 
       <h2 className="mt-10 font-display text-[length:var(--ds-type-heading)] font-semibold tracking-[-0.01em] text-ink">
@@ -164,7 +166,13 @@ function TermsPage() {
         >
           github.com/sonnivasquez
         </a>
-        . No additional support email is published on this page.
+        .
+      </p>
+      <p className="mt-3 text-sm leading-relaxed text-ink-soft [overflow-wrap:anywhere]">
+        Cloudflare forwards incoming mail to the controller’s personal Gmail inbox.
+        Both providers may process it abroad. Never include keys, credentials or installation IDs.
+        Read <Link className="underline" to="/privacy">how we handle requests</Link> before writing.
+        For privacy requests, email <a className="underline" href="mailto:privacy@gscmcp.dev">privacy@gscmcp.dev</a>.
       </p>
     </div>
   );

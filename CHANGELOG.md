@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.4.0
+
+**Compact analytics, simpler URL submissions and safer updates** · 2026-12-27
+
+- Usage statistics are optional worldwide. Interactive setup asks once. Press Enter to decline. No installation ID, usage counts or country estimate before consent. Run gsc telemetry withdraw to stop sharing and request deletion in one step.
+- Request compact JSON for Search Analytics and performance overviews while retaining the standard response by default.
+- Submit Indexing API notifications without repeated content-type warnings. Google still decides whether to index a URL.
+- The updater now checks the targeted package version against your runtime before offering or installing it.
+
+### Compatibility
+
+- Node 22 remains supported. Before skipping this release, check the runtime requirements of the version you plan to install.
+
+### Documentation
+
+- Interactive setup offers optional usage statistics once per data directory. Enter declines. Only consent permits a random installation ID, activity counts and a country estimate at first observation only. Notice 6 adds a minimal declaration with the consent language, notice version, affirmative choice and UTC day. The full receipt stays local. After 90 UTC days without a send attempt, sharing stops until you explicitly opt in again. Withdrawal removes the declaration and subtracts the directory’s contributions, including its initial country and origin, from grouped totals. Use gsc telemetry preview for details, gsc telemetry receipt to export the local choice and gsc telemetry access to review linked activity. Run gsc telemetry pause to stop offline or gsc telemetry withdraw to stop and request erasure in one step. The disable and delete commands remain available. The notice explains international processing, up to 30 days of recovery history and the separate 30-day review of closed privacy correspondence. Earlier permissions do not carry over.
+- Erasure confirmation requires a separate copy of the derived replay prevention marker. This allows a restored database to honor deletion without extending the original 90-day window.
+
 ## 1.3.2
 
 **Clearer reports when data is missing** · 2026-12-17

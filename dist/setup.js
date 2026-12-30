@@ -1020,6 +1020,16 @@ async function runSetup(argv, deps = {}) {
                     : (0, i18n_js_1.translateSetup)(locale, "sampleDryRunSkip"));
         }
         if (!opts.dryRun && ok && skillOk) {
+            if (!opts.yes && prompter.interactive && process.stdout.isTTY) {
+                try {
+                    const { offerTelemetry } = await import("./telemetry/cli.js");
+                    await offerTelemetry(prompter, locale);
+                }
+                catch {
+                    // A local preference failure must never break an otherwise usable setup.
+                    console.error((0, i18n_js_1.translateSetup)(locale, "telemetryError"));
+                }
+            }
             console.log(`\n${(0, i18n_js_1.translateSetup)(locale, "finishDone")}`);
             if (verbose) {
                 console.log((0, i18n_js_1.translateSetup)(locale, "finishToken", { path: decision.mode === "service-account" ? (0, oauth_js_1.cachedTokenPath)() : (0, oauth_js_1.readSession)().file }));

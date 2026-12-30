@@ -39,6 +39,10 @@ function ClientsPage() {
       <h1 className="mt-0 font-display font-semibold tracking-[-0.02em] text-balance text-ink">
         Connect your MCP client
       </h1>
+      <p className="mt-3 leading-relaxed text-ink-soft">
+        Clients using the same data directory share one usage preference. Block it in a client with <code>GSC_TELEMETRY=0</code>.{" "}
+        <a href="/telemetry" className="underline">Usage statistics and controls</a>
+      </p>
       <Lead>
         Install Google Search Console MCP once, then run one setup command for your client.
       </Lead>

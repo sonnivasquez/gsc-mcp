@@ -4,9 +4,10 @@ import { homedir } from "node:os";
 import * as path from "node:path";
 import { promisify } from "node:util";
 import { currentRuntime } from "./client-config.js";
-import { compareSemver, isStableVersion } from "./registry-version.js";
+import { updateBlock } from "./update-compatibility.js";
+import { compareSemver, isStableVersion, UPDATE_PACKAGE_SPEC, type RegistryRelease } from "./registry-version.js";
 
-export const UPDATE_PACKAGE_SPEC = "@sonnivasquez/gsc-mcp";
+export { UPDATE_PACKAGE_SPEC };
 
 interface Command {
   program: string;
@@ -66,7 +67,7 @@ async function probe(command: Command, args: string[]): Promise<string | undefin
   try {
     const { stdout } = await execFileAsync(command.program, [...command.args, ...args], {
       timeout: 2_000, maxBuffer: 256 * 1024, windowsHide: true,
-      env: { ...process.env, NO_COLOR: "1", FORCE_COLOR: "0" },
+      env: { ...process.env, NO_COLOR: "1", FORCE_COLOR: "0", npm_config_offline: "true", npm_config_update_notifier: "false" },
     });
     return stdout.trim();
   } catch {
@@ -117,10 +118,12 @@ export async function findGlobalInstallation(file: string): Promise<GlobalInstal
   return "not-global";
 }
 
-type UpdateFailure = "install_error" | "verify_error" | "busy" | "changed";
+type UpdateFailure = "incompatible" | "install_error" | "verify_error" | "busy" | "changed";
 
-export function installVersion(installation: GlobalInstallation, latest: string, run = spawnSync): UpdateFailure | undefined {
+export function installVersion(installation: GlobalInstallation, release: RegistryRelease, run = spawnSync): UpdateFailure | undefined {
+  const latest = release.version;
   if (!isStableVersion(latest)) return "install_error";
+  if (updateBlock(release)) return "incompatible";
   const { command, entrypoint } = installation;
   const packageDir = path.resolve(entrypoint, "../..");
   // Lock beside the package so all profiles using this installation share it.

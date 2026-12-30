@@ -1,6 +1,6 @@
 {
   "name": "@sonnivasquez/gsc-mcp",
-  "version": "1.3.2",
+  "version": "1.4.0",
   "mcpName": "io.github.sonnivasquez/gsc-mcp",
   "packageManager": "bun@1.4.2",
   "description": "Local Google Search Console MCP server with 34 on-demand tools. Read-only Google access by default; explicit local history and export gates. OAuth, service accounts, Bun and Node.",
@@ -45,6 +45,9 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
+    "@opentelemetry/api": "1.9.0",
+    "@opentelemetry/resources": "2.12.2",
+    "@opentelemetry/sdk-metrics": "2.12.2",
     "exifr": "^7.1.3",
     "googleapis": "^191.0.0",
     "image-size": "^2.3.0",
@@ -71,7 +74,9 @@
     "NOTICE",
     "CHANGELOG.md",
     "scripts/test-mcp.sh",
-    "skills/google-search-console-mcp/**/*"
+    "skills/google-search-console-mcp/**/*",
+    "!**/.gsc-telemetry.json*",
+    "!**/.gsc-telemetry.json.lock/**"
   ],
   "engines": {
     "node": ">=22",

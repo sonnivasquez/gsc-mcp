@@ -57,7 +57,8 @@ Use a plain-text title of up to 100 characters and one to five single-line highl
 - Website builds regenerate the title, date and highlights from the Markdown. CI compares the complete committed JSON with the expected output, including order and text. The two npm-only versions, 0.1.0 and 1.0.0, have no GitHub link.
 - Candidate preparation checks the changelog inside the tarball before publication. GitHub finalization reads that verified tarball, selects only the matching version, links to the exact source commit and retains the SHA-256. This also works when `main` has advanced.
 - If an unpublished draft differs from the expected body, finalization stops. Compare it with the changelog in the original candidate before resuming. Verified public releases retain their existing notes. A retry never regenerates text with a model.
-- Before deploying the website, check the date against npm and confirm the GitHub release is public. If publication moved to another day, correct the date in the root changelog and run `npm run notes:sync`. Never rebuild published bytes.
+- If the CLI links to a new consent notice, publish the approved notice and related privacy information first. Keep the current public version, install commands and release history on the site until the package is available. Verify the English and Spanish links from a fresh browser as described in the [1.4.0 checklist](release-checklist.md#140-rehearsal).
+- Before deploying the website with the new release notes, check the date against npm and confirm the GitHub release is public. If publication moved to another day, correct the date in the root changelog and run `npm run notes:sync`. Never rebuild published bytes.
 
 ## Stage workflow
 
@@ -115,6 +116,15 @@ The release scripts handle three temporary failures within the same workflow att
 The scripts never retry `npm publish` or GitHub writes. Access failures, ambiguous results, a wrong target, mismatched hashes or unconfirmed process termination stop the run. A failed CLI or MCP check also stops the run.
 
 If installation still fails before publication, inspect the logs and confirm the stage job was skipped. For a new workflow attempt, rerun all jobs so the artifact is rebuilt and bound to the new attempt. If npm publication is uncertain, check the exact version in the registry before taking any action. Once npm has accepted the version, use only the finalization recovery procedure above.
+
+## Official MCP Registry
+
+The npm and GitHub workflows do not publish the [official MCP listing](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.sonnivasquez%2Fgsc-mcp/versions/latest). Track the Registry separately in the same release.
+
+1. Check out the exact release commit. Review `server.json`, its description, settings, transport, website and npm identifier. Both versions must match the release and the name must match the published npm `mcpName`. Verify npm integrity first.
+2. Run `node scripts/check-mcp-registry.mjs`. If it succeeds, record the result and skip publication. On a mismatch inspect both latest and the [exact version](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.sonnivasquez%2Fgsc-mcp/versions/1.4.0) (substitute the release version). A timeout or stale latest response does not prove the version is missing.
+3. Only after confirming the version is absent and publication is authorized, follow the [official instructions](https://modelcontextprotocol.io/registry/quickstart). From the release root authenticate as the GitHub namespace owner with `mcp-publisher login github` and run `mcp-publisher publish`. Keep credentials outside the repository and logs.
+4. Repeat the read-only check until the exact version and latest are both active and current. Record the public URLs and UTC time. Recheck after 24 hours and seven days. If already present, investigate propagation or [immutable versions](https://modelcontextprotocol.io/registry/versioning). Do not republish npm to fix a directory lag.
 
 ## Website deployment
 

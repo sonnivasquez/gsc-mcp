@@ -56,6 +56,14 @@ function evidenceRows(rows: unknown[]) {
     return Array.from({ length: parts }, (_, part) => ({ index, part, parts, evidence: text.slice(part * 8000, (part + 1) * 8000) }));
   });
 }
+// A retained cursor can be replayed. Only the first complete response
+// with successful work is eligible, including a resumed final batch.
+const finished = new WeakSet<object>();
+const completions = new WeakSet<object>();
+export function completedAudit(result: ToolEnvelope<unknown>): boolean {
+  return completions.has(result);
+}
+
 async function session<T extends Work>(kind: string, input: Work & { cursor?: string; resultLimit?: number }, sites: string[], deps: AuditDeps, init: (ctx: AuditContext) => T, run: (state: T, ctx: AuditContext, web: WebReader) => Promise<{ rows: unknown[]; complete: boolean; summary: Work }>): Promise<ToolEnvelope<unknown>> {
   let s: AuditSession<T> | undefined;
   try {
@@ -82,13 +90,14 @@ async function session<T extends Work>(kind: string, input: Work & { cursor?: st
     const store = deps.store ?? datasets;
     const created = store.create(ctx.alias, ["index", "part", "parts", "evidence"], evidenceRows([...result.rows, { kind: "audit_summary", summary: result.summary }]));
     const count = integer(input.resultLimit, 50, 200, "resultLimit");
+    const current = s;
     const retained = auditSessions.release(s);
     const auditId = s.id;
     const nextCursor = result.complete || !retained ? null : s.cursor;
     s = undefined;
     if (!retained && !result.complete) ctx.warn("PARTIAL", "Audit memory limit exceeded; evidence is available, but continuation requires a new audit with narrower scope");
     const coverage: Coverage = { sourceGuarantee: "resource_response", apiPaginationComplete: null, fetchedRows: result.rows.length, returnedRows: Math.min(count, result.rows.length), truncatedByProduct: result.rows.length > count || !result.complete, stoppedBecause: result.complete ? [] : ["explicit_next_batch"] };
-    return ok({ auditId, nextCursor, complete: result.complete, summary: preview(result.summary), results: result.rows.slice(0, count).map((row: unknown) => preview(row)), evidencePreview: { arrayItemsMax: 20, stringCharactersMax: 2000, summaryEvidenceIndex: result.rows.length, fullEvidence: "gsc_get_dataset; concatenate evidence parts by index and part, then JSON.parse" }, resultsTotal: result.rows.length, ruleVersion: "audit.1" },
+    const envelope = ok({ auditId, nextCursor, complete: result.complete, summary: preview(result.summary), results: result.rows.slice(0, count).map((row: unknown) => preview(row)), evidencePreview: { arrayItemsMax: 20, stringCharactersMax: 2000, summaryEvidenceIndex: result.rows.length, fullEvidence: "gsc_get_dataset; concatenate evidence parts by index and part, then JSON.parse" }, resultsTotal: result.rows.length, ruleVersion: "audit.1" },
       { source: "local_dataset", fetchedAt: new Date().toISOString(), siteUrl: sites[0] }, {
         attempts: ctx.budget.attemptsUsed, warnings: ctx.warnings, sources: ctx.sources, datasetId: created.id, datasetExpiresAt: created.expiresAt,
         coverage,
@@ -102,6 +111,12 @@ async function session<T extends Work>(kind: string, input: Work & { cursor?: st
           return JSON.stringify(summary) !== JSON.stringify(data.summary) ? { ...data, summary } : null;
         },
       });
+    if (result.complete && result.rows.length > 0 && envelope.status === "ok" &&
+        !ctx.signal.aborted && !finished.has(current)) {
+      finished.add(current);
+      completions.add(envelope);
+    }
+    return envelope;
   } catch (err) { return fail(err); }
   finally { if (s) auditSessions.release(s); }
 }

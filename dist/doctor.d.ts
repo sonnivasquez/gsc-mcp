@@ -1,3 +1,4 @@
+import { type UpdateRuntime } from "./update-compatibility.js";
 export { REGISTRY_VERSION_CACHE_FILE, REGISTRY_VERSION_CACHE_TTL_MS } from "./registry-version.js";
 import type { AuthProvider } from "./auth-provider.js";
 import { CLI_VERSION } from "./version.js";
@@ -17,12 +18,18 @@ interface DoctorCheck {
 export declare const ALLOWLIST_ERROR_DETAIL = "invalid GSC_SITE_URLS (allowlist_error): expected a JSON string array or legacy comma-separated list of sc-domain:... / sc-creator-profile:... / http(s):// identifiers, or \"all\" alone for every current + future property; re-run setup to reconfigure";
 /** Explicit allow-all display: never enumerates properties. */
 export declare const ALLOW_ALL_DISPLAY = "all (explicit opt-in)";
-export declare function runDoctor(): {
+export declare function runDoctor(manager?: "npm" | "bun" | "not-global"): {
     ok: number;
     failed: number;
     checks: DoctorCheck[];
 };
+export declare function runDoctorLocal(): Promise<{
+    ok: number;
+    failed: number;
+    checks: DoctorCheck[];
+}>;
 export interface DoctorOnlineDeps {
+    runtime?: UpdateRuntime;
     provider?: AuthProvider;
     fetchImpl?: typeof fetch;
     /** Canonical gsc_* tool count supplied by the caller (no tools import here). */

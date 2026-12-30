@@ -28,11 +28,11 @@ without that prefix.
 | `gsc_migration_audit` | fetch | Explicit old/new mappings across authorized properties. |
 | `gsc_capabilities` | read | Abilities, auth, limits. Offline, no credentials needed. |
 | `gsc_list_sites` | read | Authorized sites and platform profiles. Use the exact siteUrl and read platformProperty when present. |
-| `gsc_search_analytics` | read | Groups by `date,page,query,country,device,hour,searchAppearance,brandedClassification`. Supports `scope=generativeAi`, `searchType=webMultimodal`, `aggregationType`, and country/device `filterLists`. Returns `datasetId`. |
+| `gsc_search_analytics` | read | Groups by `date,page,query,country,device,hour,searchAppearance,brandedClassification`. Supports `scope=generativeAi`, `searchType=webMultimodal`, `aggregationType`, and country/device `filterLists`. Returns `datasetId`. Supports `compact: true` for single-line JSON from 1.4.0. |
 | `gsc_inspect_urls` | read | Index inspection, 1–10 URLs, stable order, partial results. |
 | `gsc_list_sitemaps` | read | Registered sitemaps. Never submits. |
 | `gsc_get_dataset` | read | Pages a previous result. Zero new Google calls. TTL 15 min, per profile. |
-| `gsc_performance_overview` | read | Aggregate-row totals plus `date` timeline and optional comparison. |
+| `gsc_performance_overview` | read | Aggregate-row totals plus `date` timeline and optional comparison. Supports `compact: true` for single-line JSON from 1.4.0. |
 | `gsc_compare_periods` | read | Full join: `compared`, `not_observed_in_current`, `not_observed_in_baseline`. |
 | `gsc_page_queries` | read | Observed queries for one exact page URL. |
 | `gsc_query_pages` | read | Observed pages for one exact query. |

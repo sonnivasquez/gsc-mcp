@@ -512,5 +512,11 @@ async function imagePageAudit(urls, fetchMetadata = true, maxImagesPerPage = 12,
             "not counted as an issue.",
         ]),
     };
+    // Check the full download budget before presentation trimming can hide a
+    // failed image. A caller-requested limit of zero is still a valid audit.
+    if (overall.pages_audited > 0 && !overall.pages_failed && !budget.skipped &&
+        [...budget.results.values()].every(measurement => measurement?.fetched)) {
+        opts.onComplete?.();
+    }
     return { audits, overall };
 }

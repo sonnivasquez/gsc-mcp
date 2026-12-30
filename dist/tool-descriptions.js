@@ -17,8 +17,8 @@ const DESCRIPTIONS = {
     "gsc_internal_link_audit": "Crawl a bounded own-site HTML link graph respecting robots.txt. Prioritize observed incoming links and literal contextual suggestions. Partial graph is not proof of orphan pages. Explicit batches only.",
     "gsc_change_impact": "Record/list/delete changes or analyze before/after metrics on request. GSC_HISTORY=1 enables local history independently of exports; analyze can be transient. saveSnapshot requires a saved changeId. No scheduler, notifications or causal attribution.",
     "gsc_migration_audit": "Audit declared old/new URL mappings across authorized properties: redirects, destination HTML, indexed status and before/after metrics. Explicit batches; no edits or indexing submissions; no ranking guarantees.",
-    "gsc_submit_url": "Send an Indexing API notification for an updated or deleted URL. Google supports this API for JobPosting and livestream BroadcastEvent pages; a notification does not guarantee crawling or indexing. Requires write access and appropriate credentials.",
-    "gsc_submit_batch": "Send up to 200 Indexing API notifications. Google supports this API for JobPosting and livestream BroadcastEvent pages; notifications do not guarantee crawling or indexing. Requires write access and appropriate credentials; quota applies.",
+    "gsc_submit_url": "Notify Google via the Indexing API of a new, updated or deleted URL. Requires write access. Report the notification status.",
+    "gsc_submit_batch": "Send up to 200 URL notifications via the Google Indexing API. Requires write access. Summarize successes and failures.",
     "gsc_submit_sitemap": "Submit a sitemap to Google Search Console. Submission does not guarantee crawling or indexing. Requires write access and appropriate credentials.",
     "gsc_genai_conversation_queries": phrase([
         "Classify conversational patterns in overall web query data. These are heuristics and cannot establish AI attribution. ",

@@ -21,6 +21,8 @@ This is an independent project, not an official Google product.
 
 ## Install with npx
 
+**Usage statistics are optional and off by default worldwide.** Interactive setup asks once per data directory. Press Enter to decline. Only explicit consent creates an ID and allows usage counts and a country estimate. See the [notice and example payload](https://gscmcp.dev/telemetry#schema) and [privacy policy](PRIVACY.md).
+
 The buttons and snippets below start the local stdio server with `npx -y @sonnivasquez/gsc-mcp`. They set `GSC_AUTH_MODE=oauth` and `GSC_ACCESS_MODE=readonly`. They do not sign you in to Google and they do not choose a property. Node.js 22 or newer is required. After the client starts the server, set `GSC_SITE_URLS` to your Search Console property and run `gsc auth login` or `gsc setup`. Quick Connect uses the shared read-only OAuth client shipped in this package, so you do not create a Google Cloud project for that path.
 
 [![Install in Cursor](https://img.shields.io/badge/Install%20in-Cursor-000000)](https://cursor.com/en/install-mcp?name=gsc-mcp&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsIkBzb25uaXZhc3F1ZXovZ3NjLW1jcCJdLCJlbnYiOnsiR1NDX0FVVEhfTU9ERSI6Im9hdXRoIiwiR1NDX0FDQ0VTU19NT0RFIjoicmVhZG9ubHkifX0%3D)
@@ -84,6 +86,10 @@ Quick Connect is the path that skips creating a Google Cloud OAuth client. Custo
 | Prepare reports | Markdown reports and optional local dataset exports | `gsc_generate_report`, `gsc_export_dataset` |
 
 These are analysis tools. Opportunity and cannibalization results are candidates to review, not proof that a particular SEO change will improve rankings.
+
+### Compact responses
+
+Starting in 1.4.0, add `"compact": true` to `gsc_search_analytics` or `gsc_performance_overview` for single-line JSON. This removes formatting whitespace and preserves the same fields, rows, warnings and limits. Omit the flag for indented JSON. For additional Search Analytics rows, pass `meta.datasetId` to `gsc_get_dataset` in the same session and profile. [Examples](docs/tools.md#respuestas-compactas).
 
 ### Google AI traffic and platform profiles in 1.3.0
 
@@ -247,7 +253,21 @@ Choosing all properties also includes future properties and requires an explicit
 
 ## Privacy and data limits
 
-GSC MCP has no hosted MCP backend or product telemetry. OAuth tokens stay in your local data directory, `~/.gsc-mcp/` by default, or `GSC_DATA_DIR`. Quick Connect shares an OAuth application and its Google API quotas; it does not share your tokens or property access with the maintainer.
+GSC MCP runs locally. OAuth tokens stay in your local data directory, `~/.gsc-mcp/` by default, or `GSC_DATA_DIR`. Quick Connect shares an OAuth application and its Google API quotas. The maintainer receives neither your tokens nor access to your properties.
+
+After you agree, a new MCP connection can send a random installation ID and usage counts to `telemetry.gscmcp.dev`. Cloudflare processes the connection across borders. The receiver uses an IP-based country estimate only on first observation. Our EU database keeps activity and totals for up to 90 days. To undo your contribution, a derived key links your first observation to its country and origin until that mark is removed. The public client includes an explicit opt-in, notice version, language and UTC day of acceptance until confirmed. It can repeat a missing declaration only within the first 90 UTC days. We store this declaration and its UTC receipt day while linked activity exists. The exact time stays local. After deletion or expiry, earlier states may remain recoverable for up to 30 additional days through [D1 Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/). Sites, queries, prompts, credentials and Search Console results are excluded. Clients sharing `GSC_DATA_DIR` share the decision and ID. These counts represent participating directories, not individual people.
+
+- `gsc telemetry status` reports the current choice, any environment block and pending erasure. `gsc telemetry preview` explains the policy offline with a fictional example.
+- `gsc telemetry enable` opens the interactive choice. Accept only in a private directory and reconnect the MCP. `gsc telemetry pause` (also `disable`) stops sharing offline without requesting erasure. Sharing again requires a fresh choice and generates a new ID.
+- After 90 UTC days without an attempt to send counts, sharing turns off. An older choice only works while the receiver still has linked activity. Restoring an old directory cannot restart counting after confirmed erasure. To start again, run `gsc telemetry enable` and opt in. There is no automatic prompt.
+- `gsc telemetry receipt` prints the last local acceptance as JSON with scope, notice version, language and acceptance and end times. It includes no keys or ID. It lasts through consent and up to 90 days after sharing stops, unless replaced by a new acceptance or reset. Expired items are cleaned up on next use. This editable receipt cannot establish remote deletion.
+- `gsc telemetry access` retrieves unexpired activity, the declaration and any initial country and origin for this directory. Read keys are available from notice 4 onward. Type `access` in a private terminal to send separate read keys. Reading also works during a pause or pending erasure for up to 90 days from the last attempted send.
+- `gsc telemetry withdraw` (also `delete`) stops sharing and sends the available private deletion keys to request erasure of linked activity. A replay prevention marker lasts up to 90 days. A separate D1 database keeps the same derived marker and expiry so a restore can respect erasure. Confirmation waits for both copies. Withdrawal also removes the declaration and first-observation details and subtracts this directory’s counts from all totals. If pending, keep the directory and retry manually before the keys expire. Environment blocks also prevent access and deletion requests.
+- `gsc telemetry reset` discards local keys and the receipt after confirmation. It leaves sharing off and cannot erase remote records. Request erasure first.
+
+Sonni Vasquez in Peru is responsible for these statistics. Send privacy requests to [privacy@gscmcp.dev](mailto:privacy@gscmcp.dev). Never email tokens, IDs, preference files or keys. Cloudflare forwards incoming requests to the operator’s personal Gmail inbox. Both providers may process mail abroad. The operator manually reviews and deletes correspondence 30 days after closing each case, keeping only what a documented legal obligation or pending claim requires.
+
+Set `GSC_TELEMETRY=0`, `GSC_TELEMETRY_DISABLED=1`, `DO_NOT_TRACK=1` or `OTEL_SDK_DISABLED=true` to block sharing in a process. CI also blocks it. Environment variables, Google login, updates and `--yes` cannot grant consent.
 
 Each OAuth client ID and access mode (`readonly` or `full`) has its own session in that directory. GSC MCP can reuse an older `oauth-token.json` when its client and permissions match. If you see `AUTH_SESSION_MISMATCH`, check the OAuth client and `GSC_ACCESS_MODE`, then run `gsc auth login` with those same settings. Use a separate `GSC_DATA_DIR` for each Google account if they share a client ID and mode.
 
@@ -268,6 +288,8 @@ When interpreting results:
 
 ## Update or uninstall
 
+Updating preserves the preference in the same data directory while the notice stays the same. Earlier permissions do not transfer to notice 6. If collection becomes available after consent, the same ID would help recognize upgrades including the move to 2.0. A first observation can come from an existing installation. Before removing local files, run `gsc telemetry delete` and keep the directory if deletion is pending. The npm update check is separate (`GSC_UPDATE_CHECK=0`).
+
 On a global npm or Bun installation, `gsc setup` and `gsc auth login` can offer
 updates in an interactive terminal. GSC MCP also checks during read requests.
 Clients that support confirmation can ask before the request runs. Other
@@ -285,7 +307,9 @@ Check for a newer release without installing it:
 gsc update --check
 ```
 
-Run `gsc update` for an assisted reinstall and verification, or reinstall with your package manager. Check `gsc --version` and restart your MCP client after updating.
+From 1.4.0, `gsc update` and `gsc update --to <version>` check the selected release against the Node or Bun process running the CLI. If the minimum is unknown or unmet, the installed copy stays in place. Run `gsc doctor` offline to see the runtime, installation manager and command that setup would write. Match the executable against your MCP client configuration. Bun can install a package that runs under Node.
+
+**Upgrading from before 1.4.0 or skipping it?** Older updaters lack this check. Before using an unpinned command, compare `npm view @sonnivasquez/gsc-mcp@latest engines` with `node --version` or `bun --version` for the client's executable. Upgrade that runtime first or pin an exact compatible 1.x release. For example, to keep 1.3.2 on Node 22, use `npm install -g @sonnivasquez/gsc-mcp@1.3.2` or pin `@sonnivasquez/gsc-mcp@1.3.2` in the npx arguments. Check `gsc --version`, reconnect and confirm the server version with `gsc_capabilities`.
 
 Uninstall with `npm uninstall -g @sonnivasquez/gsc-mcp` or `bun remove -g @sonnivasquez/gsc-mcp`. Removing the package does not revoke Google access or delete saved tokens. Follow the [uninstall guide](https://gscmcp.dev/docs/uninstall) to remove local data or revoke access.
 

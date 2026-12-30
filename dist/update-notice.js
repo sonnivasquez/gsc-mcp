@@ -43,6 +43,7 @@ const client_config_js_1 = require("./client-config.js");
 const profiles_js_1 = require("./profiles.js");
 const registry_version_js_1 = require("./registry-version.js");
 const update_install_js_1 = require("./update-install.js");
+const update_compatibility_js_1 = require("./update-compatibility.js");
 const update_js_1 = require("./update.js");
 const version_js_1 = require("./version.js");
 const AUTOMATIC_TIMEOUT_MS = 750;
@@ -70,10 +71,10 @@ async function findAvailableUpdate(context) {
     const result = await (0, registry_version_js_1.cachedRegistryLatest)({
         fetchImpl: fetch, cacheDir: (0, profiles_js_1.dataDir)(), nowMs: Date.now(), timeoutMs: AUTOMATIC_TIMEOUT_MS,
     });
-    if (!result.ok || !(0, registry_version_js_1.isStableVersion)(result.latest) || (0, registry_version_js_1.compareSemver)(version_js_1.CLI_VERSION, result.latest) !== -1) {
+    if (!result.ok || (0, registry_version_js_1.compareSemver)(version_js_1.CLI_VERSION, result.version) !== -1) {
         return undefined;
     }
-    return { version: result.latest, installation };
+    return { version: result.version, engines: result.engines, installation };
 }
 const noop = () => { };
 function markNoticeDelivered(marker) {
@@ -179,6 +180,11 @@ async function offerTerminalUpdate(argv, locale) {
     const { resolveSetupLocale } = await import("./setup/i18n.js");
     const { terminalPromptAdapter } = await import("./setup/flow.js");
     const es = (locale ?? resolveSetupLocale()) === "es";
+    const blocked = (0, update_compatibility_js_1.updateBlock)(update, undefined, es);
+    if (blocked) {
+        console.error(`GSC MCP ${update.version}. ${blocked}`);
+        return undefined;
+    }
     const prompt = terminalPromptAdapter(false);
     let accepted = false;
     try {
@@ -195,7 +201,17 @@ async function offerTerminalUpdate(argv, locale) {
     }
     if (!accepted)
         return undefined;
-    const failure = (0, update_install_js_1.installVersion)(update.installation, update.version);
+    // Cached metadata can inform a prompt, but never authorize a replacement.
+    // If preflight changed, keep the original setup/login flow usable.
+    const fresh = await (0, registry_version_js_1.fetchRegistryRelease)(fetch, { target: update.version });
+    const reason = fresh.ok ? (0, update_compatibility_js_1.updateBlock)(fresh, undefined, es) : undefined;
+    if (!fresh.ok || reason) {
+        console.error(reason ?? (es
+            ? "No se pudo verificar la versión. Se conserva la instalación. Comprueba gsc --version."
+            : "Could not verify the release. Keeping the installed version. Check gsc --version."));
+        return undefined;
+    }
+    const failure = (0, update_install_js_1.installVersion)(update.installation, fresh);
     if (failure) {
         (0, update_js_1.reportUpdateFailure)(failure);
         return 1;
