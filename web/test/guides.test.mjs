@@ -1,8 +1,35 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
 import test from "node:test";
+import { classify } from "../../scripts/ci-changed.mjs";
 
 const read = (path) => readFile(new URL("../" + path, import.meta.url), "utf8");
+
+test("guide edits select only Web in CI and preserve runtime checks for mixed changes", async () => {
+  const routes = await readdir(new URL("../src/routes/", import.meta.url));
+  const assets = await readdir(new URL("../public/guides/", import.meta.url));
+  const guides = routes.filter((name) => name.startsWith("guides.")).map((name) => `web/src/routes/${name}`);
+  assert.ok(guides.length > 0);
+  const files = [
+    ...guides,
+    ...assets.map((name) => `web/public/guides/${name}`),
+    "web/src/components/guide.tsx",
+    "web/src/routeTree.gen.ts",
+    "web/scripts/generate-sitemap.mjs",
+    "web/public/sitemap.xml",
+    "web/test/guides.test.mjs",
+  ];
+  const webOnly = {
+    web_changed: true,
+    mcp_changed: false,
+    bun_changed: false,
+    contracts_only: false,
+    package_docs: false,
+  };
+  for (const file of files) assert.deepEqual(classify([file]), webOnly, file);
+  assert.deepEqual(classify(files), webOnly);
+  assert.deepEqual(classify([...files, "src/cli.ts"]), { ...webOnly, mcp_changed: true, bun_changed: true });
+});
 
 test("both guides are reachable from the homepage and client documentation", async () => {
   const [sitemap, tree, demo, docs, clients] = await Promise.all(
