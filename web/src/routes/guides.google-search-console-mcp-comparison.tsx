@@ -8,7 +8,7 @@ const info = {
   heading: "Google Search Console MCP servers compared",
   description:
     "Compare six Google Search Console MCP servers by Claude setup, data storage, permissions, URL inspection, AI search reporting and price.",
-  reviewed: "2026-12-19",
+  reviewed: "2026-12-29",
 } as const;
 
 export const Route = createFileRoute("/guides/google-search-console-mcp-comparison")({
@@ -171,12 +171,10 @@ function Comparison() {
   return (
     <Guide
       info={info}
-      intro={
-        <>
-          Start with the question you want to ask. Checking a canonical after a release calls for a fresh URL
-          inspection. Comparing organic clicks with ad spend calls for a connector that can read both sources.
-        </>
-      }
+      intro={[
+        "The best Google Search Console MCP server for your team depends on what you need to check. After a site migration, you may need to inspect a URL and compare Google’s chosen canonical with the intended destination. For a monthly marketing report, you may want to compare organic clicks with ad spend.",
+        "These six servers take different approaches to setup and data access. GSC MCP runs locally and offers read-only Google sign-in without a Google Cloud project. Two other local options let you manage your own Google credentials. The three hosted connectors handle the infrastructure for you, with different limits on inspection and data freshness.",
+      ]}
       sections={[
         {
           id: "features",
@@ -184,7 +182,7 @@ function Comparison() {
           content: (
             <>
               <p>
-                I maintain GSC MCP. I verified its CLI setup previews and a live URL inspection separately.
+                I maintain GSC MCP. We checked its CLI setup previews and ran a separate live URL inspection.
                 The five other entries reflect the linked vendor documentation. The table covers each
                 provider’s named connector.
               </p>
@@ -194,6 +192,39 @@ function Comparison() {
                 “Combined” means the connector documents Search Console reporting for AI Overviews and AI Mode
                 together. “Unconfirmed” means the reviewed source did not establish support. Prices exclude
                 your assistant subscription.
+              </p>
+            </>
+          ),
+        },
+        {
+          id: "gsc-mcp",
+          title: "Where GSC MCP stands out",
+          content: (
+            <>
+              <p>
+                GSC MCP combines Search Console reports with checks on the pages themselves. Suppose you moved
+                a product page last week and its clicks dropped. You can check the old and new URLs, inspect
+                the redirect and measure the change in the same conversation.
+              </p>
+              <h3>Compare the live page with Search Console data</h3>
+              <p>
+                Run a <a href="/docs/audits#page">page audit</a> to see the HTML the server returns today
+                alongside clicks, impressions and queries for that exact URL. Check whether the new title
+                still describes what people searched for and whether the canonical points to the intended URL.
+                The audit reads the HTML before JavaScript runs.
+              </p>
+              <h3>Trace the old URL to its destination</h3>
+              <p>
+                Give the <a href="/docs/audits#migration">migration audit</a> the old URL, the intended new
+                URL and the move date. Compare the current redirect with Google’s last recorded inspection. If
+                Google last crawled the page before the move, its report may still reflect the old setup.
+              </p>
+              <h3>Measure what changed</h3>
+              <p>
+                Compare clicks before and after the move with similar pages that stayed in place. If those
+                pages also lost traffic, investigate a broader drop in demand. The comparison alone can’t
+                establish the cause. You can run it once or enable <a href="/docs/history">local history</a>{" "}
+                to save snapshots for a follow-up.
               </p>
             </>
           ),

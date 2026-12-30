@@ -1,6 +1,16 @@
 import type { ReactNode } from "react";
 import { MAINTAINER, pageHead, siteCanonical, type PageHeadInput } from "@/lib/site";
 
+const author = {
+  "@type": "Person",
+  name: MAINTAINER.name,
+  url: `${MAINTAINER.site}/sobre-mi/`,
+  jobTitle: "SEO Chapter Lead",
+  worksFor: { "@type": "Organization", name: "Attach" },
+  description:
+    "Sonni Vasquez created and maintains GSC MCP, the open-source server that connects Google Search Console to AI assistants. His technical SEO work in Lima, Peru, includes diagnosing crawl and indexing issues and measuring how site changes affect search traffic.",
+} as const;
+
 type GuideInfo = PageHeadInput & { heading: string; reviewed: string };
 
 export function guideHead(info: GuideInfo) {
@@ -14,7 +24,7 @@ export function guideHead(info: GuideInfo) {
         description: info.description,
         mainEntityOfPage: url,
         dateModified: info.reviewed,
-        author: { "@type": "Person", name: MAINTAINER.name, url: MAINTAINER.site },
+        author,
       },
       {
         "@type": "BreadcrumbList",
@@ -37,16 +47,24 @@ export function Guide({
   sections,
 }: {
   info: GuideInfo;
-  intro: ReactNode;
+  intro: readonly [string, string, ...string[]];
   sections: { id: string; title: string; content: ReactNode }[];
 }) {
   return (
     <article className="home-container pb-20 pt-10 md:pt-16 [&_a]:text-cobalt-deep [&_a]:underline [&_a]:underline-offset-4 [&_a:hover]:text-cobalt">
       <header className="max-w-4xl">
         <h1 className="text-balance text-4xl font-semibold tracking-tight md:text-6xl">{info.heading}</h1>
-        <p className="mt-5 max-w-3xl text-lg leading-relaxed text-ink-soft">{intro}</p>
+        <div className="mt-5 max-w-3xl space-y-4 text-lg leading-relaxed text-ink-soft">
+          {intro.map((paragraph) => (
+            <p key={paragraph}>{paragraph}</p>
+          ))}
+        </div>
         <p className="mt-5 text-sm text-ink-soft">
-          By <a href={MAINTAINER.site}>{MAINTAINER.name}</a> · Reviewed{" "}
+          By{" "}
+          <a href={author.url} rel="author">
+            {author.name}
+          </a>{" "}
+          · Reviewed{" "}
           <time dateTime={info.reviewed}>
             {new Date(info.reviewed).toLocaleDateString("en-US", {
               month: "long",
@@ -81,6 +99,24 @@ export function Guide({
               {content}
             </section>
           ))}
+          <footer
+            aria-labelledby="guide-author"
+            className="space-y-3 border-t border-line pt-8 text-base leading-7 text-ink-soft"
+          >
+            <h2 id="guide-author" className="text-2xl font-semibold tracking-tight text-ink">
+              About{" "}
+              <a href={author.url} rel="author">
+                {author.name}
+              </a>
+            </h2>
+            <p className="font-medium text-ink">
+              {author.jobTitle} at {author.worksFor.name}
+            </p>
+            <p className="max-w-[72ch]">{author.description}</p>
+            <a className="inline-block py-2" href={MAINTAINER.site}>
+              Visit sonnivasquez.com
+            </a>
+          </footer>
         </div>
       </div>
     </article>

@@ -10,7 +10,7 @@ const info = {
   heading: "How to Connect Google Search Console to Claude",
   description:
     "Set up read-only Google Search Console MCP in Claude Desktop or Claude Code, verify your first URL inspection and try ten SEO prompts.",
-  reviewed: "2026-12-19",
+  reviewed: "2026-12-29",
 } as const;
 
 export const Route = createFileRoute("/guides/google-search-console-claude")({
@@ -127,13 +127,10 @@ function ClaudeGuide() {
   return (
     <Guide
       info={info}
-      intro={
-        <>
-          Claude can check which pages lost clicks, inspect an indexed URL and compare search performance
-          across devices. Install the local MCP server once, then follow the instructions for your Claude
-          client.
-        </>
-      }
+      intro={[
+        "To connect Google Search Console to Claude, install GSC MCP on your computer, sign in with Google and select a property. Quick Connect gives Claude read-only access without requiring you to create a Google Cloud project or manage OAuth credentials.",
+        "Choose Claude Desktop if you want to investigate traffic changes in a chat. Choose Claude Code if you want to check a URL while working on the site in your terminal. Both use the same local server. After setup, you’ll verify the connection by asking Claude which version of a page Google chose as canonical.",
+      ]}
       sections={[
         {
           id: "install",
@@ -151,9 +148,8 @@ function ClaudeGuide() {
                 copyLabel="Copy install commands"
               />
               <p>
-                Quick Connect uses read-only access without a Google Cloud project. Choose Desktop for a chat
-                window or Code for a terminal workflow. You can also{" "}
-                <a href="/#demo">watch the 72-second walkthrough</a>.
+                Once the terminal prints a version number, follow the steps for your client below. You can{" "}
+                <a href="/#demo">watch the 72-second walkthrough</a> to preview both setups.
               </p>
             </>
           ),
