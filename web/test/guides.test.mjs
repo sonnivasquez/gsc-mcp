@@ -24,13 +24,18 @@ test("both guides are reachable from the homepage and client documentation", asy
   }
 });
 
-test("walkthrough captions cover the entire duration advertised in structured data", async () => {
-  const [schema, captions] = await Promise.all([
-    read("src/lib/structured-data.ts"),
+test("walkthrough captions and the displayed duration match the fast-start MP4", async () => {
+  const [demo, captions, video] = await Promise.all([
+    read("src/lib/product-demo.ts"),
     read("public/guides/walkthrough.vtt"),
+    readFile(new URL("../public/guides/walkthrough.mp4", import.meta.url)),
   ]);
-  const duration = schema.match(/duration: "PT(\d+)M(\d+)S"/);
-  assert.ok(duration);
+  const duration = Number(demo.match(/durationSeconds: (\d+)/)?.[1]);
+  // The fast-start MP4 has a version 0 movie header with a 32-bit timescale and duration.
+  const header = video.indexOf("mvhd");
+  assert.ok(header > 0 && header < video.indexOf("mdat"));
+  assert.equal(video.readUInt8(header + 4), 0);
+  assert.equal(video.readUInt32BE(header + 20) / video.readUInt32BE(header + 16), duration);
   const seconds = (stamp) => stamp.split(":").reduce((acc, part) => 60 * acc + Number(part), 0);
   let end = 0;
   for (const [, from, to] of captions.matchAll(/^([\d:.]+) --> ([\d:.]+)$/gm)) {
@@ -38,5 +43,5 @@ test("walkthrough captions cover the entire duration advertised in structured da
     end = seconds(to);
     assert.ok(end > seconds(from));
   }
-  assert.equal(end, Number(duration[1]) * 60 + Number(duration[2]));
+  assert.equal(end, duration);
 });

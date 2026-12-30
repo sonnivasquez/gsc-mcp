@@ -30,8 +30,8 @@ export function homeStructuredData(description: string): Record<string, unknown>
           description: DEMO.description,
           thumbnailUrl: SITE_ORIGIN + DEMO.poster,
           contentUrl: SITE_ORIGIN + DEMO.video,
-          duration: "PT1M12S",
-          uploadDate: "2026-12-19T02:49:00-05:00",
+          duration: `PT${DEMO.durationSeconds}S`,
+          uploadDate: "2026-12-29T23:39:42-05:00",
         },
         {
           "@type": "SoftwareApplication",

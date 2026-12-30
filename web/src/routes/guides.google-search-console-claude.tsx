@@ -149,8 +149,8 @@ function ClaudeGuide() {
                 copyLabel="Copy install commands"
               />
               <p>
-                Once the terminal prints a version number, follow the steps for your client below. You can{" "}
-                <a href="/#demo">watch the 72-second walkthrough</a> to preview both setups.
+                Once the terminal prints a version number, follow the steps for your client below. To see how
+                the one-command installer works, <a href="/#demo">watch the Quick Connect demo</a>.
               </p>
             </>
           ),

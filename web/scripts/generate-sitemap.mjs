@@ -55,7 +55,7 @@ const TOOL_CATALOG = ["src/gsc/catalog.ts", "web/src/lib/tools.ts"];
 const HOME = [
   "web/src/components/product-demo.tsx",
   "web/src/lib/product-demo.ts",
-  "web/public/guides/inspection.png",
+  "web/public/guides/quick-connect.png",
   "web/public/guides/walkthrough.mp4",
   "web/public/guides/walkthrough.vtt",
   ...TOOL_CATALOG,
