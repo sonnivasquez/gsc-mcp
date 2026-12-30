@@ -127,9 +127,10 @@ function ClaudeGuide() {
   return (
     <Guide
       info={info}
+      summary="Claude can check which pages lost clicks, inspect an indexed URL and compare search performance across devices. Install the local MCP server once, then follow the instructions for your Claude client."
       intro={[
-        "To connect Google Search Console to Claude, install GSC MCP on your computer, sign in with Google and select a property. Quick Connect gives Claude read-only access without requiring you to create a Google Cloud project or manage OAuth credentials.",
-        "Choose Claude Desktop if you want to investigate traffic changes in a chat. Choose Claude Code if you want to check a URL while working on the site in your terminal. Both use the same local server. After setup, you’ll verify the connection by asking Claude which version of a page Google chose as canonical.",
+        "When a page loses clicks, you might want to know which queries changed and whether Google still indexes the right URL. With Google Search Console connected to Claude, you can ask both questions in the same conversation. GSC MCP runs on your computer and retrieves the data from the property you select.",
+        "Quick Connect uses a read-only Google sign-in, so you can get started without creating a Google Cloud project. Choose Claude Desktop to work in a chat window or Claude Code to stay in your terminal. Either way, you’ll check the connection by asking Claude which URL Google chose as canonical.",
       ]}
       sections={[
         {

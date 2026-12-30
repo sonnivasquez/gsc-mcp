@@ -171,9 +171,10 @@ function Comparison() {
   return (
     <Guide
       info={info}
+      summary="Start with the question you want to ask. Checking a canonical after a release calls for a fresh URL inspection. Comparing organic clicks with ad spend calls for a connector that can read both sources."
       intro={[
-        "The best Google Search Console MCP server for your team depends on what you need to check. After a site migration, you may need to inspect a URL and compare Google’s chosen canonical with the intended destination. For a monthly marketing report, you may want to compare organic clicks with ad spend.",
-        "These six servers take different approaches to setup and data access. GSC MCP runs locally and offers read-only Google sign-in without a Google Cloud project. Two other local options let you manage your own Google credentials. The three hosted connectors handle the infrastructure for you, with different limits on inspection and data freshness.",
+        "One difference between Google Search Console MCP servers is how they get their data. A connector that syncs reports overnight can show you last month’s trends. If you fixed a redirect this morning, you’ll want a server that can request a URL inspection on demand. Even then, check the crawl date to see whether Google has visited the page since the fix.",
+        "The six options below also differ in who manages the connection to Google. Three run on your computer. Of those, GSC MCP offers read-only Quick Connect, while the other two use your own Google Cloud project. The three hosted services manage the connection for you, so it’s worth checking what they store and how often they refresh it.",
       ]}
       sections={[
         {

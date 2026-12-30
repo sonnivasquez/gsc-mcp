@@ -43,10 +43,12 @@ export function guideHead(info: GuideInfo) {
 
 export function Guide({
   info,
+  summary,
   intro,
   sections,
 }: {
   info: GuideInfo;
+  summary: string;
   intro: readonly [string, string, ...string[]];
   sections: { id: string; title: string; content: ReactNode }[];
 }) {
@@ -54,11 +56,7 @@ export function Guide({
     <article className="home-container pb-20 pt-10 md:pt-16 [&_a]:text-cobalt-deep [&_a]:underline [&_a]:underline-offset-4 [&_a:hover]:text-cobalt">
       <header className="max-w-4xl">
         <h1 className="text-balance text-4xl font-semibold tracking-tight md:text-6xl">{info.heading}</h1>
-        <div className="mt-5 max-w-3xl space-y-4 text-lg leading-relaxed text-ink-soft">
-          {intro.map((paragraph) => (
-            <p key={paragraph}>{paragraph}</p>
-          ))}
-        </div>
+        <p className="mt-5 max-w-3xl text-lg leading-relaxed text-ink-soft">{summary}</p>
         <p className="mt-5 text-sm text-ink-soft">
           By{" "}
           <a href={author.url} rel="author">
@@ -87,6 +85,11 @@ export function Guide({
           </ol>
         </nav>
         <div className="min-w-0 space-y-12 [overflow-wrap:anywhere]">
+          <div className="max-w-[72ch] space-y-4 text-base leading-7 text-ink-soft">
+            {intro.map((paragraph) => (
+              <p key={paragraph}>{paragraph}</p>
+            ))}
+          </div>
           {sections.map(({ id, title, content }) => (
             <section
               key={id}
