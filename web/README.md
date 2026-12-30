@@ -44,6 +44,14 @@ Do not deploy this checkout into the original maintainer's Cloudflare account or
 
 The separate `/docs/history` guide explains local records of site changes and Search Console metrics.
 
+## Updating guides
+
+Edit `src/routes/guides.<slug>.tsx` for a guide at `/guides/<slug>`. Use `src/components/guide.tsx` for the shared layout and `public/guides/` for media. For a new guide, add the route and its source files to `scripts/generate-sitemap.mjs`, link it from the relevant pages and extend the link checks in `test/guides.test.mjs`.
+
+Run the web build above to regenerate the route tree and run the guide tests. After committing the source changes on your branch, run `npm run sitemap:node` from `web/` and include any updated dates in the same PR. A second build should leave the sitemap unchanged.
+
+For pull requests and pushes to `main`, [Changes](../scripts/ci-changed.mjs) classifies guide routes, media and the generated files under `web/` as web changes. The Web job runs the guide tests after Vite builds the site. Guide-only edits skip the Node platform matrix and the Bun job. Changes to runtime code or shared package metadata still trigger their corresponding checks.
+
 ## Documentation routes
 
 The site includes `/docs`, `/docs/credentials`, `/docs/clients`, `/docs/commands`, `/docs/troubleshooting` and `/docs/uninstall`, plus `/changelog`, `/privacy` and `/terms`.

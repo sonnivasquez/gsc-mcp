@@ -25,6 +25,8 @@ import { Route as DocsHistoryRouteImport } from './routes/docs.history'
 import { Route as DocsToolsRouteImport } from './routes/docs.tools'
 import { Route as DocsTroubleshootingRouteImport } from './routes/docs.troubleshooting'
 import { Route as DocsUninstallRouteImport } from './routes/docs.uninstall'
+import { Route as GuidesGoogleSearchConsoleClaudeRouteImport } from './routes/guides.google-search-console-claude'
+import { Route as GuidesGoogleSearchConsoleMcpComparisonRouteImport } from './routes/guides.google-search-console-mcp-comparison'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -106,6 +108,18 @@ const DocsUninstallRoute = DocsUninstallRouteImport.update({
   path: '/uninstall',
   getParentRoute: () => DocsRouteRoute,
 } as any)
+const GuidesGoogleSearchConsoleClaudeRoute =
+  GuidesGoogleSearchConsoleClaudeRouteImport.update({
+    id: '/guides/google-search-console-claude',
+    path: '/guides/google-search-console-claude',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const GuidesGoogleSearchConsoleMcpComparisonRoute =
+  GuidesGoogleSearchConsoleMcpComparisonRouteImport.update({
+    id: '/guides/google-search-console-mcp-comparison',
+    path: '/guides/google-search-console-mcp-comparison',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -123,6 +137,8 @@ export interface FileRoutesByFullPath {
   '/docs/tools': typeof DocsToolsRoute
   '/docs/troubleshooting': typeof DocsTroubleshootingRoute
   '/docs/uninstall': typeof DocsUninstallRoute
+  '/guides/google-search-console-claude': typeof GuidesGoogleSearchConsoleClaudeRoute
+  '/guides/google-search-console-mcp-comparison': typeof GuidesGoogleSearchConsoleMcpComparisonRoute
   '/docs/': typeof DocsIndexRoute
 }
 export interface FileRoutesByTo {
@@ -140,6 +156,8 @@ export interface FileRoutesByTo {
   '/docs/tools': typeof DocsToolsRoute
   '/docs/troubleshooting': typeof DocsTroubleshootingRoute
   '/docs/uninstall': typeof DocsUninstallRoute
+  '/guides/google-search-console-claude': typeof GuidesGoogleSearchConsoleClaudeRoute
+  '/guides/google-search-console-mcp-comparison': typeof GuidesGoogleSearchConsoleMcpComparisonRoute
   '/docs': typeof DocsIndexRoute
 }
 export interface FileRoutesById {
@@ -159,6 +177,8 @@ export interface FileRoutesById {
   '/docs/tools': typeof DocsToolsRoute
   '/docs/troubleshooting': typeof DocsTroubleshootingRoute
   '/docs/uninstall': typeof DocsUninstallRoute
+  '/guides/google-search-console-claude': typeof GuidesGoogleSearchConsoleClaudeRoute
+  '/guides/google-search-console-mcp-comparison': typeof GuidesGoogleSearchConsoleMcpComparisonRoute
   '/docs/': typeof DocsIndexRoute
 }
 export interface FileRouteTypes {
@@ -179,6 +199,8 @@ export interface FileRouteTypes {
     | '/docs/tools'
     | '/docs/troubleshooting'
     | '/docs/uninstall'
+    | '/guides/google-search-console-claude'
+    | '/guides/google-search-console-mcp-comparison'
     | '/docs/'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -196,6 +218,8 @@ export interface FileRouteTypes {
     | '/docs/tools'
     | '/docs/troubleshooting'
     | '/docs/uninstall'
+    | '/guides/google-search-console-claude'
+    | '/guides/google-search-console-mcp-comparison'
     | '/docs'
   id:
     | '__root__'
@@ -214,6 +238,8 @@ export interface FileRouteTypes {
     | '/docs/tools'
     | '/docs/troubleshooting'
     | '/docs/uninstall'
+    | '/guides/google-search-console-claude'
+    | '/guides/google-search-console-mcp-comparison'
     | '/docs/'
   fileRoutesById: FileRoutesById
 }
@@ -224,6 +250,8 @@ export interface RootRouteChildren {
   PrivacyRoute: typeof PrivacyRoute
   TelemetryRoute: typeof TelemetryRoute
   TermsRoute: typeof TermsRoute
+  GuidesGoogleSearchConsoleClaudeRoute: typeof GuidesGoogleSearchConsoleClaudeRoute
+  GuidesGoogleSearchConsoleMcpComparisonRoute: typeof GuidesGoogleSearchConsoleMcpComparisonRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -340,6 +368,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DocsUninstallRouteImport
       parentRoute: typeof DocsRouteRoute
     }
+    '/guides/google-search-console-claude': {
+      id: '/guides/google-search-console-claude'
+      path: '/guides/google-search-console-claude'
+      fullPath: '/guides/google-search-console-claude'
+      preLoaderRoute: typeof GuidesGoogleSearchConsoleClaudeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/guides/google-search-console-mcp-comparison': {
+      id: '/guides/google-search-console-mcp-comparison'
+      path: '/guides/google-search-console-mcp-comparison'
+      fullPath: '/guides/google-search-console-mcp-comparison'
+      preLoaderRoute: typeof GuidesGoogleSearchConsoleMcpComparisonRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -380,6 +422,9 @@ const rootRouteChildren: RootRouteChildren = {
   PrivacyRoute: PrivacyRoute,
   TelemetryRoute: TelemetryRoute,
   TermsRoute: TermsRoute,
+  GuidesGoogleSearchConsoleClaudeRoute: GuidesGoogleSearchConsoleClaudeRoute,
+  GuidesGoogleSearchConsoleMcpComparisonRoute:
+    GuidesGoogleSearchConsoleMcpComparisonRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

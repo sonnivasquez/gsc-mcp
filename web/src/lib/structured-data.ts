@@ -1,8 +1,9 @@
+import { DEMO } from "@/lib/product-demo";
 import { FAQS } from "@/components/home-faq";
 import { MAINTAINER, PKG_NAME, SITE_NAME, SITE_ORIGIN, siteOgImage } from "@/lib/site";
 
 /**
- * JSON-LD for the homepage, mirroring what production already serves.
+ * Homepage JSON-LD links the application to the walkthrough in the same graph.
  *
  * Two independent blocks rather than one @graph: the FAQPage entity is
  * validated by a different Google pipeline than the product entity, and
@@ -14,6 +15,7 @@ import { MAINTAINER, PKG_NAME, SITE_NAME, SITE_ORIGIN, siteOgImage } from "@/lib
  * Google treats that mismatch as a manual-action risk.
  */
 export function homeStructuredData(description: string): Record<string, unknown>[] {
+  const videoId = `${SITE_ORIGIN}/#demo`;
   return [
     {
       "@context": "https://schema.org",
@@ -24,7 +26,20 @@ export function homeStructuredData(description: string): Record<string, unknown>
           url: SITE_ORIGIN,
         },
         {
+          "@type": "VideoObject",
+          "@id": videoId,
+          inLanguage: "en",
+          isAccessibleForFree: true,
+          name: DEMO.name,
+          description: DEMO.description,
+          thumbnailUrl: SITE_ORIGIN + DEMO.poster,
+          contentUrl: SITE_ORIGIN + DEMO.video,
+          duration: `PT${DEMO.durationSeconds}S`,
+          uploadDate: DEMO.uploadDate,
+        },
+        {
           "@type": "SoftwareApplication",
+          video: { "@id": videoId },
           name: SITE_NAME,
           applicationCategory: "DeveloperApplication",
           operatingSystem: "macOS, Linux, Windows",

@@ -1,0 +1,16 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:05.000
+Run curl -fsSL https://gscmcp.dev/install.sh | sh in a terminal with Node.js 22 or later.
+
+00:00:05.000 --> 00:00:08.000
+Sign in with Google using read-only Quick Connect.
+
+00:00:08.000 --> 00:00:11.000
+Choose a property and Claude Desktop. Approve setup and reopen Claude.
+
+00:00:11.000 --> 00:00:15.000
+Ask Claude to check whether Google indexed your homepage.
+
+00:00:15.000 --> 00:00:20.000
+Anonymized result. Google indexed the page and chose the declared canonical.
